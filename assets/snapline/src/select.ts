@@ -1,5 +1,5 @@
-import type { Rect } from "@snap-engine/core/geometry";
-import { BaseObject, ElementObject } from "@snap-engine/core";
+import type { Point, Rect } from "@snap-engine/core/geometry";
+import { BaseObject, ElementObject, type Engine } from "@snap-engine/core";
 import type {
   pointerDownProp,
   pointerMoveProp,
@@ -45,8 +45,7 @@ export interface SelectConfig {
 
 class RectSelectController extends ElementObject {
   #state: "none" | "dragging";
-  #mouseDownX: number;
-  #mouseDownY: number;
+  #selectionOrigin: Point = { x: 0, y: 0 };
   #selectHitBox: Collider;
   #callbacks: SelectCallbacks;
   #geometryWriter: GeometryWriter<SelectRect> | null = null;
@@ -60,17 +59,15 @@ class RectSelectController extends ElementObject {
   #selectionMode: SelectionMode = "replace";
   #baselineSelection = new Set<NodeMirror>();
 
+  /** Creates an engine-scoped rectangle selector and resets that engine’s existing selection. */
   constructor(
-    engine: any,
+    engine: Engine,
     parent: BaseObject | null,
     config: SelectConfig = {},
   ) {
     super(engine, parent);
 
     this.#state = "none";
-    this.#mouseDownX = 0;
-    this.#mouseDownY = 0;
-
     this.event.global.pointerDown = this.onGlobalCursorDown;
     this.event.global.pointerMove = this.onGlobalCursorMove;
     this.event.global.pointerUp = this.onGlobalCursorUp;
@@ -94,6 +91,7 @@ class RectSelectController extends ElementObject {
     return this.#rect;
   }
 
+  /** Replaces and primes the single selection-rectangle painter. */
   bindGeometryWriter(writer: GeometryWriter<SelectRect>): () => void {
     this.#geometryWriter = writer;
     writer({ ...this.#rect });
@@ -102,6 +100,7 @@ class RectSelectController extends ElementObject {
     };
   }
 
+  /** Publishes rectangle state and coalesces a retained-element paint in WRITE_2. */
   #fireRect(width: number, height: number, visible: boolean): void {
     this.#rect = {
       x: this.worldTransform.x,
@@ -117,6 +116,7 @@ class RectSelectController extends ElementObject {
     });
   }
 
+  /** Begins primary-button selection when application policy permits the gesture. */
   onGlobalCursorDown(prop: pointerDownProp): void {
     if (prop.event.button !== 0) {
       return;
@@ -141,8 +141,7 @@ class RectSelectController extends ElementObject {
     // the registered writer updates the visual box during WRITE_2.
     this.worldTransform = { x: prop.position.x, y: prop.position.y };
     this.#state = "dragging";
-    this.#mouseDownX = prop.position.x;
-    this.#mouseDownY = prop.position.y;
+    this.#selectionOrigin = { x: prop.position.x, y: prop.position.y };
     this.#selectHitBox.width = 0;
     this.#selectHitBox.height = 0;
     this.#fireRect(0, 0, true);
@@ -156,7 +155,7 @@ class RectSelectController extends ElementObject {
       otherObject: Collider,
     ) => {
       if (otherObject.parent instanceof NodeMirror) {
-        const node = otherObject.parent as NodeMirror;
+        const node = otherObject.parent;
         node.setSelected(
           this.#selectionMode === "toggle"
             ? !this.#baselineSelection.has(node)
@@ -173,7 +172,7 @@ class RectSelectController extends ElementObject {
       otherObject: Collider,
     ) => {
       if (otherObject.parent instanceof NodeMirror) {
-        const node = otherObject.parent as NodeMirror;
+        const node = otherObject.parent;
         node.setSelected(this.#baselineSelection.has(node));
         this.#callbacks.onSelectionChange?.({
           select: this,
@@ -183,24 +182,23 @@ class RectSelectController extends ElementObject {
     };
   }
 
+  /** Updates the world-space selection rectangle and its collision footprint. */
   onGlobalCursorMove(prop: pointerMoveProp): void {
-    if (this.#state === "dragging") {
-      const [boxOriginX, boxOriginY] = [
-        Math.min(this.#mouseDownX, prop.position.x),
-        Math.min(this.#mouseDownY, prop.position.y),
-      ];
-      const [boxWidth, boxHeight] = [
-        Math.abs(prop.position.x - this.#mouseDownX),
-        Math.abs(prop.position.y - this.#mouseDownY),
-      ];
-      this.worldTransform = { x: boxOriginX, y: boxOriginY };
-      this.#selectHitBox.localTransform = { x: 0, y: 0 };
-      this.#selectHitBox.width = boxWidth;
-      this.#selectHitBox.height = boxHeight;
-      this.#fireRect(boxWidth, boxHeight, true);
-    }
+    if (this.#state !== "dragging") return;
+    const origin = this.#selectionOrigin;
+    const width = Math.abs(prop.position.x - origin.x);
+    const height = Math.abs(prop.position.y - origin.y);
+    this.worldTransform = {
+      x: Math.min(origin.x, prop.position.x),
+      y: Math.min(origin.y, prop.position.y),
+    };
+    this.#selectHitBox.localTransform = { x: 0, y: 0 };
+    this.#selectHitBox.width = width;
+    this.#selectHitBox.height = height;
+    this.#fireRect(width, height, true);
   }
 
+  /** Hides the rectangle and releases the active selection gesture. */
   onGlobalCursorUp(_prop: pointerUpProp): void {
     const wasDragging = this.#state === "dragging";
     this.#state = "none";

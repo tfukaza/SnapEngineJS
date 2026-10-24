@@ -14,7 +14,7 @@ import type { FrameController, FrameInfo } from "./frame-controller";
 
 export interface EngineConfig {}
 
-// TODO: Belongs in camera module
+/** Coordinates an optional camera edge-pan integration with active pointer gestures. */
 export interface EdgePanController {
   startEdgePan(
     pointerId: number,
@@ -31,9 +31,7 @@ const DEFAULT_ENGINE_CONFIG: EngineConfig = {};
  * Available engine event types that can be subscribed to.
  */
 export type EngineEventType =
-  | "containerAssigned"
-  | "containerResized"
-  | "containerMoved";
+  "containerAssigned" | "containerResized" | "containerMoved";
 
 /**
  * Props passed to engine event callbacks.
@@ -68,17 +66,9 @@ export type DebugMarker = {
 };
 
 /**
- * The main engine class that manages the rendering loop, object updates,
- * and optional features like animations, collisions, camera controls, and debugging.
- *
- * Multiple Engine instances can coexist, each managing their own canvas and render pipeline
- * while sharing a GlobalManager singleton for ID generation and render scheduling.
- *
- * Features can be enabled on-demand to keep bundle sizes small:
- * - Animation engine via `enableAnimationEngine()`
- * - Collision detection via `enableCollisionEngine()`
- * - Camera controls via `enableCameraControl()`
- * - Debug visualization via `enableDebug()`
+ * Owns one container's objects, input, and optional rendering integrations.
+ * Engines share GlobalManager's frame clock and render-stage queues while
+ * retaining separate object registries, cameras, collisions, and animations.
  */
 class Engine {
   #engineConfig: EngineConfig; // Engine configuration options
@@ -220,6 +210,7 @@ class Engine {
     this.#debugEnabledTags = tags;
   }
 
+  /** Looks up a live object registered with this engine. */
   getObject(id: string): BaseObject | null {
     const table = this.#global?.getEngineObjectTable(this);
     if (!table) return null;
@@ -356,7 +347,12 @@ class Engine {
     }
   }
 
-  async #processQueue(
+  /**
+   * Executes this engine's tasks from a shared stage snapshot. Consumer errors
+   * are reported individually so later tasks and lifecycle cleanup still run.
+   * @internal
+   */
+  async processStage(
     _stage: string,
     queue: Map<string, Map<string, FrameTask>>,
   ) {
@@ -376,26 +372,11 @@ class Engine {
           try {
             await callback();
           } catch (error) {
-            // One bad integration callback must not reject the shared frame
-            // pipeline and permanently stop every engine's animation loop.
-            // Surface the error globally, then continue with queued cleanup.
             reportConsumerError(error);
           }
         }
       }
     }
-  }
-
-  /**
-   * Internal method to process a single render stage.
-   * Called by GlobalManager's render loop.
-   * @internal
-   */
-  processStage(
-    stage: string,
-    queue: Map<string, Map<string, FrameTask>>,
-  ): Promise<void> {
-    return this.#processQueue(stage, queue);
   }
 
   /**
@@ -418,7 +399,7 @@ class Engine {
 
   /**
    * Internal method to run collision detection.
-   * Called by GlobalManager's render loop before READ_1.
+   * Called by GlobalManager's render loop after READ_1.
    * @internal
    */
   processCollisions(): void {

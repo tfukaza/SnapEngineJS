@@ -5,12 +5,12 @@ hidden: true
 
 # SnapLine current architecture
 
-Status: describes the post-re-architecture implementation  
-Reviewed: 2026-07-25  
+Status: describes the post-re-architecture implementation
+Reviewed: 2026-10-23
 Companions:
 [ownership specification](./ownership-specification.md) ·
 [migration notes](./migration-notes.md) ·
-[planned re-architecture](./planned-rearchitecture.md)
+[deferred NodeGraph design](./nodegraph-composition.md)
 
 This document describes the SnapLine code as it exists after the
 controlled-graph re-architecture. The
@@ -445,5 +445,5 @@ types). Adapter contracts:
 | Svelte adapters (incl. ControlledGraph)  | `assets/snapline/src/svelte/*.svelte`             |
 | React adapters (incl. ControlledGraph)   | `assets/snapline/src/react/*.tsx`                 |
 | Controlled-graph demos                   | `demo/svelte/src/demo/node_ui_edges/`, `demo/react/` |
-| Unit tests                               | `tests/ut/snapline-graph-mirror.spec.ts`, `tests/ut/snapline-line-reconciler.spec.ts`, `tests/ut/snapline-connector-config.spec.ts` |
+| Unit tests                               | `tests/ut/snapline/graph/`, `tests/ut/snapline/connections/` |
 | Browser tests                            | `tests/e2e/snapline/edges/edges.spec.ts`, `tests/e2e/snapline/edges/edges.react.spec.ts` |

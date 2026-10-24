@@ -38,6 +38,7 @@
     });
   });
 
+  /** Binds the controller's geometry painter to this retained preview element. */
   function bindPlacementGeometry(element: HTMLDivElement) {
     const cleanup = controller.bindGeometryWriter((geometry) => {
       element.style.visibility = geometry.visible ? "visible" : "hidden";
@@ -53,11 +54,13 @@
     return { destroy: cleanup };
   }
 
+  /** Updates an active placement from viewport pointer coordinates. */
   function onPointerMove(event: PointerEvent): void {
     if (!controller.snapshot.active) return;
     controller.update({ x: event.clientX, y: event.clientY }, event);
   }
 
+  /** Commits a primary drop or applies the configured outside and secondary-button policies. */
   function onPointerDown(event: PointerEvent): void {
     if (!controller.snapshot.active) return;
     if (event.button !== 0) {
@@ -76,6 +79,7 @@
     }
   }
 
+  /** Cancels active placement on Escape when the binding enables that policy. */
   function onKeyDown(event: KeyboardEvent): void {
     if (
       cancelOnEscape &&

@@ -13,17 +13,51 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-          cache: npm
-      - run: npm ci
-      - run: npm run validate:packages
-      - run: npm run check:snapsort-api
-      - run: npm run test:core-ut
-      - run: npm run test:snapsort-ut
-      - run: npm run test:snapline-ut
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm run check:adapters
-      - run: npm ci --prefix website
-      - run: npm run check:tests
-      - run: npm run check:website
-      - run: npm run build
+      - name: Install pinned Bun canary
+        run: |
+          bun_package=$(node -p "require('./package.json').packageManager")
+          npm install --global "$bun_package"
+      - run: bun install --frozen-lockfile
+      - run: bun run validate:packages
+      - run: bun run check:snapsort-api
+      - run: bun test
+      - run: bun run typecheck
+      - run: bun run lint
+      - run: bun run check:adapters
+      - run: bun run check:website
+      - run: bun run build
+      - run: bun run build:website
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: core
+            browsers: chromium firefox webkit
+          - suite: asset-base
+            browsers: chromium
+          - suite: snapline
+            browsers: chromium
+          - suite: snapsort
+            browsers: chromium firefox webkit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install pinned Bun canary
+        run: |
+          bun_package=$(node -p "require('./package.json').packageManager")
+          npm install --global "$bun_package"
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps ${{ matrix.browsers }}
+      - run: bun run test:${{ matrix.suite }} --retries=0
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-${{ matrix.suite }}
+          path: test-results/${{ matrix.suite }}
+          retention-days: 7

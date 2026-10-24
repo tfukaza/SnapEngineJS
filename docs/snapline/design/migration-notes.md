@@ -152,3 +152,11 @@ visuals. No region means resizing is disabled.
 
 The separate `../lab` repository still contains examples using the removed
 generated-handle API and must migrate independently.
+
+## Final architecture decisions
+
+Topology is always controlled, including Vanilla consumers: application-owned
+graph data drives the same controlled-line protocol. There is no uncontrolled
+topology mode. Geometry is SnapLine-owned; a batched `onGeometryCommit`
+observation replaces separate drag/resize commit signals. There is no
+controlled-geometry negotiation variant.

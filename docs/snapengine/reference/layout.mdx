@@ -43,6 +43,10 @@ interface LayoutNode<Child extends LayoutNode<Child>> {
 `box` is a [`BoxModel`](/docs/snapengine/reference/geometry), so an
 `ElementBox` from `readDom()` can be used directly.
 
+Keep the measured nodes, boxes, and virtual insertion objects unchanged while
+using a plan. The plan freezes its derived data and copies the insertion array;
+it retains the identities of the supplied nodes and insertion objects.
+
 | Backend | Behavior |
 |---------|----------|
 | `flow` | Accumulates entries along the main axis and wraps them against the measured capacity (flexbox-style flow). |
@@ -79,12 +83,23 @@ of local insertions.
 |--------|-------------|
 | `exclude(node)` | Leaves children out of the layout (for example, dragged nodes). |
 | `insertions` | Virtual entries folded into each container's cached dimensions, so a nested container's growth propagates to its ancestors. |
+| `wrapTolerance` | Wrap comparison tolerance in the tree's units. Defaults to `LAYOUT_WRAP_TOLERANCE`; divide by camera zoom for world-space measurements to keep the tolerance constant on screen. |
 
 | Plan method | Description |
 |-------------|-------------|
 | `containerPlan(container)` | The cached axes, content size, metrics, and eligible children. |
 | `layoutPositions(container, startX, startY, localInsertions?)` | Simulated child positions and virtual entry rectangles. |
 | `virtualDimensions(container)` | The container's simulated border-box size. |
+
+The origin passed to `layoutPositions` is the container's content-box origin in
+the same coordinate space and units as the measured tree. Its local insertions
+replace that container's plan-time insertions for the query; cached descendant
+dimensions still include their plan-time insertions. Each query returns fresh
+maps, points, and rectangles, so editing a result does not affect later queries.
+
+Insertion indices refer to the eligible sequence after exclusions. Insertions
+apply in array order, with each index clamped to the sequence's current bounds,
+including earlier insertions. The measured tree is never reordered.
 
 ## Helpers
 
@@ -98,3 +113,34 @@ of local insertions.
 | `virtualEntrySizeFor(container, entry)` | An entry's size in a destination container, honoring `stretchItems`. |
 | `LAYOUT_WRAP_TOLERANCE` | Wrap comparison tolerance absorbing browser measurement noise. |
 | `LAYOUT_LINE_BREAK_TOLERANCE` | Backward main-axis movement that starts a new visual line. |
+
+## Measurement tolerances
+
+Browser geometry includes quantization and conversion noise. Blink and WebKit
+lay out on a 1/64-pixel grid; Gecko uses 1/60-pixel app units and can return
+roughly 0.00001-pixel conversion differences per measured value. Parsed box-model
+values can differ from snapped layout by roughly 0.01 pixels: for example,
+`0.35rem` may parse to 5.6 pixels while the browser lays it out as 5.59375 pixels.
+Accumulating these differences can make an exactly filled line appear to overflow.
+
+The default wrap tolerance is 0.05 CSS pixels, large enough to absorb observed
+measurement noise while remaining well below ordinary gaps and item dimensions.
+Capacity also uses the largest measured main-axis extent, including trailing
+margins, as a lower bound: a line the browser already fit must not wrap solely
+because parsed content dimensions are fractionally smaller. Genuine overflow
+beyond the calibrated capacity and tolerance still wraps.
+
+Visual-line inference uses a separate one-unit backward-movement threshold to
+avoid interpreting subpixel differences as new lines. These thresholds serve
+different purposes and are not interchangeable.
+
+## Supported layout boundaries
+
+The flow model assumes left-to-right main-axis growth; RTL flex layouts are
+unsupported. Slot mode can model RTL grids, but assumes one item per slot and
+does not support items spanning multiple tracks.
+
+Measured stretched heights are carried into projected placements. For items
+with intrinsic content in content-sized grid rows, moving an item can change
+the destination row height in ways the snapshot cannot predict. Use explicit
+item or track sizing when relying on projected placement for these layouts.

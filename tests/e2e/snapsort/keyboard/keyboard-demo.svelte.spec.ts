@@ -1,66 +1,66 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { nextFrame, waitForAnimations } from "../../shared/frames";
 
 type Rect = { x: number; y: number; width: number; height: number };
 
+/**
+ * Records rendered rectangles from before an action until its movement settles.
+ * The action may take time to activate; sampling ends after observed movement
+ * and animation completion, independent of input dispatch or machine speed.
+ */
 async function traceRectAnimation(
-  page: import("@playwright/test").Page,
+  page: Page,
   selector: string,
-  duration: number,
+  action: () => Promise<void>,
 ): Promise<Rect[]> {
-  await page.evaluate(
-    ({ selector, duration }) => {
-      const trace = { done: false, frames: [] as Rect[] };
-      (
-        window as unknown as {
-          __directMoveTrace: typeof trace;
-        }
-      ).__directMoveTrace = trace;
-      const startedAt = performance.now();
-      const sample = () => {
-        const element = document.querySelector(selector);
-        if (element) {
-          const rect = element.getBoundingClientRect();
-          trace.frames.push({
-            x: rect.x,
-            y: rect.y,
-            width: rect.width,
-            height: rect.height,
-          });
-        }
-        if (performance.now() - startedAt < duration) {
-          requestAnimationFrame(sample);
-        } else {
-          trace.done = true;
-        }
-      };
-      requestAnimationFrame(sample);
-    },
-    { selector, duration },
-  );
+  const trace = await page.evaluateHandle((selector) => {
+    const trace = { frames: [] as Rect[], requestId: 0 };
+    const sample = () => {
+      const element = document.querySelector(selector);
+      if (element) {
+        const rect = element.getBoundingClientRect();
+        trace.frames.push({
+          x: rect.x,
+          y: rect.y,
+          width: rect.width,
+          height: rect.height,
+        });
+      }
+      trace.requestId = requestAnimationFrame(sample);
+    };
+    sample();
+    return trace;
+  }, selector);
 
-  await expect
-    .poll(
-      () =>
-        page.evaluate(
-          () =>
-            (
-              window as unknown as {
-                __directMoveTrace?: { done: boolean };
-              }
-            ).__directMoveTrace?.done ?? false,
-        ),
-      { timeout: duration + 1_000 },
-    )
-    .toBe(true);
+  try {
+    await action();
+    await expect
+      .poll(
+        () =>
+          trace.evaluate(({ frames }) => {
+            const source = frames[0];
+            return (
+              source &&
+              frames.some(
+                (frame) =>
+                  Math.abs(frame.x - source.x) > 1 ||
+                  Math.abs(frame.y - source.y) > 1 ||
+                  Math.abs(frame.width - source.width) > 1 ||
+                  Math.abs(frame.height - source.height) > 1,
+              )
+            );
+          }),
+        { message: "the action should visibly move or resize the item" },
+      )
+      .toBe(true);
+    await waitForAnimations(page);
+    await nextFrame(page);
 
-  return page.evaluate(
-    () =>
-      (
-        window as unknown as {
-          __directMoveTrace: { frames: Rect[] };
-        }
-      ).__directMoveTrace.frames,
-  );
+    return await trace.evaluate(({ frames }) => frames);
+  } finally {
+    await trace.evaluate(({ requestId }) => cancelAnimationFrame(requestId));
+    await trace.dispose();
+  }
 }
 
 test("direct movement animates the active item between candidate slots", async ({
@@ -72,8 +72,7 @@ test("direct movement animates the active item between candidate slots", async (
   const item = page.locator('[data-task-id="outline"]');
   await outline.focus();
   await page.keyboard.press("Enter");
-  // Trace the move only once the lift is active; an arrow pressed while the
-  // lift is still activating is consumed without moving (covered below).
+  // An arrow pressed during activation is consumed without moving the item.
   await expect(item).toHaveAttribute("data-snapsort-dragging", "true");
   const source = await item.evaluate((element) => {
     const rect = element.getBoundingClientRect();
@@ -85,13 +84,11 @@ test("direct movement animates the active item between candidate slots", async (
     };
   });
 
-  const framesPromise = traceRectAnimation(
+  const frames = await traceRectAnimation(
     page,
     '[data-task-id="outline"]',
-    260,
+    () => page.keyboard.press("ArrowDown"),
   );
-  await page.keyboard.press("ArrowDown");
-  const frames = await framesPromise;
   const final = frames.at(-1)!;
   const distinctY = new Set(frames.map((frame) => frame.y.toFixed(2)));
 
@@ -110,9 +107,8 @@ test("an arrow pressed while the lift activates never scrolls the page", async (
   await page.goto("/snapsort-keyboard", { waitUntil: "networkidle" });
   await page.locator('[data-keyboard-handle="outline"]').focus();
 
-  // Enter and ArrowDown in the same task: the ArrowDown reaches the
-  // controller before the lift has activated its candidates, so there is no
-  // target to move yet — but the key must still be consumed.
+  // Dispatch both keys before lift activation can finish. The arrow must
+  // still be consumed even though there is no active target yet.
   const arrowPrevented = await page.evaluate(() => {
     const target = document.activeElement!;
     const keydown = (key: string) => {
@@ -145,13 +141,11 @@ test("direct movement interpolates destination width and height", async ({
     return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
   });
 
-  const framesPromise = traceRectAnimation(
+  const frames = await traceRectAnimation(
     page,
     '[data-resize-card="resize-dragged"]',
-    650,
+    () => page.locator("[data-start-direct-resize]").click(),
   );
-  await page.locator("[data-start-direct-resize]").click();
-  const frames = await framesPromise;
   const final = frames.at(-1)!;
 
   expect(final.x).toBeGreaterThan(source.x + 100);

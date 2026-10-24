@@ -58,13 +58,16 @@
 
   nodeObject.addConnectorObject(connector);
 
+  /** Returns the connector mirror used by this binding. */
   export function object(): ConnectorMirror {
     return connector;
   }
 
+  /** Binds one input root and releases only that element when its action ends. */
   function bindConnectorElement(element: HTMLElement | SVGElement) {
     connector.bindElement(element);
     return {
+      /** Releases this action's element without destroying its logical connector. */
       destroy() {
         if (connector.element === element) connector.bindElement(null);
       },

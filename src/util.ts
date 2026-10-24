@@ -36,6 +36,7 @@ const EMPTY_ELEMENT_BOX: ElementBox = Object.freeze({
   border: ZERO_EDGES,
 });
 
+/** Compares computed CSS edge thicknesses without allocating another box. */
 function sameEdges(a: Edges, b: Edges): boolean {
   return (
     a.top === b.top &&
@@ -59,31 +60,32 @@ function internEdges(
   return Object.freeze(edges);
 }
 
+/** Reads world-unit CSS edges, reusing the previous frozen records when unchanged. */
 function readEdges(
   css: CSSStyleDeclaration,
   previous: ElementBox | undefined,
 ): MeasuredEdges {
-  const px = (value: string) => parseFloat(value) || 0;
+  const cssPixels = (value: string) => parseFloat(value) || 0;
   return {
     margin: internEdges(
-      px(css.marginTop),
-      px(css.marginRight),
-      px(css.marginBottom),
-      px(css.marginLeft),
+      cssPixels(css.marginTop),
+      cssPixels(css.marginRight),
+      cssPixels(css.marginBottom),
+      cssPixels(css.marginLeft),
       previous?.margin,
     ),
     padding: internEdges(
-      px(css.paddingTop),
-      px(css.paddingRight),
-      px(css.paddingBottom),
-      px(css.paddingLeft),
+      cssPixels(css.paddingTop),
+      cssPixels(css.paddingRight),
+      cssPixels(css.paddingBottom),
+      cssPixels(css.paddingLeft),
       previous?.padding,
     ),
     border: internEdges(
-      px(css.borderTopWidth),
-      px(css.borderRightWidth),
-      px(css.borderBottomWidth),
-      px(css.borderLeftWidth),
+      cssPixels(css.borderTopWidth),
+      cssPixels(css.borderRightWidth),
+      cssPixels(css.borderBottomWidth),
+      cssPixels(css.borderLeftWidth),
       previous?.border,
     ),
   };
@@ -152,8 +154,7 @@ function measureElementBox(
  * @returns A CSS transform string.
  */
 function generateTransformString(transform: TransformProperty) {
-  const string = `translate3d(${transform.x}px, ${transform.y}px, 0px) scale(${transform.scaleX}, ${transform.scaleY}) `;
-  return string;
+  return `translate3d(${transform.x}px, ${transform.y}px, 0px) scale(${transform.scaleX}, ${transform.scaleY}) `;
 }
 
 const TRANSFORM_FUNCTION = /([a-zA-Z0-9]+)\(([^)]*)\)/g;
@@ -250,9 +251,9 @@ interface CallbackInterface extends Record<KeyType, CallbackFunction | null> {}
  *
  * @param object - The object to bind callbacks to.
  * @param dict - The callback dictionary to proxy.
- * @param secondary - Optional secondary callback dictionary for fallback.
- * @returns A proxy that handles callback binding automatically.
- * ```
+ * Each read returns a dispatcher that invokes the primary callback followed by
+ * the optional secondary callback. The secondary is invoked even when the
+ * primary exists, and callback return values are not forwarded.
  */
 function EventProxyFactory<BindObject, Callback extends object>(
   object: BindObject,

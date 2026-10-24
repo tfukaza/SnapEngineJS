@@ -21,7 +21,7 @@ export interface ControlledGraphProps {
  *
  * Gesture-driven changes flow through `onLineChangeRequest`'s return value.
  * For records no request asked for — hydration/load, undo/redo, a
- * collaborator's edit — take a ref and call `setLines`.
+ * collaborator's edit — take a ref and call `setCanonicalGraph`.
  */
 export const ControlledGraph = forwardRef<
   ControlledGraphHandle,

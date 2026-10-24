@@ -1,4 +1,9 @@
-import { BaseObject, ElementObject, mergeDefined } from "@snap-engine/core";
+import {
+  BaseObject,
+  ElementObject,
+  mergeDefined,
+  type Engine,
+} from "@snap-engine/core";
 import type { Point, Rect } from "@snap-engine/core/geometry";
 import { ConnectorMirror } from "./connector";
 import { LineMirror } from "./line";
@@ -51,11 +56,7 @@ const DEFAULT_NODE_CONFIG: ResolvedNodeConfig = {
   edgePan: true,
 };
 
-/**
- * Node geometry maintained by SnapLine during drag or resize.
- * After that, this is committed to the frontend framework.
- */
-/** A node's world-space rectangle. */
+/** A node's settled world-space rectangle, reported for application persistence. */
 export interface NodeGeometry extends Rect {
   readonly node: NodeMirror;
 }
@@ -116,9 +117,7 @@ export interface NodeCallbacks {
   /** Determines if a drag gesture should start. */
   canStartDrag?: (event: NodePointerEvent) => boolean;
   /** Allow node position to be overridden during drag, e.g. to implement snap-to-grid. */
-  resolveDragPosition?: (
-    event: NodeDragPositionEvent,
-  ) => Point;
+  resolveDragPosition?: (event: NodeDragPositionEvent) => Point;
   /** Override if and how nodes get selected or deselected. */
   resolveSelectionMode?: (event: NodeSelectionModeEvent) => SelectionMode;
   /** Called when selected status of a node changes. */
@@ -134,15 +133,13 @@ export interface NodeCallbacks {
    */
   onGeometryCommit?: (event: GeometryChangeEvent) => void;
   /**
-   * Called when a line was added, removed, or changed.
-   * This differs from handleLineChangeRequest in that it can also be called
-   * for temporary lines that are not committed to application state.
+   * Reports this node's outgoing mirror list, including temporary previews.
+   * Canonical document changes are handled by the controlled-graph bridge.
    */
   onLinesChanged?: (event: NodeLinesEvent) => void;
 }
 
 class NodeMirror extends ElementObject {
-
   readonly nodeId: string;
   #config: ResolvedNodeConfig;
   #connectors: { [key: string]: ConnectorMirror };
@@ -160,10 +157,7 @@ class NodeMirror extends ElementObject {
   #authoredHeight = 0;
   #hasAuthoredSize = false;
   #isResizeArmed = false;
-  #resizeStartWidth = 0;
-  #resizeStartHeight = 0;
-  #resizeStartX = 0;
-  #resizeStartY = 0;
+  #resizeStart: Rect = { x: 0, y: 0, width: 0, height: 0 };
   #callbacks: NodeCallbacks;
   #edgePanPointerId: number | null = null;
   #dragHandles = new Set<HTMLElement>();
@@ -174,7 +168,12 @@ class NodeMirror extends ElementObject {
   #pointerSelectionMode: SelectionMode = "replace";
   #wasSelectedAtPointerDown = false;
 
-  constructor(engine: any, parent: BaseObject | null, config: NodeConfig = {}) {
+  /** Registers a draggable node and installs its collision footprint and input handlers. */
+  constructor(
+    engine: Engine,
+    parent: BaseObject | null,
+    config: NodeConfig = {},
+  ) {
     super(engine, parent);
     this.#config = mergeDefined(DEFAULT_NODE_CONFIG, config);
     this.#callbacks = this.#config.callbacks;
@@ -218,6 +217,7 @@ class NodeMirror extends ElementObject {
     return this.#hitBox;
   }
 
+  /** Registers an optional DOM drag surface and returns its independent removal function. */
   registerDragHandle(element: HTMLElement): () => void {
     this.#dragHandles.add(element);
     return () => this.#dragHandles.delete(element);
@@ -233,15 +233,17 @@ class NodeMirror extends ElementObject {
     this.#resizeRegions.delete(region);
   }
 
+  /** Captures the current world position as the origin of a selection drag. */
   setStartPositions() {
     this.#dragStartX = this.worldTransform.x;
     this.#dragStartY = this.worldTransform.y;
   }
 
+  /** Updates engine-scoped selection and schedules matching DOM state before notifying observers. */
   setSelected(selected: boolean) {
     this.dataAttribute = {
       selected: String(selected),
-      "snapline-state": selected ? "focus" : "idle", // TODO: Not used?
+      "snapline-state": selected ? "focus" : "idle",
     };
     const selectList = getGraphRegistry(this.engine).selection;
     if (selected) {
@@ -271,8 +273,6 @@ class NodeMirror extends ElementObject {
   }
 
   /** Synchronously writes every line on every connector (call inside a WRITE stage). */
-  // TODO: We should have some kind of guard for these typed of functions that
-  // need to be called in specific stages.
   writeLinesNow(): void {
     const lines = new Set([
       ...this.getAllOutgoingLines(),
@@ -283,6 +283,7 @@ class NodeMirror extends ElementObject {
     }
   }
 
+  /** Returns node mirrors carried by this transform subtree in parent-first order. */
   #transformNodeTree(): NodeMirror[] {
     const nodes: NodeMirror[] = [];
     const visit = (node: NodeMirror) => {
@@ -295,6 +296,7 @@ class NodeMirror extends ElementObject {
     return nodes;
   }
 
+  /** Notifies carried nodes, then coalesces transform painting and connected-line geometry. */
   scheduleTransformAndLines(): void {
     this.schedule(() => this.writeTransformRecursive(), {
       stage: "WRITE_2",
@@ -323,12 +325,10 @@ class NodeMirror extends ElementObject {
     this.scheduleLineWrites();
   }
 
-  /* Reconciles state with what the browser actually rendered */
+  /** Updates collision size and connector offsets from untransformed DOM measurements. */
   #syncMeasuredGeometry(stage: "READ_1" | "READ_2"): void {
     if (!this.element) return;
-    // The collision box is a child of this node and inherits its scale, so
-    // it takes the untransformed size: without this, a scaled node's scale
-    // would apply twice.
+    // The collision box inherits the node's scale; an untransformed size avoids double scaling.
     const property = this.readDom({ unapplyTransform: true }, stage);
     // During resize, setSizeState sets the correct dimensions.
     if (!this.#isResizing) {
@@ -344,8 +344,6 @@ class NodeMirror extends ElementObject {
    * Subscribe to "this node's geometry is about to change".
    * @returns an unsubscribe function.
    */
-  // TODO: Unify semantics of subscribe/unsubscribe functions
-  // (e.g. with global input callback)
   onGeometryInvalidated(
     observer: GeometryInvalidationObserver<NodeMirror>,
   ): () => void {
@@ -364,6 +362,7 @@ class NodeMirror extends ElementObject {
     }
   }
 
+  /** Copies the current world position and authored dimensions without reading the DOM. */
   geometrySnapshot(): Rect {
     return {
       x: this.worldTransform.x,
@@ -373,14 +372,15 @@ class NodeMirror extends ElementObject {
     };
   }
 
+  /** Clamps authored dimensions to configured minimums and updates the collision footprint synchronously. */
   setSizeState(width: number, height: number): void {
-    const w = Math.max(this.#config.minWidth, width);
-    const h = Math.max(this.#config.minHeight, height);
-    this.#authoredWidth = w;
-    this.#authoredHeight = h;
+    const constrainedWidth = Math.max(this.#config.minWidth, width);
+    const constrainedHeight = Math.max(this.#config.minHeight, height);
+    this.#authoredWidth = constrainedWidth;
+    this.#authoredHeight = constrainedHeight;
     this.#hasAuthoredSize = true;
-    this.#hitBox.width = w;
-    this.#hitBox.height = h;
+    this.#hitBox.width = constrainedWidth;
+    this.#hitBox.height = constrainedHeight;
   }
 
   /**
@@ -421,6 +421,7 @@ class NodeMirror extends ElementObject {
     this.scheduleLineWrites();
   }
 
+  /** Paints authored dimensions and the transform subtree together in the current write stage. */
   #writeSizeGeometry(): void {
     if (this.element && this.#hasAuthoredSize) {
       this.element.style.width = `${this.#authoredWidth}px`;
@@ -429,6 +430,7 @@ class NodeMirror extends ElementObject {
     this.writeTransformRecursive();
   }
 
+  /** Applies world-space pointer displacement while keeping the opposite resize edges fixed at minimum size. */
   #applyResizeDrag(dx: number, dy: number): void {
     const handle = this.#activeResizeHandle;
     if (!handle) return;
@@ -436,50 +438,46 @@ class NodeMirror extends ElementObject {
     const east = handle === "e" || handle === "ne" || handle === "se";
     const north = handle === "n" || handle === "ne" || handle === "nw";
     const south = handle === "s" || handle === "se" || handle === "sw";
-    const proposedWidth = west
-      ? this.#resizeStartWidth - dx
-      : east
-        ? this.#resizeStartWidth + dx
-        : this.#resizeStartWidth;
-    const proposedHeight = north
-      ? this.#resizeStartHeight - dy
-      : south
-        ? this.#resizeStartHeight + dy
-        : this.#resizeStartHeight;
+    const start = this.#resizeStart;
+    let proposedWidth = start.width;
+    let proposedHeight = start.height;
+    if (west) proposedWidth -= dx;
+    else if (east) proposedWidth += dx;
+    if (north) proposedHeight -= dy;
+    else if (south) proposedHeight += dy;
     const width = Math.max(this.#config.minWidth, proposedWidth);
     const height = Math.max(this.#config.minHeight, proposedHeight);
-    const x = west
-      ? this.#resizeStartX + (this.#resizeStartWidth - width)
-      : this.#resizeStartX;
-    const y = north
-      ? this.#resizeStartY + (this.#resizeStartHeight - height)
-      : this.#resizeStartY;
+    const x = west ? start.x + (start.width - width) : start.x;
+    const y = north ? start.y + (start.height - height) : start.y;
     this.worldTransform = { x, y };
     this.setSize(width, height, handle);
   }
 
+  /** Synchronously paints this node transform and reglues its connected lines. */
   writeTransformAndLines(): void {
     this.writeTransform();
     this.writeLinesNow();
   }
 
+  /** Temporarily parents the transform to a group while retaining the world position. */
   attachTransformToGroup(group: NodeMirror): void {
     this.setTransformParent(group, true);
   }
 
+  /** Releases temporary transform parenting while retaining the world position. */
   detachTransformFromGroup(): void {
     this.detachTransformParent(true);
   }
 
+  /** Reports the current outgoing mirror list, including gesture previews. */
   updateNodeLineList(): void {
     const lines = this.getAllOutgoingLines();
     this.#callbacks.onLinesChanged?.({ node: this, lines });
   }
 
+  /** Authorizes a primary node gesture through registered drag surfaces and application drag policy. */
   onCursorDown(e: pointerDownProp): void {
-    // Child input bubbles. A connector or resize region owns its own
-    // pointerdown and must not reset or start a node drag.
-    // TODO: Prevent bubbling in child object
+    // Bubbled connector and resize-region input must not start a second gesture.
     if (e.objectId !== this.id) return;
 
     // Authorization belongs to one pointer gesture. Clear any stale permission
@@ -489,7 +487,6 @@ class NodeMirror extends ElementObject {
       return;
     }
 
-    // TODO: Replace draghandle with inputAlias
     const target = e.event.target as Node | null;
     const dragAllowed =
       (this.#dragHandles.size === 0 ||
@@ -515,6 +512,7 @@ class NodeMirror extends ElementObject {
     this.#authorizePointer(e);
   }
 
+  /** Claims the pointer and applies its initial selection policy before movement begins. */
   #authorizePointer(e: pointerDownProp): void {
     this.#dragPointerId = e.event.pointerId;
 
@@ -550,25 +548,26 @@ class NodeMirror extends ElementObject {
     }
   }
 
+  /** Captures resize geometry or deduplicated selection roots for this authorized pointer. */
   onDragStart(prop: dragStartProp): void {
     if (this.#dragPointerId !== prop.pointerId) return;
     if (this.#isResizeArmed) {
       this.#isResizing = true;
-      this.#resizeStartWidth = this.#hitBox.width;
-      this.#resizeStartHeight = this.#hitBox.height;
-      this.#resizeStartX = this.worldTransform.x;
-      this.#resizeStartY = this.worldTransform.y;
+      this.#resizeStart = {
+        x: this.worldTransform.x,
+        y: this.worldTransform.y,
+        width: this.#hitBox.width,
+        height: this.#hitBox.height,
+      };
       this.#pointerReferenceX = prop.start.x;
       this.#pointerReferenceY = prop.start.y;
       this.#hasMoved = true;
-      // Guard so releasing a resize over another node doesn't click-select it.
-      // TODO: Not needed since input now captures pointer on original DOM?
+      // A resize release must not also trigger click selection.
       getGraphRegistry(this.engine).resizingNode = this;
       return;
     }
     if (!this.#config.lockPosition && this.#config.edgePan) {
       this.#edgePanPointerId = prop.pointerId;
-      // TODO: edgePanController should be part of SnapZap
       this.engine.edgePanController?.startEdgePan(
         prop.pointerId,
         prop.start,
@@ -598,10 +597,11 @@ class NodeMirror extends ElementObject {
     });
   }
 
+  /** Applies movement only for the active pointer, delegating to resize or selection movement. */
   onDrag(prop: dragProp): void {
     if (this.#dragPointerId !== prop.pointerId) return;
     if (this.global == null) {
-      console.error("Global stats is null");
+      console.error("SnapLine: node dragging requires an initialized engine.");
       return;
     }
     if (this.#isResizing) {
@@ -626,10 +626,11 @@ class NodeMirror extends ElementObject {
     });
   }
 
+  /** Moves each independent selection root to the same world-space pointer position. */
   #moveSelectionToPointer(position: PointerPosition): void {
     this.#lastDragPosition = position;
     for (const node of this.#dragRoots) {
-      node.setDragPosition({ position } as dragProp);
+      node.setDragPosition({ position });
     }
   }
 
@@ -641,10 +642,9 @@ class NodeMirror extends ElementObject {
   }
 
   /**
-   * Whether this node's drag already carries another nodeId
-   * within it. Needed when checking if a selected group also has a child
-   * node that is selected, otherwise we may apply drag twice to the child.
-  .*/
+   * Whether this drag root already carries another selected node, so a group
+   * and its selected descendant never apply the pointer movement twice.
+   */
   protected containsSelectionDragNode(_node: NodeMirror): boolean {
     return false;
   }
@@ -657,7 +657,8 @@ class NodeMirror extends ElementObject {
   /** Finalize any temporary carry state owned by this drag root. */
   protected finishSelectionDrag(): void {}
 
-  setDragPosition(prop: dragProp) {
+  /** Applies pointer displacement to the drag origin, allowing application position policy to override it. */
+  setDragPosition(prop: Pick<dragProp, "position">) {
     const dx = prop.position.x - this.#pointerReferenceX;
     const dy = prop.position.y - this.#pointerReferenceY;
     const x = this.#dragStartX + dx;
@@ -675,6 +676,7 @@ class NodeMirror extends ElementObject {
     this.scheduleTransformAndLines();
   }
 
+  /** Commits final geometry, releases resize or group-carry state, and refreshes membership. */
   onDragEnd(prop: dragEndProp) {
     // this.#dragPointerId will be undefined if drag was canceled
     // earlier for any reason, in which case we should not proceed.
@@ -729,12 +731,14 @@ class NodeMirror extends ElementObject {
     this.#dragPointerId = null;
   }
 
+  /** Reports one geometry commit for the nodes represented by this selection drag. */
   protected emitGeometryChange(): void {
     this.#callbacks.onGeometryCommit?.({
       nodes: this.getDragCommitNodes().map((node) => this.#geometryOf(node)),
     });
   }
 
+  /** Copies a node reference and its world-space collision rectangle for a commit event. */
   #geometryOf(node: NodeMirror): NodeGeometry {
     return {
       node,
@@ -745,18 +749,18 @@ class NodeMirror extends ElementObject {
     };
   }
 
+  /** Returns the active drag participants, or the current selection when no drag set exists. */
   protected getDragCommitNodes(): NodeMirror[] {
     return this.#dragCommitNodes.length
       ? [...this.#dragCommitNodes]
       : [...getGraphRegistry(this.engine).selection];
   }
 
+  /** Finishes click selection while preserving active drag ownership for the later drag-end event. */
   onUp(prop: pointerUpProp) {
     if (this.#dragPointerId !== prop.event.pointerId) return;
 
-    // InputControl dispatches pointerUp before dragEnd. Keep active resize state
-    // intact so onDragEnd can commit the geometry and perform teardown.
-    // TODO: onUp should not fire if drag event fired?
+    // pointerUp precedes dragEnd; the resize must retain ownership until its commit.
     if (getGraphRegistry(this.engine).resizingNode) return;
     if (this.#isResizeArmed) {
       this.#isResizeArmed = false;
@@ -781,6 +785,7 @@ class NodeMirror extends ElementObject {
     this.#hasMoved = false;
   }
 
+  /** Looks up a named connector and reports a missing registration. */
   getConnector(name: string): ConnectorMirror | null {
     if (!(name in this.#connectors)) {
       console.error(`Connector ${name} does not exist in node ${this.id}`);
@@ -789,6 +794,7 @@ class NodeMirror extends ElementObject {
     return this.#connectors[name];
   }
 
+  /** Assigns a connector to this node through its node-attachment contract. */
   addConnectorObject(connector: ConnectorMirror) {
     connector.assignToNode(this);
   }
@@ -805,18 +811,21 @@ class NodeMirror extends ElementObject {
     }
   }
 
+  /** Returns the outgoing mirror snapshot across this node’s connectors. */
   getAllOutgoingLines(): LineMirror[] {
     return Object.values(this.#connectors).flatMap(
       (connector) => connector.outgoingLines,
     );
   }
 
+  /** Returns the incoming mirror snapshot across this node’s connectors. */
   getAllIncomingLines(): LineMirror[] {
     return Object.values(this.#connectors).flatMap(
       (connector) => connector.incomingLines,
     );
   }
 
+  /** Ends edge panning, represented connections, selection, and resize regions before node teardown. */
   destroy(removeElement: boolean = true) {
     if (this.#edgePanPointerId != null) {
       this.engine.edgePanController?.stopEdgePan(this.#edgePanPointerId);
@@ -845,7 +854,8 @@ class ResizeRegionMirror extends ElementObject {
   readonly handle: ResizeHandle;
   readonly node: NodeMirror;
 
-  constructor(engine: any, node: NodeMirror, handle: ResizeHandle) {
+  /** Creates a validated resize surface that transfers its drag to the owning node. */
+  constructor(engine: Engine, node: NodeMirror, handle: ResizeHandle) {
     if (!RESIZE_HANDLES.includes(handle)) {
       throw new Error(`Unknown resize handle: ${handle}`);
     }
@@ -858,15 +868,18 @@ class ResizeRegionMirror extends ElementObject {
     node.attachResizeRegion(this);
   }
 
+  /** Arms the owning node for this region’s resize direction on primary input. */
   #onPointerDown(prop: pointerDownProp): void {
     if (prop.event.button !== 0) return;
     this.node.armResize(prop, this.handle);
   }
 
+  /** Transfers the captured gesture from the resize region to its node. */
   #onDragStart(prop: dragStartProp): void {
     prop.handoffTo(this.node);
   }
 
+  /** Unregisters the resize surface from its node before object teardown. */
   destroy(removeElement: boolean = true): void {
     if (this.isDeleteRequested) return;
     this.node.detachResizeRegion(this);

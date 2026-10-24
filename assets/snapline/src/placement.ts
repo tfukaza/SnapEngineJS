@@ -64,6 +64,7 @@ export class PlacementController<T> {
   #geometryWriter: GeometryWriter<PlacementGeometrySnapshot> | null = null;
   #stateCallbacks = new Set<(snapshot: PlacementSnapshot<T>) => void>();
 
+  /** Creates an inactive placement controller with application-owned conversion and placement policy. */
   constructor(config: PlacementConfig<T>) {
     this.#config = config;
     this.#callbacks = config.callbacks ?? {};
@@ -87,6 +88,7 @@ export class PlacementController<T> {
     return this.#callbacks;
   }
 
+  /** Replaces and primes the single retained-element painter, returning its conditional unbind function. */
   bindGeometryWriter(
     writer: GeometryWriter<PlacementGeometrySnapshot>,
   ): () => void {
@@ -97,6 +99,7 @@ export class PlacementController<T> {
     };
   }
 
+  /** Subscribes to placement snapshots and immediately delivers the current state. */
   onStateChange(
     callback: (snapshot: PlacementSnapshot<T>) => void,
   ): () => void {
@@ -105,6 +108,7 @@ export class PlacementController<T> {
     return () => this.#stateCallbacks.delete(callback);
   }
 
+  /** Starts placement of a payload and world-sized preview, optionally resolving an initial screen position. */
   begin(
     payload: T,
     size: Size,
@@ -124,6 +128,7 @@ export class PlacementController<T> {
     if (options.screen) this.update(options.screen);
   }
 
+  /** Converts a screen point to world coordinates, applies the anchor, and publishes application admission. */
   update(screen: Point, originalEvent?: PointerEvent): boolean {
     const current = this.#snapshot;
     if (!current.active || current.payload == null || current.size == null) {
@@ -151,6 +156,7 @@ export class PlacementController<T> {
     return allowed;
   }
 
+  /** Commits the current admitted preview and deactivates placement before notifying the application. */
   commit(originalEvent?: PointerEvent): boolean {
     const current = this.#snapshot;
     if (
@@ -171,6 +177,7 @@ export class PlacementController<T> {
     return true;
   }
 
+  /** Deactivates an active placement and reports its payload and cancellation reason. */
   cancel(
     reason: PlacementCancelEvent<T>["reason"] = "cancel",
     originalEvent?: PointerEvent | KeyboardEvent,
@@ -188,6 +195,7 @@ export class PlacementController<T> {
     return true;
   }
 
+  /** Builds a complete placement event after the caller has established its required geometry. */
   #event(
     snapshot: PlacementSnapshot<T>,
     originalEvent?: PointerEvent,
@@ -203,12 +211,14 @@ export class PlacementController<T> {
     };
   }
 
+  /** Notifies semantic subscribers before painting a copied geometry snapshot. */
   #emitChange(): void {
     this.callbacks.onChange?.(this.#snapshot);
     for (const callback of this.#stateCallbacks) callback(this.#snapshot);
     this.#geometryWriter?.(this.#geometrySnapshot());
   }
 
+  /** Copies the geometric preview state while excluding application payload from the painter contract. */
   #geometrySnapshot(): PlacementGeometrySnapshot {
     const snapshot = this.#snapshot;
     return {

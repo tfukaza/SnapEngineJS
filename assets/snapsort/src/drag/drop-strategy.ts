@@ -36,22 +36,19 @@ export interface SortStrategy {
 }
 
 export const euclideanDropTarget: DropTargetStrategy = {
-  resolve: (item, root, session) => determineDropTarget(item, root, session),
+  resolve: determineDropTarget,
 };
 
 export const progressiveDropTarget: DropTargetStrategy = {
-  resolve: (item, root, session) =>
-    determineProgressiveDropTarget(item, root, session),
+  resolve: determineProgressiveDropTarget,
 };
 
 export const insertionDropTarget: DropTargetStrategy = {
-  resolve: (item, root, session) =>
-    determineInsertionDropTarget(item, root, session),
+  resolve: determineInsertionDropTarget,
 };
 
 export const swapDropTarget: DropTargetStrategy = {
-  resolve: (item, root, session) =>
-    determineSwapDropTarget(item, root, session),
+  resolve: determineSwapDropTarget,
 };
 
 const flowGhostLifecycle = new FlowGhostLifecycle();

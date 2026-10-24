@@ -45,6 +45,7 @@ export interface ConnectorRef {
   object(): ConnectorMirror;
 }
 
+/** Binds an owned or adopted connector mirror to one framework-rendered input root. */
 export const Connector = forwardRef<ConnectorRef, ConnectorProps>(
   (
     {

@@ -3,7 +3,7 @@
     "target": "ESNext",
     "useDefineForClassFields": true,
     "module": "ESNext",
-    "lib": ["ESNext", "DOM"],
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "moduleResolution": "Node",
     "allowArbitraryExtensions": true,
     "strict": true,
@@ -17,7 +17,7 @@
     "declaration": true,
     "declarationMap": true,
     "skipLibCheck": true,
-    "rootDirs": ["src", "demo"],
+    "rootDirs": ["src", "demo", "tests"],
     "outDir": "out-tsc",
     "paths": {
       "@/*": ["./src/*"],
@@ -50,7 +50,9 @@
       "@snap-engine/snapline": ["./assets/snapline/src/index.ts"],
       "@snap-engine/snapline/*": ["./assets/snapline/src/*"]
     },
-    "jsx": "react-jsx"
+    "jsx": "react-jsx",
+    "types": ["node", "bun"]
   },
-  "include": ["src", "demo"]
+  "include": ["src", "demo", "tests/**/*.ts", "scripts/**/*.ts"],
+  "exclude": ["tests/types/**"]
 }

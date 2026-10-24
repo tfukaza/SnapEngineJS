@@ -1,18 +1,14 @@
 import { expect, test } from "@playwright/test";
-import { center } from "../../../helpers/snapsort-fixtures";
+import { center } from "../../../shared/snapsort";
+import { writeJson } from "../../shared/artifacts";
+import { nextFrame, waitForAnimations } from "../../shared/frames";
 import {
   demoBoxByHeading,
-  installSnapsortTrace,
   itemByTextIn,
   itemRect,
-  writeJson,
 } from "../_support/drag-harness";
 
-test.describe("Snapsort drag-start snapshot layout", () => {
-  test.beforeEach(async ({ page }) => {
-    await installSnapsortTrace(page);
-  });
-
+test.describe("Drop preview matches placement", { tag: "@layout" }, () => {
   test("drops land where the drag preview predicted (drift oracle)", async ({
     page,
   }, testInfo) => {
@@ -42,11 +38,11 @@ test.describe("Snapsort drag-start snapshot layout", () => {
           start.x + ((target.x - start.x) * step) / 14,
           start.y + ((target.y - start.y) * step) / 14,
         );
-        await page.waitForTimeout(16);
+        await nextFrame(page);
       }
       // Let the preview settle so captured rects are the engine's final
       // prediction, not a mid-animation frame.
-      await page.waitForTimeout(350);
+      await waitForAnimations(page);
 
       const prediction = await verticalColumn.evaluate((box, dragged) => {
         const out: Record<string, { x: number; y: number }> = {};
@@ -65,7 +61,7 @@ test.describe("Snapsort drag-start snapshot layout", () => {
       }, sourceText);
 
       await page.mouse.up();
-      await page.waitForTimeout(500);
+      await waitForAnimations(page);
 
       const settled = await verticalColumn.evaluate((box, dragged) => {
         const out: Record<string, { x: number; y: number }> = {};
@@ -174,10 +170,10 @@ test.describe("Snapsort drag-start snapshot layout", () => {
         start.x + ((end.x - start.x) * step) / steps,
         start.y + ((end.y - start.y) * step) / steps,
       );
-      await page.waitForTimeout(16);
+      await nextFrame(page);
       hosts.push(await spacerHost());
     }
-    await page.waitForTimeout(350);
+    await waitForAnimations(page);
     hosts.push(await spacerHost());
 
     // The core of the fix: once the spacer is hosted by the narrower
@@ -231,7 +227,7 @@ test.describe("Snapsort drag-start snapshot layout", () => {
       return out;
     });
     await page.mouse.up();
-    await page.waitForTimeout(500);
+    await waitForAnimations(page);
     const settled = await nested.evaluate((box) => {
       const out: Record<string, { x: number; y: number }> = {};
       for (const element of box.querySelectorAll(".snapsort-item")) {

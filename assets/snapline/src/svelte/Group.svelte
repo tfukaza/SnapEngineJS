@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { distinctHandlersAllow, notifyDistinctHandlers } from "../internal/binding-callbacks";
     import { GroupNodeMirror, type GroupCallbacks, type GroupContainEvent, type GroupMembershipEvent, type GeometryChangeEvent, type SnapLineMetadata } from "@snap-engine/snapline";
     import type { Engine } from "@snap-engine/core";
     import { onMount, onDestroy, getContext, setContext, tick, untrack, type Snippet } from "svelte";
@@ -58,9 +59,8 @@
     }
     setContext(resizeRegionOwnerContext, groupObject);
 
-    // Snapshot, not a reactive binding: after mount the engine owns the size, and
-    // a second writer on the same property is what splits it from the transform.
-    // Rendering it once keeps SSR and the first client paint correctly sized.
+    // Seed SSR and the first paint once; the engine owns size after mount.
+    // A live renderer size binding would separate size and transform commits.
     const initialWidth = width;
     const initialHeight = height;
 
@@ -69,17 +69,6 @@
     let originalCallbacks: import("@snap-engine/snapline").NodeCallbacks = {};
     let originalGroupCallbacks: GroupCallbacks = {};
 
-    function invoke<Event>(
-        event: Event,
-        ...handlers: Array<((value: Event) => unknown) | undefined>
-    ) {
-        const seen = new Set<Function>();
-        for (const handler of handlers) {
-            if (!handler || seen.has(handler)) continue;
-            seen.add(handler);
-            handler(event);
-        }
-    }
 
     onMount(() => {
         mounted = true;
@@ -88,16 +77,11 @@
         groupObject!.writeTransform();
         originalCallbacks = { ...groupObject!.callbacks };
         originalGroupCallbacks = { ...groupObject!.groupCallbacks };
-        groupObject!.callbacks.canStartDrag = (event) => {
-            const handlers = [originalCallbacks.canStartDrag, callbacks.canStartDrag];
-            const seen = new Set<Function>();
-            for (const handler of handlers) {
-                if (!handler || seen.has(handler)) continue;
-                seen.add(handler);
-                if (handler(event) === false) return false;
-            }
-            return true;
-        };
+        groupObject!.callbacks.canStartDrag = (event) => distinctHandlersAllow(
+            event,
+            originalCallbacks.canStartDrag,
+            callbacks.canStartDrag,
+        );
         groupObject!.callbacks.resolveSelectionMode = (event) =>
             callbacks.resolveSelectionMode?.(event) ??
             originalCallbacks.resolveSelectionMode?.(event) ??
@@ -107,23 +91,22 @@
             return resolver?.(event);
         };
         groupObject!.callbacks.onDragStart = (event) =>
-            invoke(event, originalCallbacks.onDragStart, callbacks.onDragStart);
+            notifyDistinctHandlers(event, originalCallbacks.onDragStart, callbacks.onDragStart);
         groupObject!.callbacks.onDrag = (event) =>
-            invoke(event, originalCallbacks.onDrag, callbacks.onDrag);
+            notifyDistinctHandlers(event, originalCallbacks.onDrag, callbacks.onDrag);
         groupObject!.callbacks.onSelectionChange = (event) =>
-            invoke(event, originalCallbacks.onSelectionChange, callbacks.onSelectionChange);
+            notifyDistinctHandlers(event, originalCallbacks.onSelectionChange, callbacks.onSelectionChange);
         groupObject!.groupCallbacks.onMembershipChange = (event) =>
-            invoke(event, originalGroupCallbacks.onMembershipChange, groupCallbacks.onMembershipChange, onMembershipChange);
+            notifyDistinctHandlers(event, originalGroupCallbacks.onMembershipChange, groupCallbacks.onMembershipChange, onMembershipChange);
         // Resize is handled by the core edge/corner hitboxes and writes live size
         // directly; the consumer persists the committed size.
         groupObject!.callbacks.onSizeChange = (event) => {
-            invoke(event, originalCallbacks.onSizeChange, callbacks.onSizeChange);
+            notifyDistinctHandlers(event, originalCallbacks.onSizeChange, callbacks.onSizeChange);
         };
         groupObject!.callbacks.onGeometryCommit = (event) =>
-            invoke(event, originalCallbacks.onGeometryCommit, callbacks.onGeometryCommit, onGeometryCommit);
-        // Header is the only move surface; wait a tick so the alias wins over the
-        // element registration. The geometry effect seeds the collision footprint
-        // and schedules the first paint once `mounted` flips.
+            notifyDistinctHandlers(event, originalCallbacks.onGeometryCommit, callbacks.onGeometryCommit, onGeometryCommit);
+        // Register the header after element ownership so its move alias wins.
+        // The mounted geometry effect seeds collision dimensions and the first paint.
         void tick().then(() => {
             if (!mounted || !groupObject!.element) return;
             if (headerEl) unregisterHeader = groupObject!.registerDragHandle(headerEl);
@@ -153,10 +136,7 @@
         else if (boxDOM) groupObject!.detachElement(boxDOM);
     });
 
-    // One effect for all four geometry props, committed through one engine task.
-    // Splitting position and size across two writers — Svelte's renderer for the
-    // size, the engine's queue for the transform — lets them land in different
-    // frames, which paints the new size at the old position for one frame.
+    // One engine commit keeps position and size in the same painted frame.
     $effect(() => {
         const nextX = x;
         const nextY = y;
@@ -169,6 +149,7 @@
         object.scheduleGeometryWrite();
     });
 
+    /** Returns the mirror owned or adopted by this mounted group binding. */
     export function getNodeObject() {
         return groupObject;
     }

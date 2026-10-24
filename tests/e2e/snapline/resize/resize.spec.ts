@@ -404,7 +404,9 @@ for (const [direction, wheelDeltaY] of [
       (await nodeA.boundingBox())!.width / (await cssWidth());
 
     // Zoom about the container's top-left corner so the nodes stay in view.
-    const canvas = (await page.locator("#node-ui-resize-canvas").boundingBox())!;
+    const canvas = (await page
+      .locator("#node-ui-resize-canvas")
+      .boundingBox())!;
     await page.mouse.move(canvas.x + 10, canvas.y + 10);
     await page.keyboard.down("Control");
     await page.mouse.wheel(0, wheelDeltaY);

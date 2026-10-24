@@ -49,6 +49,10 @@ import {
  * Item, render the shared group preview, or show no pointer-following visual.
  */
 
+/**
+ * Publish one canonical marker transition through the adapter and schedule
+ * its optional FLIP animation after the committed element can be measured.
+ */
 async function syncInsertionPlacement(
   session: DragSession,
   placement: DropPlacement,
@@ -133,6 +137,7 @@ async function syncInsertionPlacement(
   );
 }
 
+/** Release pending placement and destroy its marker after the adapter removes it. */
 async function clearInsertionPlacement(session: DragSession): Promise<void> {
   const ghostItem = session.ghostsByChannel.get("target");
   session.pendingPlacement = null;
@@ -144,6 +149,10 @@ async function clearInsertionPlacement(session: DragSession): Promise<void> {
   session.ghostsByChannel.delete("target");
 }
 
+/**
+ * Commit the selected insertion while preserving separate sibling and dragged-run
+ * animation stages; cancellation restores the original active participant locations.
+ */
 function drop(session: DragSession): void {
   const item = session.primaryItem;
   const items = session.items;
@@ -193,10 +202,8 @@ function drop(session: DragSession): void {
           if (session.dragVisual === "item") {
             restoreActiveItems(session);
           }
-          // Preserve the ordinary sibling FLIP pipeline. It snapshots the
-          // pre-mutation tree in READ_2, commits in WRITE_2, and ignores any
-          // newly-mounted source replacement because that entry had no first
-          // rectangle. The dragged run has its own preview/item drop FLIP.
+          // Sibling FLIP captures in READ_2 and commits in WRITE_2; replacements
+          // without first rectangles are skipped. The dragged run animates separately.
           item.moveItemsToContainer(
             destinationContainer,
             items,
@@ -262,6 +269,7 @@ function drop(session: DragSession): void {
   );
 }
 
+/** Translate a direct logical slot back to its frozen pre-removal insertion boundary. */
 function directInsertionSnapshotIndex(
   session: DragSession,
   container: Container,

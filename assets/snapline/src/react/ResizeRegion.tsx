@@ -17,6 +17,7 @@ export interface ResizeRegionProps
   children?: ReactNode;
 }
 
+/** Binds a stable node resize direction to a framework-owned DOM surface. */
 export const ResizeRegion = forwardRef<ResizeRegionMirror, ResizeRegionProps>(
   function ResizeRegion({ handle, children, style, ...elementProps }, ref) {
     const node = useContext(NodeMirrorContext);

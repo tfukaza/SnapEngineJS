@@ -76,6 +76,7 @@ interface CurrentFlowPlacement {
   rawIndex: number;
 }
 
+/** Validate a complete contiguous spacer run and resolve its live raw and flow indices. */
 function currentFlowPlacement(
   session: DragSession,
 ): CurrentFlowPlacement | null {
@@ -237,12 +238,14 @@ interface FlowGhostTransition {
   next: TargetSpacerState;
 }
 
+/** Count ordinary retained items and source/target spacers as layout positions. */
 function consumesFlowSlot(session: DragSession, item: Item): boolean {
   if (session.itemSet.has(item)) return false;
   if (!item.isGhost) return true;
   return isFlowSpacerState(item.ghostState);
 }
 
+/** Enumerate live destination entries with this session's current spacer slice removed. */
 function* entriesWithoutCurrentFlowRun(
   container: Container,
   current: CurrentFlowPlacement | null,
@@ -262,6 +265,7 @@ function* entriesWithoutCurrentFlowRun(
   }
 }
 
+/** Translate a reachable flow slot into a raw live index after removing the previous run. */
 function rawFlowInsertionIndex(
   session: DragSession,
   container: Container,
@@ -358,6 +362,10 @@ function commitFlowGhostRun(
   }
 }
 
+/**
+ * Consume prepared reorder animation when present, otherwise commit and settle
+ * the representation synchronously before further ghost bookkeeping.
+ */
 async function commitFlowRepresentationMutation(
   session: DragSession,
   mutate: () => void,
@@ -372,6 +380,10 @@ async function commitFlowRepresentationMutation(
   await settleMutation();
 }
 
+/**
+ * Validate adapter support, size one spacer per participant for the destination,
+ * and commit the selected run only while that placement still owns the session.
+ */
 async function syncFlowPlacement(
   session: DragSession,
   placement: DropPlacement,
@@ -385,9 +397,8 @@ async function syncFlowPlacement(
   if (session.dropEffect !== "none") {
     assertCanFireItemMove(container);
   }
-  // A rendered ghost must always have an adapter-owned cleanup path before
-  // it is created or attached. Otherwise a bad adapter config can leak state
-  // and DOM when the drag ends or crosses containers.
+  // Validate the complete adapter lifecycle before attaching a rendered ghost,
+  // so teardown and container crossings always have an owned cleanup path.
   assertCanFireGhostInsert(container);
   assertCanFireGhostMove(container);
   assertCanFireGhostRemove(container);
@@ -408,6 +419,7 @@ async function syncFlowPlacement(
   });
 }
 
+/** Remove and destroy the target spacer run after its representation commit settles. */
 async function clearFlowPlacement(session: DragSession): Promise<void> {
   session.pendingPlacement = null;
   const run = session.flowGhostRun;
@@ -426,6 +438,10 @@ async function clearFlowPlacement(session: DragSession): Promise<void> {
   run.length = 0;
 }
 
+/**
+ * Schedule the final flow destination commit and independent participant drop
+ * animations, restoring source membership when cancellation or drop effect requires it.
+ */
 function drop(session: DragSession): void {
   const items = session.items;
   const root = session.root;

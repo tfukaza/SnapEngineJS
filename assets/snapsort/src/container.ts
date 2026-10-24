@@ -76,6 +76,7 @@ const ROOT_DISPATCHED_CALLBACKS = [
 
 const EMPTY_CALLBACKS: Readonly<ContainerCallbacks> = Object.freeze({});
 
+/** Reject root-owned representation and lifecycle handlers on descendant containers. */
 function assertNoRootDispatchedCallbacks(
   callbacks: Readonly<ContainerCallbacks>,
   containerName: string,
@@ -89,6 +90,7 @@ function assertNoRootDispatchedCallbacks(
   }
 }
 
+/** Retain a shallow immutable callback dictionary independent of its caller-owned input. */
 function freezeCallbacks(
   callbacks: Readonly<ContainerCallbacks>,
 ): Readonly<ContainerCallbacks> {
@@ -112,6 +114,10 @@ export class Container extends Item {
     return this.rootContainer === this ? getDragSession(this) : null;
   }
 
+  /**
+   * Create a sortable container, inheriting its root adapter and validating callback
+   * ownership before the engine registers it.
+   */
   constructor(
     engine: Engine,
     parent: Container | null,
@@ -199,6 +205,7 @@ export class Container extends Item {
     this.#assertSubtreeOwnership(item, root.adapter);
   }
 
+  /** Require every nested container and object to share this engine and root adapter. */
   #assertSubtreeOwnership(object: BaseObject, adapter: SnapSortAdapter): void {
     if (object.engine !== this.engine) {
       throw new Error("SnapSort: Items cannot move between Engines.");
@@ -347,10 +354,8 @@ export class Container extends Item {
       if (!item.isGhost) this.#visualInvalidationItems.add(item);
     }
     this.#visualInvalidationReasons.add(reason);
-    // Always publish at the geometry-read-safe READ_1 adapter boundary.
-    // Stage queues are swapped before draining, so work scheduled into the
-    // active stage is retained for the next frame. The stable queueId keeps
-    // repeated invalidations coalesced until that READ_1 delivery.
+    // READ_1 is geometry-read-safe; work queued during its drain waits one frame.
+    // The stable queue ID coalesces invalidations until that delivery.
     this.schedule(
       () => {
         if (
@@ -388,6 +393,7 @@ export class Container extends Item {
     return this.#config;
   }
 
+  /** Remove the container from the shared registry before releasing its sortable subtree. */
   destroy(removeElement: boolean = true) {
     if (this.global.data["dragAndDropContainers"]) {
       this.global.data["dragAndDropContainers"] = this.global.data[

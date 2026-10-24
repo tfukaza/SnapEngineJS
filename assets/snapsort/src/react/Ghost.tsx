@@ -7,18 +7,21 @@ import {
 } from "react";
 import { edgesToCss } from "@snap-engine/core/geometry";
 import {
-  insertionMarkerRect,
   stockInsertionMarkerRectOptions,
-  toContainerLocalRect,
   type GhostState,
   type InsertionMarkerRectOptions,
 } from "@snap-engine/snapsort";
+import {
+  ghostOverlayKind,
+  ghostRenderRect,
+} from "../internal/ghost-presentation";
 
 export interface GhostProps extends HTMLAttributes<HTMLDivElement> {
   ghost: GhostState;
   insertionMarker?: InsertionMarkerRectOptions;
 }
 
+/** Renders a transient entry while React retains structural DOM ownership. */
 export const Ghost = forwardRef<HTMLDivElement, GhostProps>(function Ghost(
   {
     children,
@@ -32,20 +35,14 @@ export const Ghost = forwardRef<HTMLDivElement, GhostProps>(function Ghost(
   ref,
 ) {
   const elementRef = useRef<HTMLDivElement>(null);
-  const original =
-    ghost.original.dragSnapshot?.box ?? ghost.original.box;
+  const original = ghost.original.dragSnapshot?.box ?? ghost.original.box;
   const ghostItem = ghost.ghostItem;
-  const rect =
-    ghost.type === "insertion-marker"
-      ? insertionMarkerRect(
-          ghost,
-          insertionMarker ?? stockInsertionMarkerRectOptions,
-        )
-      : ghost.type === "pointer-preview"
-        ? toContainerLocalRect(ghost.rect, ghost.location.container)
-        : ghost.rect;
-  const overlay =
-    ghost.type === "insertion-marker" || ghost.type === "pointer-preview";
+  const rect = ghostRenderRect(
+    ghost,
+    insertionMarker ?? stockInsertionMarkerRectOptions,
+  );
+  const overlayKind = ghostOverlayKind(ghost);
+  const overlay = overlayKind !== undefined;
   const marker = ghost.type === "insertion-marker";
 
   useImperativeHandle(ref, () => {
@@ -74,13 +71,7 @@ export const Ghost = forwardRef<HTMLDivElement, GhostProps>(function Ghost(
       {...divProps}
       id={id}
       className={`snapsort-ghost ${className}`.trim()}
-      data-snapsort-ghost={
-        ghost.type === "pointer-preview"
-          ? "pointer"
-          : marker
-            ? "insertion"
-            : undefined
-      }
+      data-snapsort-ghost={overlayKind}
       data-snapsort-ghost-entry={ghost.type}
       data-snapsort-ghost-item-count={ghost.items.length}
       ref={bindGhostElement}
@@ -92,9 +83,7 @@ export const Ghost = forwardRef<HTMLDivElement, GhostProps>(function Ghost(
         color: marker ? "rgb(37, 99, 235)" : undefined,
         height: rect.height,
         left: overlay ? rect.x : undefined,
-        margin: overlay
-          ? 0
-          : edgesToCss(original.margin),
+        margin: overlay ? 0 : edgesToCss(original.margin),
         pointerEvents: overlay ? "none" : undefined,
         position: overlay ? "absolute" : undefined,
         top: overlay ? rect.y : undefined,

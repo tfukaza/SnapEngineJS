@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { waitForAnimations } from "../../shared/frames";
 
 const LINE = "[data-snapline-type='connector-line']";
 
@@ -143,7 +144,7 @@ test("rejected gesture connect leaves no line after re-sync and no paint flicker
     await centerOf(connectorOf(page, "Node B", "input")),
   );
   await expect(page.getByTestId("edge-count")).toHaveText("1");
-  await page.waitForTimeout(150);
+  await waitForAnimations(page);
   const accepted = await page.evaluate(() => {
     const win = window as unknown as { __lineCounts?: number[] };
     return win.__lineCounts!.slice();

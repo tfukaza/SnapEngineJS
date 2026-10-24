@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { waitForAnimations } from "../../shared/frames";
 
 // SnapLine composed inside <Camera>: panning, zooming, and the
 // allowCameraControl handshake between node/line drags and the camera.
@@ -274,7 +275,7 @@ test("wheel does not pan or zoom the camera mid node-drag (pointer claim blocks 
   await page.mouse.move(startBox!.x + 90, startBox!.y + 60, { steps: 8 });
   const midDrag = await cameraTransform(page);
   await page.mouse.wheel(120, 160);
-  await page.waitForTimeout(120);
+  await waitForAnimations(page);
   expect(await cameraTransform(page)).toBe(midDrag);
   await page.mouse.up();
 

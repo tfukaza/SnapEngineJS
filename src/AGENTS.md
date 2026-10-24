@@ -21,7 +21,8 @@ src/
 ├── input.ts          # Input handling
 ├── collision.ts      # Collision detection (optional)
 ├── geometry.ts       # Shared geometry types and pure helpers
-├── layout.ts         # Layout simulation over measured box trees (optional)
+├── layout.ts         # Public layout entry point (optional)
+├── layout/           # Measured geometry, flow/slots, and cached resolution plans
 ├── animation.ts      # Animation system (optional)
 ├── debug.ts          # Debug renderer (optional)
 └── util.ts           # Utilities
@@ -31,9 +32,9 @@ src/
 
 ## Entry Points
 
-Defined in `vite.config.mjs`:
+Derived from `package.json` exports by `scripts/build.ts`:
 
-- **Main:** `index.ts` → `dist/snapengine.mjs`
+- **Main:** `index.ts` → `dist/index.mjs`
   - Core exports: Engine, BaseObject, ElementObject, Camera, input types, utilities
 - **Animation:** `animation.ts` → `dist/animation.mjs`
   - AnimationObject, SequenceObject
@@ -176,15 +177,25 @@ describes points, rects, edges, and box models with these types instead of
 declaring its own shapes. The collision engine's allocation-free scalar
 kernels live here too, so collision and geometry share one implementation.
 
-### `layout.ts`
+### `layout.ts` and `layout/`
 
-Simulates CSS layout over a frozen tree of measured boxes (`LayoutNode`)
-without reading the DOM: infers gaps, line sizes, and wrap capacity from
-measured children, then re-lays them out with nodes excluded and virtual
-entries inserted. Two backends: `flow` (flexbox-style accumulation and
-wrapping) and `slots` (measured grid tracks, the basis for CSS grid
-simulation). Imports only `geometry.ts`. SnapSort's drop prediction is the
-main consumer.
+The public entry point explicitly exports layout contracts and implementations
+from `layout/`. It simulates layout over a stable tree of measured boxes
+(`LayoutNode`) without reading the DOM. SnapSort's drop prediction is the main
+consumer.
+
+- `model.ts` owns public contracts and shared placement entries.
+- `measurement.ts` owns coordinate helpers, visual lines, inferred metrics,
+  and measurement tolerances.
+- `flow.ts` accumulates entries into wrapped lines using calibrated capacity.
+- `slots.ts` infers grid tracks and projects entries into measured slots.
+- `plan.ts` prepares each eligible node once, caches dimensions, and dispatches
+  candidate queries to the appropriate backend.
+
+Internal modules import each other directly, and their only dependency outside
+the layout subsystem is `geometry.ts`. Caller-owned nodes remain unchanged for
+the lifetime of a plan. Cached derived data is frozen; query maps and their
+positions are fresh on each call.
 
 ### `collision.ts`
 
@@ -268,16 +279,16 @@ is therefore supported; calling a recursive read there is not.
 
 ## Build Configuration
 
-**Entry points (vite.config.mjs):**
+**Entry points (`scripts/build.ts`, derived from package exports):**
 
-- snapengine (main)
+- index (main)
 - debug (optional)
 - animation (optional)
 - collision (optional)
 - geometry (optional)
 - layout (optional)
 
-**TypeScript:** Declarations generated to `dist/` via vite-plugin-dts
+**TypeScript:** Declarations generated to `dist/` by the TypeScript compiler
 
 **Output:** ES modules (.mjs)
 
@@ -286,9 +297,8 @@ is therefore supported; calling a recursive read there is not.
 The published package ships raw TypeScript: `package.json` `exports` map each
 entry (`.`, `./animation`, `./collision`, `./debug`, `./geometry`,
 `./layout`) to its `src/*.ts` file, and `"sideEffects": false` lets bundlers
-drop unused modules. `npm run build` still produces ES bundles and rolled-up
-declarations in `dist/` (one `.mjs` + `.d.ts` per entry), which verifies the
-entries build cleanly.
+drop unused modules. `bun run build` still produces ES bundles with shared chunks and declaration modules in `dist/`, which
+verifies the published source entries build cleanly.
 
 ## Import Patterns
 
@@ -326,6 +336,6 @@ import { Engine } from "../../../src/index";
 - This is the only built package in the monorepo
 - Asset packages import from this as `@snap-engine/core`
 - TypeScript path mappings in asset packages point to `src/` for development
-- Published package provides built bundles from `dist/`
+- Published packages export source; `dist/` is a local build check only
 
-For API documentation, see `doc/` directory.
+For API documentation, see `docs/` directory.

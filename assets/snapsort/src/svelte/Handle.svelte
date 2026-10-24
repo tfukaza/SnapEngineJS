@@ -22,6 +22,7 @@
   const item: Item | null = getContext("item");
   const mergedClass = $derived(`snapsort-handle ${classValue} ${className}`.trim());
 
+  /** Registers this handle for the mounted lifetime of its surrounding item. */
   const inputAlias: Action<HTMLElement> = (node) => {
     item?.addInputAlias(node);
     return {
@@ -38,7 +39,3 @@
 >
   {@render children()}
 </div>
-
-<style>
-
-</style>

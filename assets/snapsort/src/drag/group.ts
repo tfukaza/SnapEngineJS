@@ -36,11 +36,16 @@ export function findGroupAnchor(group: Item[], pressed: Item): Item {
   return pressed;
 }
 
+/** Require an attached sortable location before it becomes a captured gesture source. */
 function sourceFor(item: Item): DragLocation {
   const { container, index } = item.getIndexAndContainer();
   if (!container) throw new Error("Item has no parent container");
   return buildDragLocation(container, index);
 }
+/**
+ * Resolve the selected run and anchor, capture its source locations, then install
+ * the root-owned session before scheduling drag activation.
+ */
 function beginDragSession(
   item: Item,
   start: DragInputStart,
@@ -78,6 +83,7 @@ export function beginItemDrag(
   });
 }
 
+/** Begin a direct-input session while retaining the identity that should regain focus. */
 export function beginDirectItemDrag(item: Item): DragSessionController {
   return beginDragSession(item, {
     inputType: "direct",

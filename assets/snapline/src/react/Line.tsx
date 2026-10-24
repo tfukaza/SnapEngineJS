@@ -1,8 +1,5 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
-import type {
-  LineMirror,
-  LineGeometrySnapshot,
-} from "@snap-engine/snapline";
+import type { LineMirror, LineGeometrySnapshot } from "@snap-engine/snapline";
 
 export interface LineProps {
   line: LineMirror;
@@ -13,12 +10,14 @@ export interface LineProps {
   data?: Record<string, string>;
 }
 
+/** Builds the default cubic path in coordinates relative to the line’s source anchor. */
 function pathForGeometry(geometry: LineGeometrySnapshot): string {
   const { x: dx, y: dy } = geometry.delta;
   const x1 = Math.abs(dx / 2);
   return `M 0,0 C ${x1}, 0 ${dx - x1}, ${dy} ${dx}, ${dy}`;
 }
 
+/** Renders retained SVG structure and binds its geometry to the line mirror. */
 export function Line({
   line,
   className,
@@ -36,8 +35,7 @@ export function Line({
       const svg = lineDomRef.current;
       const path = pathRef.current;
       if (!svg || !path) return;
-      svg.style.transform =
-        `translate3d(${geometry.start.x}px, ${geometry.start.y}px, 0)`;
+      svg.style.transform = `translate3d(${geometry.start.x}px, ${geometry.start.y}px, 0)`;
       path.setAttribute("d", pathForGeometry(geometry));
     });
   }, [line]);
@@ -77,7 +75,13 @@ export function Line({
         }}
       />
       {showArrow ? (
-        <marker id={`arrow-${line.lineId}`} viewBox="0 0 24 24" refX="0" refY="12" orient="auto">
+        <marker
+          id={`arrow-${line.lineId}`}
+          viewBox="0 0 24 24"
+          refX="0"
+          refY="12"
+          orient="auto"
+        >
           <polygon points="4,4 20,12 4,22" fill="#545454" />
         </marker>
       ) : null}

@@ -1,10 +1,11 @@
-// Pointer-drag harness for the SnapSort demo suites: the in-page lifecycle
-// trace, drag drivers that sample every frame, and stability assertions.
+import { writeJson } from "../../shared/artifacts";
+import { nextFrame, waitForAnimations } from "../../shared/frames";
+import type { DomTraceEntry } from "./diagnostics";
+// Sampled drag trajectories and stability assertions. Ordinary interactions
+// use pointer.ts; optional DOM diagnostics live in diagnostics.ts.
 import { expect, type Locator, type Page } from "@playwright/test";
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
-import { type Rect } from "../../../../src/geometry";
-import { center } from "../../../helpers/snapsort-fixtures";
+import { type Rect } from "@snap-engine/core/geometry";
+import { center } from "../../../shared/snapsort";
 
 export type DragSample = {
   step: number;
@@ -30,14 +31,6 @@ export type DragSample = {
   }>;
 };
 
-export type DomTraceEntry = {
-  type: string;
-  target: string;
-  parent?: string;
-  before?: string | null;
-  time: number;
-};
-
 export type SnapSortLifecycleState = {
   spacerCount: number;
   draggingTexts: string[];
@@ -53,125 +46,6 @@ export type SnapSortLifecycleState = {
     text: string;
   }>;
 };
-
-export async function installSnapsortTrace(page: Page) {
-  await page.addInitScript(() => {
-    const win = window as unknown as {
-      __snapsortTrace: {
-        dom: DomTraceEntry[];
-        mutations: Array<{
-          type: string;
-          target: string;
-          attr: string | null;
-          time: number;
-        }>;
-      };
-      __snapsortActiveText?: string;
-      __snapsortActiveIndex?: number;
-      __snapsortActiveId?: string;
-    };
-
-    const trace = {
-      dom: [] as DomTraceEntry[],
-      mutations: [] as Array<{
-        type: string;
-        target: string;
-        attr: string | null;
-        time: number;
-      }>,
-    };
-    win.__snapsortTrace = trace;
-
-    const describe = (node: unknown) => {
-      if (!(node instanceof Element)) return String(node);
-      const text = node.textContent?.trim().replace(/\s+/g, " ").slice(0, 40);
-      const id = node.id ? `#${node.id}` : "";
-      const classes = [...node.classList].slice(0, 4).join(".");
-      return `${node.tagName.toLowerCase()}${id}${classes ? `.${classes}` : ""}${text ? ` "${text}"` : ""}`;
-    };
-
-    const shouldTrace = (node: unknown) =>
-      node instanceof Element &&
-      (node.id === "spacer" ||
-        node.classList.contains("snapsort-item") ||
-        node.classList.contains("snapsort-item-wrapper") ||
-        node.classList.contains("snapsort-container") ||
-        node.closest?.(".snapsort-container") != null);
-
-    const originalAppendChild = Node.prototype.appendChild;
-    Node.prototype.appendChild = function <T extends Node>(child: T): T {
-      if (shouldTrace(child) || shouldTrace(this)) {
-        trace.dom.push({
-          type: "appendChild",
-          target: describe(child),
-          parent: describe(this),
-          time: performance.now(),
-        });
-      }
-      return originalAppendChild.call(this, child) as T;
-    };
-
-    const originalInsertBefore = Node.prototype.insertBefore;
-    Node.prototype.insertBefore = function <T extends Node>(
-      child: T,
-      before: Node | null,
-    ): T {
-      if (shouldTrace(child) || shouldTrace(this)) {
-        trace.dom.push({
-          type: "insertBefore",
-          target: describe(child),
-          parent: describe(this),
-          before: before ? describe(before) : null,
-          time: performance.now(),
-        });
-      }
-      return originalInsertBefore.call(this, child, before) as T;
-    };
-
-    const originalRemove = Element.prototype.remove;
-    Element.prototype.remove = function () {
-      if (shouldTrace(this)) {
-        trace.dom.push({
-          type: "remove",
-          target: describe(this),
-          parent: describe(this.parentElement),
-          time: performance.now(),
-        });
-      }
-      return originalRemove.call(this);
-    };
-
-    const mutationObserver = new MutationObserver((mutations) => {
-      for (const mutation of mutations) {
-        if (shouldTrace(mutation.target)) {
-          trace.mutations.push({
-            type: mutation.type,
-            target: describe(mutation.target),
-            attr: mutation.attributeName,
-            time: performance.now(),
-          });
-        }
-      }
-    });
-
-    const observeDocument = () => {
-      const documentElement = document.documentElement;
-      if (!documentElement) return;
-      mutationObserver.observe(documentElement, {
-        attributes: true,
-        attributeFilter: ["class", "style", "data-engine-id"],
-        childList: true,
-        subtree: true,
-      });
-    };
-    if (document.documentElement) observeDocument();
-    else {
-      document.addEventListener("DOMContentLoaded", observeDocument, {
-        once: true,
-      });
-    }
-  });
-}
 
 export async function itemRect(item: Locator): Promise<Rect> {
   await item.scrollIntoViewIfNeeded();
@@ -403,6 +277,7 @@ export async function dragBy(
   }
   const activeId = await source.getAttribute("data-engine-id");
   const start = options.start ?? center(sourceRect);
+  // Dense frame samples intentionally probe transient spacer oscillation.
   const steps = options.steps ?? 160;
   await page.evaluate(
     ({ text, index, activeId }) => {
@@ -433,7 +308,7 @@ export async function dragBy(
         start.x + delta.x * activationRatio,
         start.y + delta.y * activationRatio,
       );
-      await page.waitForTimeout(16);
+      await nextFrame(page);
     }
 
     for (let step = 1; step <= steps; step++) {
@@ -443,7 +318,7 @@ export async function dragBy(
         y: start.y + delta.y * ratio,
       };
       await page.mouse.move(mouse.x, mouse.y);
-      await page.waitForTimeout(8);
+      await nextFrame(page);
       samples.push(
         await collectSample(page, step, mouse, {
           captureFrameRects: options.captureFrameRects,
@@ -456,7 +331,7 @@ export async function dragBy(
     }
   }
 
-  await page.waitForTimeout(100);
+  await waitForAnimations(page);
   return samples;
 }
 
@@ -593,11 +468,11 @@ export async function releaseStartedDragNearOrigin(
     targetRect.y + targetRect.height * targetYRatio,
     { steps: 30 },
   );
-  await page.waitForTimeout(80);
+  await waitForAnimations(page);
   await page.mouse.move(start.x + 1, start.y + 1, { steps: 20 });
-  await page.waitForTimeout(20);
+  await nextFrame(page);
   await page.mouse.up();
-  await page.waitForTimeout(120);
+  await waitForAnimations(page);
 }
 
 export async function dragLockedNestedContainerBackground(
@@ -614,9 +489,9 @@ export async function dragLockedNestedContainerBackground(
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(start.x, start.y + 80, { steps: 20 });
-  await page.waitForTimeout(50);
+  await waitForAnimations(page);
   await page.mouse.up();
-  await page.waitForTimeout(160);
+  await waitForAnimations(page);
 }
 
 export async function directLogoSliceOrder(
@@ -629,11 +504,6 @@ export async function directLogoSliceOrder(
         Number(child.querySelector<HTMLElement>(".logo-slice")?.dataset.slice),
       ),
   );
-}
-
-export async function writeJson(path: string, value: unknown) {
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, JSON.stringify(value, null, 2));
 }
 
 export async function expectStableDrag(

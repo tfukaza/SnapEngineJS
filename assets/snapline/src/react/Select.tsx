@@ -1,5 +1,8 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
-import { RectSelectController, type SelectCallbacks } from "@snap-engine/snapline";
+import {
+  RectSelectController,
+  type SelectCallbacks,
+} from "@snap-engine/snapline";
 import { useSnapLineEngine } from "./Engine";
 
 export interface SelectProps {
@@ -9,6 +12,7 @@ export interface SelectProps {
   callbacks?: SelectCallbacks;
 }
 
+/** Renders a retained rectangle whose geometry is owned by the engine’s selection controller. */
 export function Select({
   className,
   id = "select-container",

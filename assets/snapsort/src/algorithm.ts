@@ -6,7 +6,6 @@ import {
   freezeRect,
   rectArea,
   type Rect,
-  pointIntersectsCircle,
   pointIntersectsRect,
   rectsIntersect,
 } from "@snap-engine/core/geometry";
@@ -26,7 +25,7 @@ import {
 } from "@snap-engine/core/layout";
 import type { Item as ItemBase } from "./item";
 import type { Container } from "./container";
-import type { ItemSnapshot } from "./snapshot";
+import { indexSnapshotItems, type ItemSnapshot } from "./snapshot";
 import type { DragSessionController as DragSession } from "./drag/session";
 import {
   DROP_REJECT_PRIORITY,
@@ -34,11 +33,10 @@ import {
   type InsertionGapSegment,
   type InsertionMarkerNeighbor,
   type InsertionMarkerPresentation,
-  type ItemHitbox,
-  type ItemHitboxEvent,
 } from "./events";
 import { buildItemLocation, buildItemRunEvent } from "./event-builders";
 import { projectItemRunMove } from "./internal/move-projection";
+import { findHoveredItem } from "./internal/item-hit-testing";
 
 const TAG_COLLISIONS = "drop-collisions";
 const TAG_CANDIDATES = "drop-candidates";
@@ -155,6 +153,7 @@ function groupCandidateDistance(
   return sum;
 }
 
+/** Measure world-space distance to the nearest edge, including from inside. */
 function distanceToNearestContentEdge(
   rect: Rect,
   x: number,
@@ -172,6 +171,7 @@ function distanceToNearestContentEdge(
   return distanceToRect({ x, y }, rect);
 }
 
+/** Require the frozen geometry that keeps prediction independent of live ghosts. */
 function requireDragSnapshot(item: ItemBase): ItemSnapshot<ItemBase> {
   const snapshot = item.dragSnapshot;
   if (!snapshot) {
@@ -182,14 +182,17 @@ function requireDragSnapshot(item: ItemBase): ItemSnapshot<ItemBase> {
   return snapshot;
 }
 
+/** Return an item's frozen border box or fail before prediction can read live DOM. */
 function requireDragSnapshotBox(item: ItemBase): ElementBox {
   return requireDragSnapshot(item).box;
 }
 
+/** Enumerate the children captured when this drag began. */
 function dragSnapshotItems(item: ItemBase): ItemBase[] {
   return requireDragSnapshot(item).children.map((snapshot) => snapshot.value);
 }
 
+/** Recognize sortable containers by their placement contract. */
 function isContainerObject(item: ItemBase): item is Container {
   return (
     "config" in item &&
@@ -222,6 +225,10 @@ interface ResolutionContext {
   readonly containers: Map<Container, ContainerResolutionBase>;
 }
 
+/**
+ * Freeze consumer-facing participant and pointer data for one resolution pass.
+ * Destination geometry is cached lazily as its policy is evaluated.
+ */
 function createResolutionContext(
   item: ItemBase,
   session: DragSession | null,
@@ -259,6 +266,7 @@ function createResolutionContext(
   });
 }
 
+/** Cache one destination's frozen geometry and metadata for this pass. */
 function containerResolutionBase(
   context: ResolutionContext,
   container: Container,
@@ -276,206 +284,16 @@ function containerResolutionBase(
   return base;
 }
 
-function assertRect(
-  value: unknown,
-  callbackName: string,
-  container: Container,
-): asserts value is Rect {
-  const x =
-    typeof value === "object" && value !== null && "x" in value
-      ? value.x
-      : undefined;
-  const y =
-    typeof value === "object" && value !== null && "y" in value
-      ? value.y
-      : undefined;
-  const width =
-    typeof value === "object" && value !== null && "width" in value
-      ? value.width
-      : undefined;
-  const height =
-    typeof value === "object" && value !== null && "height" in value
-      ? value.height
-      : undefined;
-  if (
-    typeof x !== "number" ||
-    !Number.isFinite(x) ||
-    typeof y !== "number" ||
-    !Number.isFinite(y) ||
-    typeof width !== "number" ||
-    !Number.isFinite(width) ||
-    typeof height !== "number" ||
-    !Number.isFinite(height) ||
-    width < 0 ||
-    height < 0
-  ) {
-    throw new TypeError(
-      `SnapSort Container ${container.id}: ${callbackName} must return finite x, y, width, and height values with nonnegative dimensions.`,
-    );
-  }
-}
-
-function resolveItemHitbox(
-  draggedItem: ItemBase,
-  item: ItemBase,
-  container: Container,
-  session: DragSession,
-): ItemHitbox {
-  const box = item.dragSnapshot?.box;
-  if (!box) {
-    throw new Error(`SnapSort Item ${item.id}: missing drag snapshot box.`);
-  }
-  const defaultRect = freezeRect(box);
-  const callback = container.callbacks?.getItemHitbox;
-  if (!callback) return { shape: "rect", rect: defaultRect };
-
-  const hitbox = callback({
-    session,
-    item: draggedItem,
-    itemId: draggedItem.itemId,
-    itemMetadata: draggedItem.metadata,
-    overItem: item,
-    overItemId: item.itemId,
-    overItemMetadata: item.metadata,
-    container,
-    containerMetadata: container.metadata,
-    pointer: { x: session.pointer.x, y: session.pointer.y },
-    defaultRect,
-  } satisfies ItemHitboxEvent);
-
-  if (hitbox?.shape === "rect") {
-    assertRect(hitbox.rect, "getItemHitbox", container);
-    return { shape: "rect", rect: freezeRect(hitbox.rect) };
-  }
-  const circle = hitbox?.shape === "circle" ? hitbox.circle : null;
-  if (
-    circle &&
-    Number.isFinite(circle.x) &&
-    Number.isFinite(circle.y) &&
-    Number.isFinite(circle.radius) &&
-    circle.radius >= 0
-  ) {
-    return {
-      shape: "circle",
-      circle: Object.freeze({
-        x: circle.x,
-        y: circle.y,
-        radius: circle.radius,
-      }),
-    };
-  }
-  throw new TypeError(
-    `SnapSort Container ${container.id}: getItemHitbox must return a finite rectangle or circle with nonnegative dimensions.`,
-  );
-}
-
-interface HoveredItemCandidate {
-  readonly item: ItemBase;
-  readonly area: number;
-}
-
-function hoveredItemCandidate(
-  draggedItem: ItemBase,
-  item: ItemBase,
-  owner: Container,
-  session: DragSession,
-): HoveredItemCandidate | null {
-  if (session.itemSet.has(item) || item.isGhost) return null;
-  const hitbox = resolveItemHitbox(draggedItem, item, owner, session);
-  const area =
-    hitbox.shape === "circle"
-      ? Math.PI * hitbox.circle.radius ** 2
-      : rectArea(hitbox.rect);
-  const intersects =
-    hitbox.shape === "circle"
-      ? pointIntersectsCircle(session.pointer, hitbox.circle)
-      : pointIntersectsRect(session.pointer, hitbox.rect);
-  return intersects ? { item, area } : null;
-}
-
-function preferMoreSpecificHoveredItem(
-  current: HoveredItemCandidate | null,
-  candidate: HoveredItemCandidate | null,
-): HoveredItemCandidate | null {
-  if (!candidate || (current && current.area <= candidate.area)) return current;
-  return candidate;
-}
-
-/**
- * Find which of `container`'s direct children (excluding `draggedItem` and
- * ghosts) the drag pointer's hitbox currently matches, if any. Distinct from
- * drop-target resolution (`determine*DropTarget`): this answers "which item
- * is the pointer over," not "where would a move/insert land." Ties (nested
- * or overlapping hitboxes) favor the smallest-area item as the most specific
- * match. Used to drive `onDragItemEnter`/`Move`/`Leave` and swap mode.
- */
-export function findHoveredItem(
-  draggedItem: ItemBase,
-  container: Container,
-  session: DragSession,
-): ItemBase | null {
-  if (!container.dragSnapshot) return null;
-
-  let best: HoveredItemCandidate | null = null;
-  for (const child of dragSnapshotItems(container)) {
-    best = preferMoreSpecificHoveredItem(
-      best,
-      hoveredItemCandidate(draggedItem, child, container, session),
-    );
-  }
-  return best?.item ?? null;
-}
-
-/**
- * Resolve hover feedback for a placement target. Direct children remain the
- * first candidates, then a nested destination may match as an Item through
- * its actual owner. Checking the destination last makes an equal-area direct
- * child the stable, more specific result. Swap mode deliberately continues to
- * use `findHoveredItem` and its direct-child-only contract.
- * @internal
- */
-export function findPlacementHoveredItem(
-  draggedItem: ItemBase,
-  container: Container,
-  session: DragSession,
-): ItemBase | null {
-  if (!container.dragSnapshot) return null;
-
-  let best: HoveredItemCandidate | null = null;
-  for (const child of dragSnapshotItems(container)) {
-    best = preferMoreSpecificHoveredItem(
-      best,
-      hoveredItemCandidate(draggedItem, child, container, session),
-    );
-  }
-
-  const owner = container.getIndexAndContainer().container;
-  if (owner) {
-    best = preferMoreSpecificHoveredItem(
-      best,
-      hoveredItemCandidate(draggedItem, container, owner, session),
-    );
-  }
-  return best?.item ?? null;
-}
-
+/** Resolve and index the frozen tree used by this placement prediction pass. */
 function createLayoutSnapshot(root: ItemBase): {
   root: ItemSnapshot<ItemBase>;
   byItem: Map<ItemBase, ItemSnapshot<ItemBase>>;
 } {
-  const byItem = new Map<ItemBase, ItemSnapshot<ItemBase>>();
-  const visit = (snapshot: ItemSnapshot<ItemBase>) => {
-    byItem.set(snapshot.value, snapshot);
-    for (const child of snapshot.children) {
-      visit(child);
-    }
-  };
   const rootSnapshot = requireDragSnapshot(root);
-  visit(rootSnapshot);
-
-  return { root: rootSnapshot, byItem };
+  return { root: rootSnapshot, byItem: indexSnapshotItems(rootSnapshot) };
 }
 
+/** Model each currently rendered target spacer in the frozen layout tree. */
 function activeFlowInsertionsFromPendingPlacement(
   byItem: Map<ItemBase, ItemSnapshot<ItemBase>>,
   session: DragSession | null,
@@ -492,11 +310,8 @@ function activeFlowInsertionsFromPendingPlacement(
   const container = byItem.get(pendingPlacement.container);
   if (!container) return [];
 
-  // The live flow lifecycle renders one spacer anchor for every dragged
-  // member. Model that same run here so the next prediction is based on the
-  // layout the browser is actually showing. Treating a multi-item run as one
-  // group-sized virtual entry made the predicted slots drift from the real
-  // ghost DOM after a few moves, especially in wrapped or unequal lists.
+  // Preserve one insertion per rendered spacer; a single combined rectangle
+  // cannot reproduce wrapping or unequal-member layout in the browser.
   const memberBoxes = session.items.map((member) => session.dragBoxFor(member));
 
   return memberBoxes.map((box, offset) => {
@@ -509,10 +324,12 @@ function activeFlowInsertionsFromPendingPlacement(
   });
 }
 
+/** Resolve the frozen world-space content box used for destination comparisons. */
 function containerContentRect(container: Container): Rect {
   return contentRect(requireDragSnapshotBox(container));
 }
 
+/** Expand a nested destination's main axis for broad-phase candidate discovery. */
 function expandedChildHitRect(
   rect: Rect,
   axes: ReturnType<typeof flowAxesForDirection>,
@@ -538,6 +355,7 @@ function expandedChildHitRect(
   };
 }
 
+/** Break near-equal placement ties by containment, then nearest content edge. */
 function chooseByContentBox<T extends CandidateGeometry>(
   a: T,
   b: T,
@@ -559,6 +377,10 @@ function chooseByContentBox<T extends CandidateGeometry>(
   return a.distance <= b.distance ? a : b;
 }
 
+/**
+ * Generate reachable flow slots from frozen world-space boxes. The returned
+ * extent and candidates share one plan that accounts for the current spacer run.
+ */
 export function virtualLayoutRecursive(
   container: Container,
   startX: number,
@@ -608,6 +430,10 @@ export function virtualLayoutRecursive(
   );
 }
 
+/**
+ * Generate flow slots from a reusable layout plan and recurse into reachable
+ * nested destinations. All measurements and positions remain world-space.
+ */
 function virtualLayoutRecursiveFromSnapshot(
   container: Container,
   containerSnapshot: ItemSnapshot<ItemBase>,
@@ -669,29 +495,23 @@ function virtualLayoutRecursiveFromSnapshot(
     );
   }
 
-  // When dragging a group, the virtual box reserved in the layout simulation
-  // (and thus the candidate's placement rect) should be the whole group's
-  // direction-aware size for this container, not just the pressed item's —
-  // the collapsed run occupies one contiguous group-sized slot. Degenerates
-  // to the plain drag ghost size for a single-item drag. Either way the
-  // entry is then re-sized for THIS destination container: a `stretchItems`
-  // container overrides the cross-axis size with its own content width or
-  // height, so ghost rects and center points stay correct when the
-  // destination is narrower or wider than the source.
+  // Project the complete run into this destination's direction, then apply
+  // its cross-axis stretch rule so predictions match the rendered spacers.
   const groupDims = session?.groupDims;
+  let projectedWidth = dragGhostW;
+  let projectedHeight = dragGhostH;
+  if (groupDims && session && session.items.length > 1) {
+    if (isColumn) {
+      projectedWidth = groupDims.maxWidth;
+      projectedHeight = groupDims.columnHeight;
+    } else {
+      projectedWidth = groupDims.rowWidth;
+      projectedHeight = groupDims.maxHeight;
+    }
+  }
   const entrySize = virtualEntrySizeFor(containerSnapshot, {
-    width:
-      groupDims && session && session.items.length > 1
-        ? isColumn
-          ? groupDims.maxW
-          : groupDims.sumW
-        : dragGhostW,
-    height:
-      groupDims && session && session.items.length > 1
-        ? isColumn
-          ? groupDims.sumH
-          : groupDims.maxH
-        : dragGhostH,
+    width: projectedWidth,
+    height: projectedHeight,
     margin: draggedBox.margin,
   });
   const entryWidth = entrySize.width;
@@ -795,13 +615,8 @@ function virtualLayoutRecursiveFromSnapshot(
         dragGhostW,
         dragGhostH,
       );
-      // Broad-phase cull only: generate the child's candidates whenever the
-      // dragged rect overlaps its expanded hit rect. Parent-vs-child conflicts
-      // are resolved by candidate selection (closest predicted ghost position
-      // plus cross-container hysteresis), not by dropping candidates here.
-      // Gating on the bare drag center loses reachable child slots when the
-      // grab point (e.g. an edge handle) skews the center outside an inset
-      // child container.
+      // Cull by the dragged rectangle, not its center, so edge-handle grabs
+      // retain reachable child slots. Ranking resolves parent/child conflicts.
       if (rectsIntersect(childHitRect, dragRect)) {
         const childResult = virtualLayoutRecursiveFromSnapshot(
           item,
@@ -836,6 +651,7 @@ function virtualLayoutRecursiveFromSnapshot(
   };
 }
 
+/** Generate flow candidates around the primary dragged item's current center. */
 function collectDropCandidates(
   item: ItemBase,
   root: Container,
@@ -891,6 +707,7 @@ function chooseEuclideanCandidate(
   return best;
 }
 
+/** Rank by visual line and slot containment before distance-based tie-breakers. */
 function chooseProgressiveCandidate(
   candidates: FlowCandidate[],
   dragCenterX: number,
@@ -935,6 +752,7 @@ function chooseProgressiveCandidate(
   return best;
 }
 
+/** Replace candidate overlays after ranking without affecting the selected result. */
 function drawCandidateDebug(
   root: Container,
   item: ItemBase,
@@ -1102,6 +920,7 @@ function drawCandidateDebug(
   }
 }
 
+/** Freeze the semantic neighbor geometry exposed to insertion-marker renderers. */
 function insertionMarkerNeighbor(
   snapshot: ItemSnapshot<ItemBase> | null,
 ): InsertionMarkerNeighbor | null {
@@ -1114,12 +933,10 @@ function insertionMarkerNeighbor(
   });
 }
 
+/** Require the visual line containing an existing insertion neighbor. */
 function insertionVisualLine(
   snapshot: ItemSnapshot<ItemBase> | null,
-  lineBySnapshot: ReadonlyMap<
-    ItemSnapshot<ItemBase>,
-    VisualLine<Snapshot>
-  >,
+  lineBySnapshot: ReadonlyMap<ItemSnapshot<ItemBase>, VisualLine<Snapshot>>,
 ): VisualLine<Snapshot> | null {
   if (!snapshot) return null;
   const line = lineBySnapshot.get(snapshot);
@@ -1129,14 +946,12 @@ function insertionVisualLine(
   return line;
 }
 
+/** Build a zero-thickness world-space gap using measured neighbors and line bands. */
 function insertionGapSegment(
   containerSnapshot: ItemSnapshot<ItemBase>,
   previous: ItemSnapshot<ItemBase> | null,
   next: ItemSnapshot<ItemBase> | null,
-  lineBySnapshot: ReadonlyMap<
-    ItemSnapshot<ItemBase>,
-    VisualLine<Snapshot>
-  >,
+  lineBySnapshot: ReadonlyMap<ItemSnapshot<ItemBase>, VisualLine<Snapshot>>,
   useVisualLineBand: boolean,
 ): InsertionGapSegment {
   const axes = flowAxesForDirection(containerSnapshot.direction);
@@ -1193,6 +1008,7 @@ function insertionGapSegment(
   });
 }
 
+/** Return the world-space center of a canonical insertion gap. */
 function insertionGapCenter(gap: InsertionGapSegment): {
   x: number;
   y: number;
@@ -1202,12 +1018,14 @@ function insertionGapCenter(gap: InsertionGapSegment): {
     : { x: gap.x, y: gap.y + gap.length / 2 };
 }
 
+/** Represent the canonical gap as a zero-thickness rectangle for diagnostics. */
 function insertionGapRect(gap: InsertionGapSegment): Rect {
   return gap.orientation === "horizontal"
     ? { x: gap.x, y: gap.y, width: gap.length, height: 0 }
     : { x: gap.x, y: gap.y, width: 0, height: gap.length };
 }
 
+/** Measure pointer distance only along the destination's flow axis. */
 function insertionMainAxisDistance(
   pointer: { x: number; y: number },
   gap: InsertionGapSegment,
@@ -1217,6 +1035,7 @@ function insertionMainAxisDistance(
     : Math.abs(pointer.x - gap.x);
 }
 
+/** Break equal gap distances by the dragged rectangle's leading cross-axis edge. */
 function insertionVirtualLeadingEdgeDistance(
   dragRect: Rect,
   orientation: InsertionGapSegment["orientation"],
@@ -1237,6 +1056,7 @@ function insertionVirtualLeadingEdgeDistance(
   );
 }
 
+/** Enumerate physical gaps while reporting their retained-item logical indices. */
 function collectInsertionCandidates(
   item: ItemBase,
   root: Container,
@@ -1369,11 +1189,8 @@ export function createDirectInsertionTarget(
     (child) => !child.value.isGhost,
   );
 
-  const retainedIndices = rawChildren.flatMap(
-    (child, rawIndex) =>
-      session.itemSet.has(child.value)
-        ? []
-        : [rawIndex],
+  const retainedIndices = rawChildren.flatMap((child, rawIndex) =>
+    session.itemSet.has(child.value) ? [] : [rawIndex],
   );
 
   if (
@@ -1386,14 +1203,10 @@ export function createDirectInsertionTarget(
     );
   }
 
-  const boundary =
-    retainedIndices[logicalIndex] ??
-    rawChildren.length;
+  const boundary = retainedIndices[logicalIndex] ?? rawChildren.length;
 
-  const previousSnapshot =
-    rawChildren[boundary - 1] ?? null;
-  const nextSnapshot =
-    rawChildren[boundary] ?? null;
+  const previousSnapshot = rawChildren[boundary - 1] ?? null;
+  const nextSnapshot = rawChildren[boundary] ?? null;
 
   const visualLines = inferVisualLines(
     containerSnapshot,
@@ -1416,9 +1229,7 @@ export function createDirectInsertionTarget(
       ? visualLines.length > 1
       : flowLayoutCanWrap(
           containerSnapshot,
-          flowAxesForDirection(
-            containerSnapshot.direction,
-          ),
+          flowAxesForDirection(containerSnapshot.direction),
           visualLines.length,
         );
 
@@ -1438,9 +1249,7 @@ export function createDirectInsertionTarget(
 
   const insertion = Object.freeze({
     gap,
-    previous: insertionMarkerNeighbor(
-      previousSnapshot,
-    ),
+    previous: insertionMarkerNeighbor(previousSnapshot),
     next: insertionMarkerNeighbor(nextSnapshot),
     isCurrentPlacement: projection.isCurrentPlacement,
   }) satisfies InsertionMarkerPresentation;
@@ -1452,6 +1261,7 @@ export function createDirectInsertionTarget(
   });
 }
 
+/** Select the nearest main-axis gap, preserving traversal order on unresolved ties. */
 function chooseInsertionCandidate(
   candidates: InsertionCandidate[],
 ): InsertionCandidate | null {
@@ -1479,6 +1289,7 @@ function chooseInsertionCandidate(
   return best;
 }
 
+/** Reject policy values outside the rejection sentinel and nonnegative priorities. */
 function validateDropPriority(
   container: Container,
   value: number,
@@ -1494,12 +1305,14 @@ function validateDropPriority(
   }
 }
 
+/** Resolve and validate the destination's configured base priority. */
 function configuredDropPriority(container: Container): number {
   const value = container.dropPriority;
   validateDropPriority(container, value, "dropPriority");
   return value;
 }
 
+/** Build a detached policy event while reusing the pass's frozen geometry. */
 function dropPolicyEvent(
   candidate: { target: ResolvedDropTarget },
   context: ResolutionContext,
@@ -1529,13 +1342,13 @@ function dropPolicyEvent(
   };
 }
 
+/** Apply the destination's optional policy override to its configured priority. */
 function effectiveDropPriority(
   candidate: { target: ResolvedDropTarget },
   getContext: () => ResolutionContext,
 ): number {
   const container = candidate.target.container;
-  const staticPriority =
-    configuredDropPriority(container);
+  const staticPriority = configuredDropPriority(container);
   const callback = container.callbacks?.getDropPriority;
 
   if (!callback) {
@@ -1543,24 +1356,17 @@ function effectiveDropPriority(
   }
 
   const override = callback(
-    dropPolicyEvent(
-      candidate,
-      getContext(),
-      staticPriority,
-    ),
+    dropPolicyEvent(candidate, getContext(), staticPriority),
   );
 
   if (override !== undefined) {
-    validateDropPriority(
-      container,
-      override,
-      "getDropPriority",
-    );
+    validateDropPriority(container, override, "getDropPriority");
   }
 
   return override ?? staticPriority;
 }
 
+/** Evaluate one exact direct-input target with its projected world-space geometry. */
 export function evaluateDropTargetPriority(
   item: ItemBase,
   session: DragSession,
@@ -1570,15 +1376,8 @@ export function evaluateDropTargetPriority(
     dragRect: Readonly<Rect>;
   }>,
 ): number {
-  return effectiveDropPriority(
-    { target },
-    () =>
-      createResolutionContext(
-        item,
-        session,
-        geometry.pointer,
-        geometry.dragRect,
-      ),
+  return effectiveDropPriority({ target }, () =>
+    createResolutionContext(item, session, geometry.pointer, geometry.dragRect),
   );
 }
 
@@ -1604,10 +1403,7 @@ function applyDropPolicy<T extends { target: ResolvedDropTarget }>(
 
   const eligible: Array<{ candidate: T; priority: number }> = [];
   for (const [_, directCandidates] of byContainer) {
-    const priority = effectiveDropPriority(
-      directCandidates[0],
-      getContext,
-    );
+    const priority = effectiveDropPriority(directCandidates[0], getContext);
     if (priority === DROP_REJECT_PRIORITY) continue;
     for (const candidate of directCandidates) {
       eligible.push({ candidate, priority });
@@ -1636,10 +1432,12 @@ function resolutionPointer(
   };
 }
 
+/** Keep debug geometry work out of ordinary drop-resolution passes. */
 function isDropDebugEnabled(item: ItemBase): boolean {
   return item.engine?.debugRenderer != null;
 }
 
+/** Resolve the eligible flow slot that best fits the complete dragged run. */
 export function determineDropTarget(
   item: ItemBase,
   root: Container,
@@ -1673,6 +1471,7 @@ export function determineDropTarget(
   return best?.target ?? null;
 }
 
+/** Resolve a flow slot by visual line, containment, and stable distance tie-breakers. */
 export function determineProgressiveDropTarget(
   item: ItemBase,
   root: Container,
@@ -1703,6 +1502,7 @@ export function determineProgressiveDropTarget(
   return best?.target ?? null;
 }
 
+/** Resolve a policy-eligible semantic gap without consulting marker presentation. */
 export function determineInsertionDropTarget(
   item: ItemBase,
   root: Container,
@@ -1774,6 +1574,7 @@ export function determineSwapDropTarget(
   return best?.target ?? null;
 }
 
+/** Draw non-dragged snapshot boxes for a destination subtree's debug overlay. */
 export function debugDropTargetTree(node: Container, draggedItem: ItemBase) {
   const items = node.itemOrderedList.filter(
     (item) => item !== draggedItem && !item.isGhost,

@@ -27,8 +27,12 @@ jobs:
           git fetch origin main
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
 
-      - run: npm ci
-      - run: npm run validate:packages
+      - name: Install pinned Bun canary
+        run: |
+          bun_package=$(node -p "require('./package.json').packageManager")
+          npm install --global "$bun_package"
+      - run: bun install --frozen-lockfile
+      - run: bun run validate:packages
 
       - name: Resolve package from tag
         id: package

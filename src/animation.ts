@@ -29,6 +29,7 @@ interface CssPropertyRegistry {
   }) => void;
 }
 
+/** Keeps the fallback animation target mounted without affecting layout or input. */
 function styleSharedAnimationTarget(target: HTMLElement) {
   target.style.position = "absolute";
   target.style.width = "0";
@@ -38,6 +39,7 @@ function styleSharedAnimationTarget(target: HTMLElement) {
   target.style.pointerEvents = "none";
 }
 
+/** Uses the engine container, or a shared hidden target for headless variable animation. */
 function getSharedAnimationTarget(engine?: Engine): HTMLElement {
   if (engine?.containerElement) {
     return engine.containerElement;
@@ -51,6 +53,7 @@ function getSharedAnimationTarget(engine?: Engine): HTMLElement {
   return sharedAnimationTarget;
 }
 
+/** Registers a numeric CSS channel once across all target-local pools. */
 function registerNumericCustomProperty(name: string): void {
   if (registeredCustomProperties.has(name)) {
     return;
@@ -79,6 +82,7 @@ function registerNumericCustomProperty(name: string): void {
   registeredCustomProperties.add(name);
 }
 
+/** Returns the target-owned channel pool without retaining the target globally. */
 function getVariableChannelPool(target: Element): VariableChannelPool {
   let pool = variableChannelPools.get(target);
   if (!pool) {
@@ -91,6 +95,7 @@ function getVariableChannelPool(target: Element): VariableChannelPool {
   return pool;
 }
 
+/** Registers one unused channel and adds it to the pool's available capacity. */
 function createVariableChannel(pool: VariableChannelPool): VariableChannel {
   const id = pool.channels.length;
   const channel = {
@@ -103,6 +108,7 @@ function createVariableChannel(pool: VariableChannelPool): VariableChannel {
   return channel;
 }
 
+/** Expands capacity geometrically until the requested number of new channels exists. */
 function growVariableChannelPool(
   pool: VariableChannelPool,
   requiredFreeCount: number,
@@ -120,6 +126,7 @@ function growVariableChannelPool(
   }
 }
 
+/** Reserves distinct channels on one element for the lifetime of an animation. */
 function acquireVariableChannels(
   target: Element,
   count: number,
@@ -145,14 +152,13 @@ function acquireVariableChannels(
   return channels;
 }
 
+/** Clears committed values before returning channels to their target's free pool. */
 function releaseVariableChannels(target: Element, channels: VariableChannel[]) {
   const pool = getVariableChannelPool(target);
   const style = (target as Element & { style?: CSSStyleDeclaration }).style;
   for (const channel of channels) {
-    // A non-persistent animation commits its final styles before releasing its
-    // channels. Clear the internal property so the next animation that
-    // acquires this channel cannot sample that terminal value while its new
-    // Web Animation is still pending.
+    // A pending successor may be sampled before its first browser animation
+    // update, so it must never see the previous owner's terminal value.
     style?.removeProperty(channel.propertyName);
     pool.freeChannels.push(channel);
   }
@@ -168,8 +174,6 @@ export interface KeyframeProperty {
   finish?: () => void;
   persist?: boolean;
 }
-
-export interface keyframeProperty extends KeyframeProperty {}
 
 export interface AnimationInterface {
   play(): void;
@@ -209,6 +213,7 @@ const DEFAULT_KEYFRAME_PROPERTY = {
   persist: false,
 } as const;
 
+/** Returns the longest authored property timeline, counting scalars as one frame. */
 function getKeyframeCount(keyframe: KeyframeList): number {
   let count = 0;
   for (const value of Object.values(keyframe)) {
@@ -217,6 +222,7 @@ function getKeyframeCount(keyframe: KeyframeList): number {
   return count;
 }
 
+/** Spreads authored frames evenly over normalized animation progress. */
 function createDefaultOffsets(keyframeCount: number): number[] {
   if (keyframeCount <= 1) {
     return [0];
@@ -229,6 +235,7 @@ function createDefaultOffsets(keyframeCount: number): number[] {
   return offsets;
 }
 
+/** Parses a numeric or percentage keyframe offset into normalized progress. */
 function normalizeOffset(offset: number | string): number {
   if (typeof offset === "number") {
     return offset;
@@ -241,18 +248,20 @@ function normalizeOffset(offset: number | string): number {
   return offset.trim().endsWith("%") ? value / 100 : value;
 }
 
+/** Copies an authored list or wraps a scalar without mutating caller-owned input. */
 function normalizeList<T>(value: T | T[]): T[] {
   return Array.isArray(value) ? [...value] : [value];
 }
 
+/** Owns timing arrays and fills unspecified segment easings with the last easing. */
 function normalizeKeyframeProperty(
   keyframe: KeyframeList,
   property: KeyframeProperty,
 ): NormalizedKeyframeProperty {
   const hasExplicitOffset = property.offset != null;
-  const offset = hasExplicitOffset
-    ? property.offset!.map(normalizeOffset)
-    : createDefaultOffsets(getKeyframeCount(keyframe));
+  const offset =
+    property.offset?.map(normalizeOffset) ??
+    createDefaultOffsets(getKeyframeCount(keyframe));
   const easing = normalizeList(
     property.easing ?? DEFAULT_KEYFRAME_PROPERTY.easing,
   );
@@ -284,6 +293,7 @@ function normalizeKeyframeProperty(
   };
 }
 
+/** Extends numeric variable frames using the final authored value. */
 function normalizeVariableValues(
   value: PropertyIndexedKeyframes[string],
   length: number,
@@ -297,13 +307,16 @@ function normalizeVariableValues(
   return numbers;
 }
 
+/**
+ * Compiles authored CSS properties and dollar-prefixed variables into browser
+ * keyframes. Reserved variable channels are released if compilation fails.
+ */
 function createKeyframeBuildResult(
   target: Element,
   keyframe: KeyframeList,
   keyframeLength: number,
 ): KeyframeBuildResult {
   const cssKeyframe: KeyframeList = {};
-  const variables: Record<string, number[]> = {};
   const variableProperties: Record<string, string> = {};
   const variableEntries = Object.entries(keyframe).filter(([key]) =>
     key.startsWith("$"),
@@ -323,16 +336,14 @@ function createKeyframeBuildResult(
 
       const channel = variableChannels[variableIndex];
       variableIndex++;
-      variables[key] = normalizeVariableValues(value, keyframeLength);
+      const values = normalizeVariableValues(value, keyframeLength);
       variableProperties[key] = channel.propertyName;
-      cssKeyframe[channel.propertyName] = variables[key].map(String);
+      cssKeyframe[channel.propertyName] = values.map(String);
 
-      // play() can leave a Web Animation pending until the browser's next
-      // animation update. AnimationObject may still be sampled in the same
-      // SnapEngine frame, so give the channel a deterministic starting value
-      // instead of exposing a value committed by its previous owner.
+      // The engine may sample a new animation before the browser updates its
+      // pending effect, so publish the new channel's initial value immediately.
       const style = (target as Element & { style?: CSSStyleDeclaration }).style;
-      style?.setProperty(channel.propertyName, String(variables[key][0] ?? 0));
+      style?.setProperty(channel.propertyName, String(values[0] ?? 0));
     }
   } catch (error) {
     releaseVariableChannels(target, variableChannels);
@@ -343,7 +354,7 @@ function createKeyframeBuildResult(
     cssKeyframe: cssKeyframe as PropertyIndexedKeyframes,
     variableProperties,
     variableChannels,
-    hasVariable: Object.keys(variables).length > 0,
+    hasVariable: variableEntries.length > 0,
   };
 }
 
@@ -361,7 +372,6 @@ function createKeyframeBuildResult(
  */
 class AnimationObject implements AnimationInterface {
   #target: Element;
-  #keyframe: KeyframeList;
   #property: NormalizedKeyframeProperty;
   #variableProperties: Record<string, string>;
   #variableChannels: VariableChannel[];
@@ -382,12 +392,11 @@ class AnimationObject implements AnimationInterface {
     engine?: Engine,
   ) {
     this.#target = target ?? getSharedAnimationTarget(engine);
-    this.#keyframe = keyframe;
     this.#property = normalizeKeyframeProperty(keyframe, property);
 
     const keyframeBuild = createKeyframeBuildResult(
       this.#target,
-      this.#keyframe,
+      keyframe,
       this.#property.offset.length,
     );
     const cssKeyframe = keyframeBuild.cssKeyframe;
@@ -438,45 +447,45 @@ class AnimationObject implements AnimationInterface {
     };
   }
 
+  /** Pauses browser playback at its current time. */
   pause() {
     this.#animation.pause();
   }
 
+  /** Starts browser playback and notifies the authored start callback. */
   play() {
     this.#animation.play();
     this.#property.start?.();
   }
 
+  /** Cancels playback and releases variable channels for another animation. */
   cancel() {
     this.#animation.cancel();
     this.#releaseVariableChannels();
     this.requestDelete = true;
   }
 
+  /** Reverses browser playback from its current time. */
   reverse() {
     this.#animation.reverse();
   }
 
+  /** Publishes current browser-computed variable values when the effect is active. */
   calculateFrame(_: number): boolean {
-    const alpha = this.#animation.effect!.getComputedTiming().progress;
-    if (alpha == null) {
+    const progress = this.#animation.effect!.getComputedTiming().progress;
+    if (progress == null) {
       return false;
     }
     if (this.#hasVariable) {
-      this.#property.tick?.(this.#calculateVariableValues(alpha));
+      this.#property.tick?.(this.#readVariableValues());
     } else {
       this.#property.tick?.({});
     }
     return false;
   }
 
-  #calculateVariableValues(_: number): Record<string, number> {
-    // This design triggers a getComputedStyle call
-    // for every frame for every variable, but according to Chrome DevTools benchmark,
-    // on a low end mobile device it only had ~9ms overhead per frame.
-    // For most practical purposes this approach is acceptable,
-    // arguably even preferable since we can take advantage of browser
-    // animation APIs.
+  /** Reads all numeric channels from one computed-style snapshot for this frame. */
+  #readVariableValues(): Record<string, number> {
     const style = getComputedStyle(this.#target);
     const values: Record<string, number> = {};
     for (const [key, propertyName] of Object.entries(
@@ -487,14 +496,16 @@ class AnimationObject implements AnimationInterface {
     return values;
   }
 
+  /** Preserves final styles when the browser can commit the effect's current state. */
   #commitStyles() {
     try {
       this.#animation.commitStyles();
     } catch {
-      // Ignore error
+      // Detached targets and inactive effects may reject commitStyles.
     }
   }
 
+  /** Releases owned channels once, including cancellation and failed construction. */
   #releaseVariableChannels() {
     if (this.#variableChannels.length > 0) {
       releaseVariableChannels(this.#target, this.#variableChannels);
@@ -521,10 +532,8 @@ class AnimationObject implements AnimationInterface {
 }
 
 /**
- * Container for managing multiple animations as a sequence.
- *
- * Allows grouping multiple AnimationObject instances to control them together.
- * All animations in the sequence share the same playback state.
+ * Groups animations for simultaneous playback control. Time and progress reads
+ * come from the first member; writes are forwarded to every member.
  */
 class SequenceObject implements AnimationInterface {
   #animations: AnimationInterface[];
@@ -536,22 +545,26 @@ class SequenceObject implements AnimationInterface {
     this.requestDelete = false;
   }
 
+  /** Appends a member without changing its playback state. */
   add(animation: AnimationInterface) {
     this.#animations.push(animation);
   }
 
+  /** Starts every member together in insertion order. */
   play() {
     for (const animation of this.#animations) {
       animation.play();
     }
   }
 
+  /** Pauses every member at its current playback time. */
   pause() {
     for (const animation of this.#animations) {
       animation.pause();
     }
   }
 
+  /** Cancels every member and marks this group for removal from frame processing. */
   cancel() {
     for (const animation of this.#animations) {
       animation.cancel();
@@ -559,12 +572,14 @@ class SequenceObject implements AnimationInterface {
     this.requestDelete = true;
   }
 
+  /** Reverses each member from its current playback position. */
   reverse() {
     for (const animation of this.#animations) {
       animation.reverse();
     }
   }
 
+  /** Samples every member and reports whether any member requests frame-loop completion. */
   calculateFrame(currentTime: number): boolean {
     let result = false;
     for (const animation of this.#animations) {

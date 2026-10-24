@@ -31,6 +31,7 @@
         region.destroy(false);
     });
 
+    /** Returns this mounted resize surface's mirror. */
     export function getResizeRegionObject() {
         return region;
     }

@@ -1,4 +1,3 @@
-import type { Rect } from "@snap-engine/core/geometry";
 import {
   ElementObject,
   type BaseObject,
@@ -7,7 +6,7 @@ import {
   type dragProp,
   type dragStartProp,
 } from "@snap-engine/core";
-import type { AnimationConfig, Container } from "./container";
+import type { Container } from "./container";
 import type { ItemId, ItemSnapshot, ItemMetadata } from "./snapshot";
 import type {
   LayoutDirection,
@@ -57,24 +56,20 @@ import { reconcileRootTreeState } from "./internal/tree-state";
 import { projectItemRunMove } from "./internal/move-projection";
 import {
   ancestorVisualOffset,
-  animationConfigFor,
   clearVisualAnimationOffset,
-  playDropAnimation,
-  playElementRectAnimation,
   withMoveAnimation,
   withReorderAnimation,
-  type ElementRectAnimationOptions,
 } from "./internal/flip-animation";
 
 export interface ItemOptions {
   readonly itemId: ItemId;
 }
 
-function validateItemId(engine: Engine, itemId: unknown): Engine {
+/** Validate application identity before the base constructor registers an object. */
+function assertItemId(itemId: unknown): asserts itemId is ItemId {
   if (typeof itemId !== "string" || itemId.length === 0) {
     throw new TypeError("SnapSort: itemId must be a non-empty string.");
   }
-  return engine;
 }
 
 export class Item extends ElementObject {
@@ -89,8 +84,10 @@ export class Item extends ElementObject {
   #ghostState: GhostState | null = null;
   #programmaticMutationPending = false;
 
+  /** Register a sortable item with a lifetime-stable application identity. */
   constructor(engine: Engine, parent: Container | null, options: ItemOptions) {
-    super(validateItemId(engine, options?.itemId), parent);
+    assertItemId(options?.itemId);
+    super(engine, parent);
     this.#itemId = options.itemId;
     this.event.input.dragStart = this.dragStart;
     this.event.input.drag = this.drag;
@@ -119,6 +116,7 @@ export class Item extends ElementObject {
     return ghostItem;
   }
 
+  /** Allocate a transient item before its frozen ghost presentation is attached. */
   static #createGhostItem(engine: Engine, itemId: ItemId): Item {
     const ghostItem = new Item(engine, null, { itemId });
     ghostItem.#isGhost = true;
@@ -154,14 +152,7 @@ export class Item extends ElementObject {
    */
   removeItem(itemId: ItemId) {
     if (getDragSessionController(this.rootContainer)) return false;
-    const item =
-      this.#itemOrderedList.find(
-        (item) => !item.isGhost && item.itemId === itemId,
-      ) ??
-      this.children.find(
-        (item): item is Item =>
-          item instanceof Item && !item.isGhost && item.itemId === itemId,
-      );
+    const item = this.#findDirectOrdinaryItem(itemId);
     if (!item || item.#programmaticMutationPending) return false;
 
     const container = this as unknown as Container;
@@ -182,14 +173,7 @@ export class Item extends ElementObject {
    * @internal
    */
   findItemById(itemId: ItemId): Item | null {
-    const directItem =
-      this.#itemOrderedList.find(
-        (item) => !item.isGhost && item.itemId === itemId,
-      ) ??
-      this.children.find(
-        (item): item is Item =>
-          item instanceof Item && !item.isGhost && item.itemId === itemId,
-      );
+    const directItem = this.#findDirectOrdinaryItem(itemId);
     if (directItem) return directItem;
 
     for (const child of this.#itemOrderedList) {
@@ -198,6 +182,22 @@ export class Item extends ElementObject {
     }
 
     return null;
+  }
+
+  /**
+   * Find a live ordinary child, including one mounted before order reconciliation.
+   * Committed sortable order takes precedence during framework replacement.
+   */
+  #findDirectOrdinaryItem(itemId: ItemId): Item | undefined {
+    return (
+      this.#itemOrderedList.find(
+        (item) => !item.isGhost && item.itemId === itemId,
+      ) ??
+      this.children.find(
+        (child): child is Item =>
+          child instanceof Item && !child.isGhost && child.itemId === itemId,
+      )
+    );
   }
 
   /** @internal True when this attached subtree has queued programmatic work. */
@@ -262,8 +262,7 @@ export class Item extends ElementObject {
   }
 
   /**
-   * Returns the current container and the index within that container.
-   * @returns
+   * Return the current sortable location, or index -1 and null when detached.
    */
   getIndexAndContainer(): { index: number; container: Container | null } {
     const location = itemLocation(this);
@@ -318,6 +317,7 @@ export class Item extends ElementObject {
     Item.#assignRootContainer(this, value);
   }
 
+  /** Update sortable root ownership throughout the object subtree without reparenting it. */
   static #assignRootContainer(
     object: BaseObject,
     value: Container | null,
@@ -426,12 +426,14 @@ export class Item extends ElementObject {
     );
   }
 
+  /** Release tracked FLIP geometry before the engine cancels this item's animations. */
   cancelAnimations() {
     clearVisualAnimationOffset(this);
     super.cancelAnimations();
   }
 
   static #containerColors = new Map<string, string>();
+  /** Retain a deterministic debug color for each container identity. */
   static #colorForContainer(id: string): string {
     let color = Item.#containerColors.get(id);
     if (!color) {
@@ -492,7 +494,7 @@ export class Item extends ElementObject {
     root.queueReadTree("READ_1", `snapsort-read-root-${this.id}`);
   }
 
-  /** @internal */
+  /** Queue a subtree measurement in one read stage, coalesced by caller-owned ID. */
   queueReadTree(
     stage: "READ_1" | "READ_2" | "READ_3",
     queueId: string,
@@ -506,6 +508,7 @@ export class Item extends ElementObject {
     );
   }
 
+  /** Measure this subtree, optionally retaining its current visual transform state. */
   #readDomTree(
     config: { unapplyTransform?: boolean; saveWorldPosition?: boolean } = {},
   ) {
@@ -526,31 +529,37 @@ export class Item extends ElementObject {
     this.#readDomTree({ unapplyTransform: true, saveWorldPosition: false });
   }
 
+  /** Capture row layout when configured; ordinary items use the column contract. */
   #snapshotDirection(): LayoutDirection {
     const direction = "direction" in this ? this.direction : null;
     return direction === "row" ? "row" : "column";
   }
 
+  /** Capture supported center alignment, otherwise the start-aligned layout contract. */
   #snapshotMainAxisAlign(): LayoutMainAxisAlign {
     return "mainAxisAlign" in this && this.mainAxisAlign === "center"
       ? "center"
       : "start";
   }
 
+  /** Capture slot layout when configured; other items participate in flow layout. */
   #snapshotLayoutModel(): LayoutModel {
     return "layoutModel" in this && this.layoutModel === "slots"
       ? "slots"
       : "flow";
   }
 
+  /** Capture explicit no-wrap behavior; all other snapshots infer wrapping from measurements. */
   #snapshotWrap(): LayoutWrap {
     return "wrap" in this && this.wrap === "nowrap" ? "nowrap" : "auto";
   }
 
+  /** Capture whether destination layout should stretch entries along its cross axis. */
   #snapshotStretchItems(): boolean {
     return "stretchItems" in this && this.stretchItems === true;
   }
 
+  /** Enumerate captured child identities independently of current ghost or DOM changes. */
   #dragSnapshotItems(): Item[] {
     return this.#dragSnapshot?.children.map((snapshot) => snapshot.value) ?? [];
   }
@@ -561,7 +570,7 @@ export class Item extends ElementObject {
    * The drop algorithm reads this snapshot for the full drag so live ghost DOM
    * movement cannot perturb candidate prediction.
    *
-   * @returns Nothing.
+   * @returns The captured layout tree used throughout this drag.
    * @internal
    */
   captureDragSnapshotTree(): ItemSnapshot<Item> {
@@ -628,80 +637,6 @@ export class Item extends ElementObject {
     return this.#dragSnapshotItems().every((child) =>
       child.hasDragSnapshotTree(visited),
     );
-  }
-
-  /**
-   * Read the configured reorder animation for a container.
-   *
-   * @param container Container whose animation configuration should be used.
-   * @returns Reorder animation config, or null when reorder animation is disabled.
-   * @internal
-   */
-  reorderAnimationConfig(container: Container | null): AnimationConfig | null {
-    return animationConfigFor(container, "reorder");
-  }
-
-  /** @internal */
-  dropAnimationConfig(container: Container | null): AnimationConfig | null {
-    return animationConfigFor(container, "drop");
-  }
-
-  /** @internal */
-  playElementRectAnimation(
-    item: Item,
-    first: Rect | null,
-    last: Rect | null,
-    targetElement: HTMLElement | null,
-    animationConfig: AnimationConfig | null,
-    animationOwner: Item,
-    options: ElementRectAnimationOptions = {},
-  ) {
-    return playElementRectAnimation(
-      item,
-      first,
-      last,
-      targetElement,
-      animationConfig,
-      animationOwner,
-      options,
-    );
-  }
-
-  /**
-   * Play a drop animation for this item.
-   * @internal
-   */
-  playDropAnimation(
-    first: Rect | null,
-    last: Rect | null,
-    targetElement: HTMLElement | null,
-    animationConfig: AnimationConfig | null,
-    animationOwner: Item,
-  ) {
-    return playDropAnimation(
-      this,
-      first,
-      last,
-      targetElement,
-      animationConfig,
-      animationOwner,
-    );
-  }
-
-  /**
-   * Run a representation mutation with optional FLIP animation for affected items.
-   *
-   * @param container Container whose reorder animation config controls the mutation.
-   * @param excludedItem Item(s) that should not be animated, usually the active drag group.
-   * @param mutate Representation mutation to perform between first and last measurements.
-   * @returns Nothing.
-   */
-  withReorderAnimation(
-    container: Container | null,
-    excludedItem: Item | readonly Item[] | null,
-    mutate: () => void,
-  ) {
-    return withReorderAnimation(this, container, excludedItem, mutate);
   }
 
   /**
@@ -868,6 +803,7 @@ export class Item extends ElementObject {
     this.#scheduleItemsToContainer(container, items, index, session);
   }
 
+  /** Schedule one run move, rechecking live membership before its deferred commit. */
   #scheduleItemsToContainer(
     container: Container,
     items: readonly Item[],
@@ -923,6 +859,7 @@ export class Item extends ElementObject {
     }
   }
 
+  /** Keep participants unavailable to drag until their programmatic commit settles. */
   #scheduleProgrammaticMutation(
     animationOwner: Container,
     items: readonly Item[],
@@ -1009,6 +946,10 @@ export class Item extends ElementObject {
     this.#commitItemsAt(froms, container, items, index, session);
   }
 
+  /**
+   * Attach a validated ordered run and publish its semantic move, reconciling the
+   * root even if the consumer callback fails after changing representation.
+   */
   #commitItemsAt(
     froms: readonly DragLocation[],
     container: Container,
@@ -1152,19 +1093,20 @@ export class Item extends ElementObject {
     session.pointerInput?.move(prop);
   }
 
+  /** Finalize the owning pointer gesture, releasing stale visual markers if absent. */
   dragEnd(prop: dragEndProp) {
     if (prop.objectId !== this.id) return;
     const session = getDragSessionController(this.rootContainer);
     if (!session) {
-      // Defensive cleanup in case a veto or stale session left visual state
-      // behind (e.g. onDragStart returned false after the dataset flag was
-      // set on a previous, unrelated gesture).
+      // A vetoed or stale gesture may still leave a marker from an earlier
+      // drag; terminal input must release that visual state.
       if (this.element) delete this.element.dataset.snapsortDragging;
       return;
     }
     session.pointerInput?.end(prop);
   }
 
+  /** Release sortable ownership before delegating DOM and engine teardown. */
   destroy(removeElement: boolean = true) {
     this.#ghostState = null;
     this.#programmaticMutationPending = false;

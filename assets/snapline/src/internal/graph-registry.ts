@@ -11,9 +11,7 @@ import type {
   ReconciliationError,
 } from "../types";
 
-// Structural reconciler contract so the registry (and the connector emit
-// sites that reach it) never value-import the reconciler module — it imports
-// the registry accessor, not the reverse.
+// The structural contract keeps registry consumers independent of reconciler value imports.
 export interface GraphReconcilerLike {
   /** Run one reconciliation pass against the latest canonical state. Invoked
    * by the registry's coalescing, batch-aware scheduler. */
@@ -31,18 +29,8 @@ export function mintDomainId(
   return `${kind}-${global.createId()}`;
 }
 
-// Engine-scoped registry of every live SnapLine runtime mirror: nodes,
-// connectors, settled lines, and previews.
-//
-// Created lazily by `getGraphRegistry(engine)` the first time any SnapLine
-// mirror registers, so it exists exactly when SnapLine is in use — no adapter
-// wiring required, vanilla consumers included. Mirrors register in their
-// constructors and unregister in `destroy()`.
-//
-// Domain-identity indexes follow a first-registration-wins policy: a
-// duplicate ID is never silently allowed to steal the index entry; it stays
-// unindexed and is reported through `diagnostics()` until the conflict
-// resolves (either mirror unregisters).
+// Engine-scoped live mirrors, interaction state, and first-registration identity indexes.
+// getGraphRegistry creates this lazily; conflicting IDs remain unindexed with diagnostics.
 export class GraphRegistry {
   readonly engine: unknown;
   #nodes = new Set<NodeMirror>();
@@ -54,9 +42,7 @@ export class GraphRegistry {
   #duplicateErrors = new Map<object, ReconciliationError>();
   #reconciliationErrors: readonly ReconciliationError[] = [];
 
-  // Engine-scoped controlled-lines reconciler, installed by
-  // attachControlledGraph(); the connector emit sites and the scheduler
-  // reach it through this slot.
+  // attachControlledGraph installs the owner used by gesture dispatch and scheduling.
   reconciler: GraphReconcilerLike | null = null;
 
   #reconciliationQueued = false;
@@ -120,8 +106,7 @@ export class GraphRegistry {
     }
   }
 
-  // ---- Engine-scoped interaction state (formerly cross-engine arrays on
-  // ---- global.data). Live containers mutated in place by their owners.
+  // Interaction owners mutate these engine-scoped collections in place.
 
   /** Currently-selected nodes (multi-select drag moves all of them). */
   readonly selection: NodeMirror[] = [];
@@ -137,15 +122,18 @@ export class GraphRegistry {
   /** Re-entrancy guard for group membership reconciliation. */
   reconcilingMembership = false;
 
+  /** Creates an empty mirror and interaction registry for one engine. */
   constructor(engine: unknown) {
     this.engine = engine;
   }
 
+  /** Registers a live node and indexes its domain ID with first-registration priority. */
   registerNode(node: NodeMirror): void {
     this.#nodes.add(node);
     this.#index(this.#nodesById, node.nodeId, node, { nodeId: node.nodeId });
   }
 
+  /** Removes a node and promotes any waiting duplicate identity registration. */
   unregisterNode(node: NodeMirror): void {
     this.#nodes.delete(node);
     this.#unindex(
@@ -157,6 +145,7 @@ export class GraphRegistry {
     );
   }
 
+  /** Registers an endpoint and schedules convergence for previously latent canonical lines. */
   registerConnector(connector: ConnectorMirror): void {
     this.#connectors.add(connector);
     this.#index(this.#connectorsById, connector.connectorId, connector, {
@@ -165,6 +154,7 @@ export class GraphRegistry {
     this.scheduleReconciliation();
   }
 
+  /** Removes an endpoint and schedules convergence for records that become latent. */
   unregisterConnector(connector: ConnectorMirror): void {
     this.#connectors.delete(connector);
     this.#unindex(
@@ -199,6 +189,7 @@ export class GraphRegistry {
     this.#previewLines.add(line);
   }
 
+  /** Removes a preview or settled line and promotes any waiting duplicate settled identity. */
   unregisterLine(line: LineMirror): void {
     this.#previewLines.delete(line);
     this.#duplicateErrors.delete(line);
@@ -232,18 +223,22 @@ export class GraphRegistry {
     return [...this.#previewLines];
   }
 
+  /** Returns the indexed node for a domain ID, or null when no mirror is mounted. */
   node(id: NodeId): NodeMirror | null {
     return this.#nodesById.get(id) ?? null;
   }
 
+  /** Returns the indexed connector for a domain ID, or null when no endpoint is mounted. */
   connector(id: ConnectorId): ConnectorMirror | null {
     return this.#connectorsById.get(id) ?? null;
   }
 
+  /** Returns the indexed settled line for a canonical ID, excluding previews. */
   line(id: LineId): LineMirror | null {
     return this.#linesById.get(id) ?? null;
   }
 
+  /** Copies current identity conflicts and derived canonical-record errors. */
   diagnostics(): readonly ReconciliationError[] {
     return [...this.#duplicateErrors.values(), ...this.#reconciliationErrors];
   }
@@ -263,6 +258,7 @@ export class GraphRegistry {
     );
   }
 
+  /** Preserves the first live identity owner and records later conflicting registrations. */
   #index<T extends object>(
     map: Map<string, T>,
     id: string,
@@ -282,6 +278,7 @@ export class GraphRegistry {
     });
   }
 
+  /** Removes an identity owner and promotes the next live registration with that ID. */
   #unindex<T extends object>(
     map: Map<string, T>,
     id: string,

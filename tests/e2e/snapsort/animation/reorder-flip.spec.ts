@@ -1,18 +1,14 @@
 import { expect, test } from "@playwright/test";
-import { center } from "../../../helpers/snapsort-fixtures";
+import { center } from "../../../shared/snapsort";
+import { writeJson } from "../../shared/artifacts";
+import { nextFrame, waitForAnimations } from "../../shared/frames";
 import {
   demoBoxByHeading,
-  installSnapsortTrace,
   itemByTextIn,
   itemRect,
-  writeJson,
 } from "../_support/drag-harness";
 
 test.describe("Snapsort drag-start snapshot layout", () => {
-  test.beforeEach(async ({ page }) => {
-    await installSnapsortTrace(page);
-  });
-
   test("animates displaced items when the ghost reorders", async ({
     page,
   }, testInfo) => {
@@ -70,7 +66,7 @@ test.describe("Snapsort drag-start snapshot layout", () => {
         item1Center.x,
         item1Center.y + ((item4Center.y - item1Center.y) * step) / 12,
       );
-      await page.waitForTimeout(16);
+      await nextFrame(page);
     }
 
     const animated = await page.waitForFunction(
@@ -79,7 +75,7 @@ test.describe("Snapsort drag-start snapshot layout", () => {
           .__sawDisplacedTransform === true,
     );
     await page.mouse.up();
-    await page.waitForTimeout(120);
+    await waitForAnimations(page);
 
     await writeJson(testInfo.outputPath("reorder-animation-trace.json"), {
       animated: await animated.jsonValue(),
@@ -127,7 +123,7 @@ test.describe("Snapsort drag-start snapshot layout", () => {
         start.x + ((initialTarget.x - start.x) * step) / 14,
         start.y + ((initialTarget.y - start.y) * step) / 14,
       );
-      await page.waitForTimeout(16);
+      await nextFrame(page);
     }
     await expect(targetSpacers).toHaveCount(1);
     await expect
@@ -333,7 +329,7 @@ test.describe("Snapsort drag-start snapshot layout", () => {
         item4Center.x,
         item4Center.y + ((item1Center.y - item4Center.y) * step) / 12,
       );
-      await page.waitForTimeout(16);
+      await nextFrame(page);
     }
 
     const animated = await page.waitForFunction(
@@ -342,7 +338,7 @@ test.describe("Snapsort drag-start snapshot layout", () => {
           .__sawDisplacedTransform === true,
     );
     await page.mouse.up();
-    await page.waitForTimeout(120);
+    await waitForAnimations(page);
 
     await writeJson(
       testInfo.outputPath("reorder-animation-upward-trace.json"),

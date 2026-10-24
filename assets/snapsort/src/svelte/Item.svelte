@@ -93,6 +93,7 @@
     }
   });
 
+  /** Binds the DOM element and synchronizes adopted ordering during Svelte's commit. */
   function bindItemElement(element: HTMLDivElement) {
     resolvedItem.element = element;
     if (
@@ -100,12 +101,12 @@
       resolvedItem.parent === container &&
       !container!.itemOrderedList.includes(resolvedItem)
     ) {
-      // Adopted Items are already parented before Svelte mounts them. Sync
-      // the container's live ordering now so an onDragStart handoff can
-      // validate and activate the freshly-mounted replacement immediately.
+      // Adopted items must enter live ordering now so drag-start handoff can
+      // activate a newly mounted replacement immediately.
       container!.attachItem(resolvedItem);
     }
     return {
+      /** Releases only the association; Svelte removes its own element. */
       destroy() {
         resolvedItem.detachElement(element);
       },

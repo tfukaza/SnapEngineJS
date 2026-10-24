@@ -1,4 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type {
   PlacementController,
   PlacementSnapshot,
@@ -12,6 +18,7 @@ export interface PlacementProps<T> {
   children?: (snapshot: PlacementSnapshot<T>) => ReactNode;
 }
 
+/** Binds native input and a retained preview element to an application-owned placement controller. */
 export function Placement<T>({
   controller,
   cancelOnOutside = true,
@@ -93,12 +100,7 @@ export function Placement<T>({
       window.removeEventListener("pointerdown", down, true);
       window.removeEventListener("keydown", key);
     };
-  }, [
-    cancelOnEscape,
-    cancelOnOutside,
-    cancelOnSecondaryButton,
-    controller,
-  ]);
+  }, [cancelOnEscape, cancelOnOutside, cancelOnSecondaryButton, controller]);
 
   return snapshot.active ? (
     <div

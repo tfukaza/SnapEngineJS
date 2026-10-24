@@ -5,6 +5,11 @@ hidden: true
 
 # SnapEngine SSR hydration plan
 
+Status: deferred proposal, not implemented. Reconciled 2026-10-23.
+The website's SvelteKit SSR already works; this proposal concerns engine and
+asset activation during SSR/hydration. New engine capability remains blocked
+by the feature freeze. Open work is indexed in the [roadmap](../../../TODO.md).
+
 Status: planned
 Created: 2026-08-22
 
@@ -255,8 +260,8 @@ Engine was inert.
 Run the focused lifecycle suites followed by:
 
 ```bash
-npm run typecheck
-npm run check:adapters
-npm run check:website
-npm run build
+bun run typecheck
+bun run check:adapters
+bun run check:website
+bun run build
 ```

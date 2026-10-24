@@ -1,7 +1,6 @@
 import { rectsEqual, type Rect } from "@snap-engine/core/geometry";
 import type { Container } from "./container";
 import type {
-  InsertionGapSegment,
   InsertionMarkerNeighbor,
   InsertionMarkerPresentation,
   InsertionMarkerState,
@@ -25,12 +24,14 @@ export const stockInsertionMarkerRectOptions: InsertionMarkerRectOptions =
     endInset: 0,
   });
 
+/** Rejects nonfinite geometry or presentation values with a field-specific error. */
 function assertFinite(name: string, value: number): void {
   if (!Number.isFinite(value)) {
     throw new TypeError(`SnapSort: ${name} must be finite.`);
   }
 }
 
+/** Rejects negative lengths as well as nonfinite values. */
 function assertFiniteNonnegative(name: string, value: number): void {
   assertFinite(name, value);
   if (value < 0) {
@@ -38,19 +39,7 @@ function assertFiniteNonnegative(name: string, value: number): void {
   }
 }
 
-function insetGap(
-  gap: InsertionGapSegment,
-  startInset: number,
-  endInset: number,
-): { readonly start: number; readonly length: number } {
-  if (startInset + endInset > gap.length) {
-    throw new RangeError(
-      "SnapSort: startInset + endInset must not exceed marker.gap.length.",
-    );
-  }
-  return { start: startInset, length: gap.length - startInset - endInset };
-}
-
+/** Compares the represented item, metadata identity, and frozen neighbor rectangle. */
 function sameInsertionNeighbor(
   a: InsertionMarkerNeighbor | null,
   b: InsertionMarkerNeighbor | null,
@@ -66,7 +55,7 @@ function sameInsertionNeighbor(
   );
 }
 
-// Internal single source of truth for insertion-marker visual equality.
+/** Compares canonical marker presentation independently of its destination slot. */
 export function sameInsertionMarkerPresentation(
   a: InsertionMarkerPresentation,
   b: InsertionMarkerPresentation,
@@ -96,8 +85,7 @@ export function toContainerLocalRect(
       `SnapSort: toContainerLocalRect requires a mounted element for container "${container.name}".`,
     );
   }
-  const containerBox =
-    container.dragSnapshot?.box ?? container.box;
+  const containerBox = container.dragSnapshot?.box ?? container.box;
 
   return Object.freeze({
     x:
@@ -137,21 +125,28 @@ export function insertionMarkerRect(
   assertFinite("marker.gap.y", gap.y);
   assertFiniteNonnegative("marker.gap.length", gap.length);
 
-  const inset = insetGap(gap, options.startInset, options.endInset);
-  const worldRect =
-    gap.orientation === "horizontal"
-      ? {
-          x: gap.x + inset.start,
-          y: gap.y - options.thickness / 2,
-          width: inset.length,
-          height: options.thickness,
-        }
-      : {
-          x: gap.x - options.thickness / 2,
-          y: gap.y + inset.start,
-          width: options.thickness,
-          height: inset.length,
-        };
+  if (options.startInset + options.endInset > gap.length) {
+    throw new RangeError(
+      "SnapSort: startInset + endInset must not exceed marker.gap.length.",
+    );
+  }
+  const insetLength = gap.length - options.startInset - options.endInset;
+  let worldRect: Rect;
+  if (gap.orientation === "horizontal") {
+    worldRect = {
+      x: gap.x + options.startInset,
+      y: gap.y - options.thickness / 2,
+      width: insetLength,
+      height: options.thickness,
+    };
+  } else {
+    worldRect = {
+      x: gap.x - options.thickness / 2,
+      y: gap.y + options.startInset,
+      width: options.thickness,
+      height: insetLength,
+    };
+  }
 
   return toContainerLocalRect(worldRect, marker.location.container);
 }

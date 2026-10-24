@@ -1,12 +1,11 @@
 <script lang="ts">
   import { edgesToCss } from "@snap-engine/core/geometry";
   import {
-    insertionMarkerRect,
     stockInsertionMarkerRectOptions,
-    toContainerLocalRect,
     type GhostState,
     type InsertionMarkerRectOptions,
   } from "@snap-engine/snapsort";
+  import { ghostOverlayKind, ghostRenderRect } from "../internal/ghost-presentation";
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
 
@@ -29,16 +28,9 @@
   }: GhostProps = $props();
 
   const ghostStyle = $derived.by(() => {
-    const origProp =
-      ghost.original.dragSnapshot?.box ?? ghost.original.box;
-    if (ghost.type === "insertion-marker" || ghost.type === "pointer-preview") {
+    const rect = ghostRenderRect(ghost, insertionMarker ?? stockInsertionMarkerRectOptions);
+    if (ghostOverlayKind(ghost) !== undefined) {
       const marker = ghost.type === "insertion-marker";
-      const rect = marker
-        ? insertionMarkerRect(
-            ghost,
-            insertionMarker ?? stockInsertionMarkerRectOptions,
-          )
-        : toContainerLocalRect(ghost.rect, ghost.location.container);
       return (
         `position:absolute;left:${rect.x}px;top:${rect.y}px;width:${rect.width}px;` +
         `height:${rect.height}px;margin:0;` +
@@ -48,9 +40,10 @@
           : "")
       );
     }
+    const originalBox = ghost.original.dragSnapshot?.box ?? ghost.original.box;
     return (
-      `width:${ghost.rect.width}px;height:${ghost.rect.height}px;` +
-      `margin:${edgesToCss(origProp.margin)};` +
+      `width:${rect.width}px;height:${rect.height}px;` +
+      `margin:${edgesToCss(originalBox.margin)};` +
       "box-sizing:border-box;"
     );
   });
@@ -59,6 +52,7 @@
     `snapsort-ghost ${classValue} ${className}`.trim(),
   );
 
+  /** Associates the framework element with its current transient runtime item. */
   function bindGhostElement(
     node: HTMLElement,
     initialGhostItem: GhostState["ghostItem"],
@@ -66,12 +60,14 @@
     let ghostItem = initialGhostItem;
     ghostItem.element = node;
     return {
+      /** Transfers the element association when framework state replaces the ghost. */
       update(nextGhostItem: GhostState["ghostItem"]) {
         if (nextGhostItem === ghostItem) return;
         ghostItem.detachElement(node);
         ghostItem = nextGhostItem;
         ghostItem.element = node;
       },
+      /** Releases the runtime association before Svelte removes the element. */
       destroy() {
         ghostItem.detachElement(node);
       },
@@ -83,11 +79,7 @@
   {...divProps}
   {id}
   class={mergedClass || undefined}
-  data-snapsort-ghost={ghost.type === "pointer-preview"
-    ? "pointer"
-    : ghost.type === "insertion-marker"
-      ? "insertion"
-      : undefined}
+  data-snapsort-ghost={ghostOverlayKind(ghost)}
   data-snapsort-ghost-entry={ghost.type}
   data-snapsort-ghost-item-count={ghost.items.length}
   style={mergedStyle}

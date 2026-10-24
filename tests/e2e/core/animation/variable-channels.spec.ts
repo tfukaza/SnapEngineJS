@@ -1,18 +1,14 @@
 import { expect, test } from "@playwright/test";
 import { repoRoot } from "../../shared/servers";
 
-// AnimationObject drives `$` variables through pooled `--snap-var-*` custom
-// properties on the target. A finished animation must clear its channel before
-// releasing it: the next animation's Web Animation can stay pending until the
-// following frame, and would sample the stale terminal value until then.
+// Sequential animations on one target must report their own starting values,
+// including before the browser has painted the second animation.
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
 });
 
-test("resets pooled animation variables before a channel is reused", async ({
-  page,
-}) => {
+test("a subsequent animation starts from its own value", async ({ page }) => {
   const animationModuleUrl = `/@fs${repoRoot}/src/animation.ts`;
   const result = await page.evaluate(async (moduleUrl) => {
     const { AnimationObject } = await import(/* @vite-ignore */ moduleUrl);
@@ -31,9 +27,7 @@ test("resets pooled animation variables before a channel is reused", async ({
       );
     }
 
-    const propertiesAfterFinish = Array.from(target.style).filter((name) =>
-      name.startsWith("--snap-var-"),
-    );
+    const firstFinished = first.requestDelete;
     const samples: number[] = [];
     const second = new AnimationObject(
       target,
@@ -43,9 +37,6 @@ test("resets pooled animation variables before a channel is reused", async ({
         tick: (values: Record<string, number>) => samples.push(values.$value),
       },
     );
-    const acquiredProperties = Array.from(target.style)
-      .filter((name) => name.startsWith("--snap-var-"))
-      .map((name) => target.style.getPropertyValue(name));
     second.play();
     second.progress = 0;
     second.calculateFrame(performance.now());
@@ -53,14 +44,11 @@ test("resets pooled animation variables before a channel is reused", async ({
     target.remove();
 
     return {
-      acquiredProperties,
+      firstFinished,
       firstSample: samples[0] ?? null,
-      propertiesAfterFinish,
     };
   }, animationModuleUrl);
 
-  expect(result.propertiesAfterFinish).toEqual([]);
-  expect(result.acquiredProperties).toHaveLength(1);
-  expect(Number(result.acquiredProperties[0])).toBeCloseTo(0.25);
+  expect(result.firstFinished).toBe(true);
   expect(result.firstSample).toBeCloseTo(0.25);
 });

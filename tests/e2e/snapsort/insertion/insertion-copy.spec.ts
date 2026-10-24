@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { nextFrame, waitForAnimations } from "../../shared/frames";
 import { coreImportPath } from "../../shared/servers";
 
 async function rect(locator: Locator) {
@@ -75,20 +76,20 @@ async function dragOnto(
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(start.x + 4, start.y + 4);
-  await page.waitForTimeout(60);
+  await waitForAnimations(page);
   for (let step = 1; step <= 12; step++) {
     const t = step / 12;
     await page.mouse.move(
       start.x + (end.x - start.x) * t + (options.xOffset ?? 0) * t,
       start.y + (end.y - start.y) * t + (options.yOffset ?? 0) * t,
     );
-    await page.waitForTimeout(20);
+    await nextFrame(page);
   }
-  await page.waitForTimeout(80);
+  await waitForAnimations(page);
   await options.beforeDrop?.();
   await page.mouse.up();
   await options.afterDrop?.();
-  await page.waitForTimeout(250);
+  await waitForAnimations(page);
 }
 
 test.describe("SnapSort insertion move-and-backfill recipe", () => {
@@ -333,9 +334,9 @@ test.describe("SnapSort insertion move-and-backfill recipe", () => {
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
     await page.mouse.move(start.x + 4, start.y + 4);
-    await page.waitForTimeout(80);
+    await waitForAnimations(page);
     await page.mouse.move(end.x, end.y, { steps: 16 });
-    await page.waitForTimeout(120);
+    await waitForAnimations(page);
 
     await expect(dragged).toHaveCSS("position", "absolute");
     const draggedCenter = center(await rect(dragged));
@@ -368,7 +369,7 @@ test.describe("SnapSort insertion move-and-backfill recipe", () => {
     expect(ghostEvents).toContainEqual({ type: "source-spacer" });
 
     await page.mouse.up();
-    await page.waitForTimeout(250);
+    await waitForAnimations(page);
 
     await expect(project.locator(".insertion-card")).toHaveCount(3);
     await expect(source.locator(".insertion-card")).toHaveCount(4);

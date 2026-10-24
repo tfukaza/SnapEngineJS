@@ -52,6 +52,7 @@
     selected,
   }));
 
+  /** Requires an application-owned atomic swap handler on a Svelte root. */
   function validateFrameworkConfig(value: ContainerConfig): void {
     if (
       !parentContainer &&
@@ -64,6 +65,7 @@
     }
   }
 
+  /** Keeps construction identity outside the consumer's metadata bag. */
   function validateMetadata(value: ItemMetadata): void {
     if ("itemId" in value) {
       throw new Error(
@@ -85,7 +87,7 @@
     commit: (mutation) => flushSync(mutation),
   };
 
-  let itemContainer: SnapSortContainer = new SnapSortContainer(
+  const itemContainer: SnapSortContainer = new SnapSortContainer(
     engine,
     parentContainer,
     {

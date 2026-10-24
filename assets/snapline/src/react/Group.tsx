@@ -1,4 +1,8 @@
 import {
+  distinctHandlersAllow,
+  notifyDistinctHandlers,
+} from "../internal/binding-callbacks";
+import {
   forwardRef,
   useLayoutEffect,
   useImperativeHandle,
@@ -43,6 +47,7 @@ export interface GroupProps {
   onGeometryCommit?: (event: GeometryChangeEvent) => void;
 }
 
+/** Binds a group mirror, its header gesture surface, and framework-owned descendants. */
 export const Group = forwardRef<GroupNodeMirror, GroupProps>(function Group(
   {
     id,
@@ -88,9 +93,8 @@ export const Group = forwardRef<GroupNodeMirror, GroupProps>(function Group(
     });
   }
   const group = groupRef.current;
-  // Snapshot, not a live binding: after mount the engine owns the size, and a
-  // second writer on the same property is what splits it from the transform.
-  // Rendering it once keeps SSR and the first client paint correctly sized.
+  // Seed SSR and the first paint once; the engine owns size after mount.
+  // A live renderer size binding would separate size and transform commits.
   const initialSize = useRef({ width, height }).current;
 
   const latestRef = useRef({
@@ -115,30 +119,12 @@ export const Group = forwardRef<GroupNodeMirror, GroupProps>(function Group(
     }
     const originalCallbacks = { ...group.callbacks };
     const originalGroupCallbacks = { ...group.groupCallbacks };
-    const invoke = <Event,>(
-      event: Event,
-      ...handlers: Array<((value: Event) => unknown) | undefined>
-    ): void => {
-      const seen = new Set<Function>();
-      for (const handler of handlers) {
-        if (!handler || seen.has(handler)) continue;
-        seen.add(handler);
-        handler(event);
-      }
-    };
-    group.callbacks.canStartDrag = (event) => {
-      const handlers = [
+    group.callbacks.canStartDrag = (event) =>
+      distinctHandlersAllow(
+        event,
         originalCallbacks.canStartDrag,
         latestRef.current.callbacks.canStartDrag,
-      ];
-      const seen = new Set<Function>();
-      for (const handler of handlers) {
-        if (!handler || seen.has(handler)) continue;
-        seen.add(handler);
-        if (handler(event) === false) return false;
-      }
-      return true;
-    };
+      );
     group.callbacks.resolveSelectionMode = (event) =>
       latestRef.current.callbacks.resolveSelectionMode?.(event) ??
       originalCallbacks.resolveSelectionMode?.(event) ??
@@ -150,39 +136,39 @@ export const Group = forwardRef<GroupNodeMirror, GroupProps>(function Group(
       return resolver?.(event);
     };
     group.callbacks.onDragStart = (event) =>
-      invoke(
+      notifyDistinctHandlers(
         event,
         originalCallbacks.onDragStart,
         latestRef.current.callbacks.onDragStart,
       );
     group.callbacks.onDrag = (event) =>
-      invoke(
+      notifyDistinctHandlers(
         event,
         originalCallbacks.onDrag,
         latestRef.current.callbacks.onDrag,
       );
     group.callbacks.onSelectionChange = (event) =>
-      invoke(
+      notifyDistinctHandlers(
         event,
         originalCallbacks.onSelectionChange,
         latestRef.current.callbacks.onSelectionChange,
       );
     group.groupCallbacks.onMembershipChange = (event) =>
-      invoke(
+      notifyDistinctHandlers(
         event,
         originalGroupCallbacks.onMembershipChange,
         latestRef.current.groupCallbacks.onMembershipChange,
         latestRef.current.onMembershipChange,
       );
     group.callbacks.onGeometryCommit = (event) =>
-      invoke(
+      notifyDistinctHandlers(
         event,
         originalCallbacks.onGeometryCommit,
         latestRef.current.callbacks.onGeometryCommit,
         latestRef.current.onGeometryCommit,
       );
     group.callbacks.onSizeChange = (event) => {
-      invoke(
+      notifyDistinctHandlers(
         event,
         originalCallbacks.onSizeChange,
         latestRef.current.callbacks.onSizeChange,
@@ -221,10 +207,7 @@ export const Group = forwardRef<GroupNodeMirror, GroupProps>(function Group(
     };
   }, [group]);
 
-  // One effect for all four geometry props, committed through one engine task.
-  // Splitting position and size across two writers — React's renderer for the
-  // size, the engine's queue for the transform — lets them land in different
-  // frames, which paints the new size at the old position for one frame.
+  // One engine commit keeps position and size in the same painted frame.
   useLayoutEffect(() => {
     group.worldTransform = { x, y };
     group.setSizeState(width, height);

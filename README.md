@@ -50,3 +50,36 @@ object.schedule(() => {
 ## License
 
 MIT
+
+## Contributing
+
+Use the pinned Bun canary (`bun@1.4.4-canary.20261023.1`) and Node 24.
+Install it with `npm install --global bun@1.4.4-canary.20261023.1`.
+Install the entire workspace, including the website,
+with `bun install`; CI uses `bun install --frozen-lockfile`.
+
+```bash
+bun test                 # unit suites
+bun run test:e2e         # browser/framework acceptance
+bun run ci               # package, type, lint, adapter, website, and build checks
+bun run dev:svelte       # Svelte demo (also dev:react and dev:vanilla)
+bun run dev:website      # SvelteKit website
+```
+
+Bun builds Core and runs unit tests. Vite serves the framework demos and
+SvelteKit website. Packages continue exporting raw source for consumer bundlers.
+See [AGENTS.md](AGENTS.md) for repository conventions and [TODO.md](TODO.md)
+for current maintenance priorities and deferred work.
+
+Linting and formatting use Bun's built-in commands. `bun run lint` checks Core
+and SnapLine TypeScript with the preserved rule policy in `bunfig.toml`, then
+checks formatting over the same files. `bun run format` formats Core source.
+The two legacy semicolon/indentation lint rules are covered by the formatter check.
+Do not install ESLint, its TypeScript plugins, or Prettier for these commands.
+The npm package version pins an exact canary artifact; `bun --revision` reports
+`1.4.4-canary.1+5c6d4e24c`. Do not replace the pin with a moving `canary` tag.
+
+To pin the same build tool on Vercel, set its Install Command to
+`bunx bun@1.4.4-canary.20261023.1 install --frozen-lockfile`, following
+[Vercel's version-pinning guide](https://vercel.com/kb/guide/how-to-pin-a-specific-bun-version-for-vercel-builds).
+The website retains its SvelteKit adapter and production runtime.

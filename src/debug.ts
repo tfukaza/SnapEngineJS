@@ -9,7 +9,7 @@ export interface DebugRendererInterface {
   disable(): void;
   renderFrame(
     stats: FrameStats,
-    engine: any,
+    engine: Engine,
     objectTable: Record<string, BaseObject>,
   ): void;
   updateSize(width: number, height: number): void;
@@ -31,6 +31,13 @@ function cameraRectFromWorldRect(camera: Camera | null, rect: Rect): Rect {
   return { x, y, width, height };
 }
 
+const measuredBoxStyles = [
+  { stage: "READ_1", tag: "dom-read-1", color: "#FF0000A0" },
+  { stage: "READ_2", tag: "dom-read-2", color: "#00FF00A0" },
+  { stage: "READ_3", tag: "dom-read-3", color: "#0000FFA0" },
+] as const;
+
+/** Owns a canvas overlay that paints measured geometry and world-space markers. */
 export class DebugRenderer implements DebugRendererInterface {
   debugWindow: HTMLCanvasElement | null = null;
   debugCtx: CanvasRenderingContext2D | null = null;
@@ -38,12 +45,14 @@ export class DebugRenderer implements DebugRendererInterface {
   #subscriptionId = "debugRenderer";
   enabledTags: Set<string> | null = null; // null = show all, Set = only show these tags
 
+  /** Includes all untagged markers and any tag selected by the active filter. */
   isTagEnabled(tag: string | undefined): boolean {
     if (this.enabledTags === null) return true;
     if (tag === undefined) return true; // untagged markers always show
     return this.enabledTags.has(tag);
   }
 
+  /** Mounts one overlay in the engine container and follows its resize notifications. */
   enable(engine: Engine): void {
     if (this.debugWindow) {
       return; // Already enabled
@@ -74,6 +83,7 @@ export class DebugRenderer implements DebugRendererInterface {
     });
   }
 
+  /** Removes the owned canvas and releases its resize subscription. */
   disable(): void {
     if (this.debugWindow) {
       this.debugWindow.remove();
@@ -88,6 +98,7 @@ export class DebugRenderer implements DebugRendererInterface {
     }
   }
 
+  /** Sets the canvas backing dimensions in container pixels. */
   updateSize(width: number, height: number): void {
     if (this.debugWindow) {
       this.debugWindow.width = width;
@@ -95,6 +106,7 @@ export class DebugRenderer implements DebugRendererInterface {
     }
   }
 
+  /** Paints the current geometry and consumes nonpersistent debug markers. */
   renderFrame(
     _stats: FrameStats,
     engine: Engine,
@@ -111,11 +123,11 @@ export class DebugRenderer implements DebugRendererInterface {
     );
 
     if (this.isTagEnabled("grid")) {
-      this.renderDebugGrid(engine);
+      this.#renderDebugGrid(engine);
     }
 
     for (const object of Object.values(objectTable)) {
-      this.debugObjectBoundingBox(object, engine);
+      this.#debugObjectBoundingBox(object, engine);
     }
 
     if (this.debugCtx == null) {
@@ -175,35 +187,16 @@ export class DebugRenderer implements DebugRendererInterface {
         const size = marker.arrowSize ?? 8;
         const angle = Math.atan2(cameraY2 - cameraY, cameraX2 - cameraX);
         if (marker.arrowEnd) {
-          this.debugCtx.beginPath();
-          this.debugCtx.fillStyle = marker.color;
-          this.debugCtx.moveTo(cameraX2, cameraY2);
-          this.debugCtx.lineTo(
-            cameraX2 - size * Math.cos(angle - Math.PI / 6),
-            cameraY2 - size * Math.sin(angle - Math.PI / 6),
-          );
-          this.debugCtx.lineTo(
-            cameraX2 - size * Math.cos(angle + Math.PI / 6),
-            cameraY2 - size * Math.sin(angle + Math.PI / 6),
-          );
-          this.debugCtx.closePath();
-          this.debugCtx.fill();
+          this.#drawArrowhead(cameraX2, cameraY2, angle, size, marker.color);
         }
         if (marker.arrowStart) {
-          const reverseAngle = angle + Math.PI;
-          this.debugCtx.beginPath();
-          this.debugCtx.fillStyle = marker.color;
-          this.debugCtx.moveTo(cameraX, cameraY);
-          this.debugCtx.lineTo(
-            cameraX - size * Math.cos(reverseAngle - Math.PI / 6),
-            cameraY - size * Math.sin(reverseAngle - Math.PI / 6),
+          this.#drawArrowhead(
+            cameraX,
+            cameraY,
+            angle + Math.PI,
+            size,
+            marker.color,
           );
-          this.debugCtx.lineTo(
-            cameraX - size * Math.cos(reverseAngle + Math.PI / 6),
-            cameraY - size * Math.sin(reverseAngle + Math.PI / 6),
-          );
-          this.debugCtx.closePath();
-          this.debugCtx.fill();
         }
       }
     }
@@ -215,7 +208,33 @@ export class DebugRenderer implements DebugRendererInterface {
     }
   }
 
-  private debugObjectBoundingBox(object: BaseObject, engine: any) {
+  /** Fills an arrowhead ending at a camera-space point with the supplied direction. */
+  #drawArrowhead(
+    x: number,
+    y: number,
+    angle: number,
+    size: number,
+    color: string,
+  ) {
+    const context = this.debugCtx;
+    if (!context) return;
+    context.beginPath();
+    context.fillStyle = color;
+    context.moveTo(x, y);
+    context.lineTo(
+      x - size * Math.cos(angle - Math.PI / 6),
+      y - size * Math.sin(angle - Math.PI / 6),
+    );
+    context.lineTo(
+      x - size * Math.cos(angle + Math.PI / 6),
+      y - size * Math.sin(angle + Math.PI / 6),
+    );
+    context.closePath();
+    context.fill();
+  }
+
+  /** Paints stage measurements, transform extents, and current collider bounds. */
+  #debugObjectBoundingBox(object: BaseObject, engine: Engine) {
     if (this.debugCtx == null) {
       return;
     }
@@ -230,17 +249,14 @@ export class DebugRenderer implements DebugRendererInterface {
     if (object instanceof ElementObject) {
       const elementObject = object;
 
-      const colors = ["#FF0000A0", "#00FF00A0", "#0000FFA0"];
-      const stages = ["READ_1", "READ_2", "READ_3"] as const;
-      const tagNames = ["dom-read-1", "dom-read-2", "dom-read-3"];
-      for (let i = 0; i < 3; i++) {
-        if (!this.isTagEnabled(tagNames[i])) continue;
-        const property = elementObject.getStageBox(stages[i]);
+      for (const { stage, tag, color } of measuredBoxStyles) {
+        if (!this.isTagEnabled(tag)) continue;
+        const box = elementObject.getStageBox(stage);
         this.debugCtx.stroke();
         this.debugCtx.beginPath();
-        this.debugCtx.strokeStyle = colors[i];
+        this.debugCtx.strokeStyle = color;
         this.debugCtx.lineWidth = 1;
-        const rect = cameraRectFromWorldRect(engine.camera, property);
+        const rect = cameraRectFromWorldRect(engine.camera, box);
         this.debugCtx.rect(rect.x, rect.y, rect.width, rect.height);
         this.debugCtx.stroke();
       }
@@ -312,7 +328,8 @@ export class DebugRenderer implements DebugRendererInterface {
     }
   }
 
-  private renderDebugGrid(engine: any) {
+  /** Paints visible world grid lines and axes in camera-space pixels. */
+  #renderDebugGrid(engine: Engine) {
     if (this.debugCtx == null) {
       return;
     }
@@ -410,7 +427,7 @@ export class DebugRenderer implements DebugRendererInterface {
     }
 
     // Draw origin label if it's visible
-    const [originX, originY] = [0, 0]; //camera.getCameraFromWorld(0, 0);
+    const [originX, originY] = [0, 0];
     if (
       originX >= 0 &&
       originX <= this.debugWindow!.width &&

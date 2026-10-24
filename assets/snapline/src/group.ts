@@ -57,6 +57,7 @@ const DEFAULT_GROUP_CONFIG = {
   minHeight: 120,
 } satisfies GroupConfig;
 
+/** Orders eligible parents from smallest world-space area to largest, then by stable engine identity. */
 function stableGroupOrder(
   left: GroupNodeMirror,
   right: GroupNodeMirror,
@@ -67,14 +68,7 @@ function stableGroupOrder(
   return areaDelta || String(left.id).localeCompare(String(right.id));
 }
 
-function groupsForEngine(group: GroupNodeMirror): GroupNodeMirror[] {
-  return [...getGraphRegistry(group.engine).groups];
-}
-
-function nodesForEngine(group: GroupNodeMirror): NodeMirror[] {
-  return [...getGraphRegistry(group.engine).nodes];
-}
-
+/** Applies the membership resolver to ordered eligible groups, rejecting an out-of-set result. */
 function resolveParent(
   node: NodeMirror,
   candidates: GroupNodeMirror[],
@@ -94,6 +88,7 @@ function resolveParent(
   return defaultParent;
 }
 
+/** Checks whether a proposed group parent would close a cycle in the partial membership forest. */
 function wouldCreateGroupCycle(
   node: GroupNodeMirror,
   parent: GroupNodeMirror,
@@ -147,6 +142,7 @@ class GroupNodeMirror extends NodeMirror {
   #groupCallbacks: GroupCallbacks;
   #groupConfig: GroupConfig;
 
+  /** Rebuilds exclusive group membership and publishes deltas only after every parent relation is installed. */
   static #reconcileMembership(
     source: GroupNodeMirror,
     fireDelta: boolean,
@@ -156,21 +152,19 @@ class GroupNodeMirror extends NodeMirror {
     mirror.reconcilingMembership = true;
 
     try {
-      const groups = groupsForEngine(source);
+      const groups = [...mirror.groups];
       const nextMembers = new Map<GroupNodeMirror, Set<NodeMirror>>(
         groups.map((group) => [group, new Set()]),
       );
       const nextParents = new Map<NodeMirror, GroupNodeMirror>();
 
-      const nodes = nodesForEngine(source);
+      const nodes = mirror.nodes;
       const groupNodes = [...groups].sort(stableGroupOrder);
       const ordinaryNodes = nodes.filter(
         (node) => !(node instanceof GroupNodeMirror),
       );
 
-      // Resolve the group forest first. A proposed edge can point at a group
-      // that has already chosen another parent, so walking the partial parent
-      // map is enough to reject the edge that would close any cycle.
+      // Resolve groups first so the partial parent map can reject cycle-closing edges.
       for (const node of groupNodes) {
         const candidates = groups.filter(
           (group) =>
@@ -238,8 +232,9 @@ class GroupNodeMirror extends NodeMirror {
     }
   }
 
+  /** Registers a group with resolved geometry limits and its own membership callbacks. */
   constructor(
-    engine: any,
+    engine: Engine,
     parent: BaseObject | null,
     config: GroupConfig = {},
   ) {
@@ -280,6 +275,7 @@ class GroupNodeMirror extends NodeMirror {
     return getParentGroup(this);
   }
 
+  /** Applies center containment for nodes, full containment for groups, then application policy. */
   allowsMembership(node: NodeMirror): boolean {
     const box = this.hitBox.getWorldBoundsSnapshot();
     const nodeBounds = node.hitBox.getWorldBoundsSnapshot();
@@ -302,15 +298,18 @@ class GroupNodeMirror extends NodeMirror {
     );
   }
 
+  /** Reconciles the whole engine’s group forest and optionally reports membership deltas. */
   refreshMembership(fireDelta: boolean): void {
     GroupNodeMirror.#reconcileMembership(this, fireDelta);
   }
 
+  /** Updates group dimensions and immediately re-evaluates geometric membership. */
   setSizeState(width: number, height: number): void {
     super.setSizeState(width, height);
     this.refreshMembership(true);
   }
 
+  /** Captures descendant world origins and attaches their transforms for a single carried drag. */
   protected override beginSelectionDrag(position: PointerPosition): void {
     super.beginSelectionDrag(position);
     this.#carryGroupOrigin = {
@@ -328,14 +327,17 @@ class GroupNodeMirror extends NodeMirror {
     }
   }
 
+  /** Reports whether another selected node is already carried by this group. */
   protected override containsSelectionDragNode(node: NodeMirror): boolean {
     return this.descendants.has(node);
   }
 
+  /** Returns the group and every carried participant once for a geometry commit. */
   protected override selectionDragNodes(): NodeMirror[] {
     return [...new Set([this, ...this.#carry])];
   }
 
+  /** Releases temporary parenting and preserves each carried node’s final world displacement. */
   protected override finishSelectionDrag(): void {
     const dx = this.worldTransform.x - this.#carryGroupOrigin.x;
     const dy = this.worldTransform.y - this.#carryGroupOrigin.y;
@@ -354,6 +356,7 @@ class GroupNodeMirror extends NodeMirror {
     this.#carryOrigins.clear();
   }
 
+  /** Releases carried transforms and group membership before ordinary node teardown. */
   destroy(removeElement: boolean = true): void {
     const mirror = getGraphRegistry(this.engine);
     const index = mirror.groups.indexOf(this);

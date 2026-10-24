@@ -17,6 +17,7 @@ export class PointerDragController {
   #preparedTarget: ResolvedDropTarget | null = null;
   #applyingScheduledMove = false;
 
+  /** Capture one pointer's immutable starting world coordinates for this session. */
   constructor(
     session: DragSessionController,
     prop: dragStartProp,
@@ -28,6 +29,7 @@ export class PointerDragController {
     Object.freeze(this);
   }
 
+  /** Return the latest immutable world-space position accepted from the owning pointer. */
   get pointer(): Readonly<{ x: number; y: number }> {
     return this.#pointer;
   }
@@ -37,10 +39,12 @@ export class PointerDragController {
     return this.#applyingScheduledMove;
   }
 
+  /** Check whether an event belongs to the pointer that initiated this controller. */
   ownsPointer(pointerId: number): boolean {
     return pointerId === this.pointerId;
   }
 
+  /** Capture an owning pointer's world position; unrelated pointer input is ignored. */
   updatePointer(prop: dragProp): boolean {
     if (!this.ownsPointer(prop.pointerId)) {
       return false;
@@ -50,6 +54,10 @@ export class PointerDragController {
     return true;
   }
 
+  /**
+   * Coalesce placement preparation in READ_1 and representation updates in WRITE_1.
+   * A successful release may still apply its queued final move before the drop commits.
+   */
   move(prop: dragProp): void {
     if (!this.ownsPointer(prop.pointerId)) return;
 
@@ -107,6 +115,10 @@ export class PointerDragController {
     session.root.queueReadTree("READ_2", queueId);
   }
 
+  /**
+   * End only the owning pointer stream, canceling pending or canceled gestures
+   * and beginning a single drop for an active release.
+   */
   end(prop: dragEndProp): void {
     if (!this.ownsPointer(prop.pointerId)) return;
 
@@ -120,6 +132,7 @@ export class PointerDragController {
     session.beginDrop();
   }
 
+  /** Keep the final queued move eligible during a successful drop, excluding cancellation. */
   get #acceptsScheduledMove(): boolean {
     const session = this.#session;
     return (

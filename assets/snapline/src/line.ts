@@ -1,4 +1,4 @@
-import { ElementObject, BaseObject } from "@snap-engine/core";
+import { ElementObject, BaseObject, type Engine } from "@snap-engine/core";
 import type { Point } from "@snap-engine/core/geometry";
 import type {
   ConnectorAnchor,
@@ -59,7 +59,12 @@ class LineMirror extends ElementObject {
   #targetHit: ConnectorHit | null = null;
   #previewPosition: Point | null = null;
 
-  constructor(engine: any, parent: BaseObject, config: { id?: string } = {}) {
+  /** Creates a preview mirror with a stable line ID and a fixed source connector. */
+  constructor(
+    engine: Engine,
+    parent: BaseObject,
+    config: { id?: string } = {},
+  ) {
     super(engine, parent);
     this.#start = parent as unknown as ConnectorMirror;
     this.transformMode = "direct";
@@ -127,11 +132,13 @@ class LineMirror extends ElementObject {
     this.#emitStateChange();
   }
 
+  /** Unregisters this settled or preview mirror before object teardown. */
   override destroy(removeElement: boolean = true): void {
     getGraphRegistry(this.engine).unregisterLine(this);
     super.destroy(removeElement);
   }
 
+  /** Replaces the single geometry painter, primes it immediately, and returns its conditional unbind function. */
   bindGeometryWriter(writer: GeometryWriter<LineGeometrySnapshot>): () => void {
     this.#geometryWriter = writer;
     writer(this.geometrySnapshot());
@@ -173,12 +180,14 @@ class LineMirror extends ElementObject {
     return () => this.#geometryObservers.delete(observer);
   }
 
+  /** Subscribes to semantic line state, immediately delivering the current snapshot. */
   onStateChange(callback: (state: LineStateSnapshot) => void): () => void {
     this.#stateCallbacks.add(callback);
     callback(this.stateSnapshot());
     return () => this.#stateCallbacks.delete(callback);
   }
 
+  /** Copies the world-space anchors and their displacement for an independent geometry read. */
   geometrySnapshot(): LineGeometrySnapshot {
     const start = cloneAnchor(this.startAnchor);
     const end = cloneAnchor(this.endAnchor);
@@ -189,6 +198,7 @@ class LineMirror extends ElementObject {
     };
   }
 
+  /** Returns semantic phase, endpoint, candidate, and application payload references. */
   stateSnapshot(): LineStateSnapshot {
     return {
       phase: this.phase,
@@ -198,11 +208,13 @@ class LineMirror extends ElementObject {
     };
   }
 
+  /** Delivers one semantic snapshot to every current state subscriber. */
   #emitStateChange(): void {
     const state = this.stateSnapshot();
     for (const callback of this.#stateCallbacks) callback(state);
   }
 
+  /** Retains the source strategy and hit used to resolve this preview’s anchor. */
   setSourceSurfaceContext(
     strategy: ConnectorSurfaceStrategy | null,
     hit: ConnectorHit | null,
@@ -211,6 +223,7 @@ class LineMirror extends ElementObject {
     this.#sourceHit = hit;
   }
 
+  /** Updates target surface context and notifies state subscribers when the candidate connector changes. */
   setCandidate(
     candidate: ConnectorCandidate | null,
     strategy: ConnectorSurfaceStrategy | null = null,
@@ -224,23 +237,27 @@ class LineMirror extends ElementObject {
     }
   }
 
+  /** Changes the line lifetime phase and suppresses redundant state notifications. */
   setPhase(phase: LineMirrorPhase): void {
     if (this.#phase === phase) return;
     this.#phase = phase;
     this.#emitStateChange();
   }
 
+  /** Replaces application payload and reports changes by reference identity. */
   setPayload(payload: unknown): void {
     if (Object.is(this.#payload, payload)) return;
     this.#payload = payload;
     this.#emitStateChange();
   }
 
+  /** Retains a world-space free endpoint and immediately resolves both anchors. */
   setPreviewPosition(position: Point): void {
     this.#previewPosition = position;
     this.updateAnchors();
   }
 
+  /** Settles a validated target, indexes the line, and publishes its connected state. */
   connectTarget(
     target: ConnectorMirror,
     candidate: ConnectorCandidate | null = this.candidate,
@@ -256,6 +273,7 @@ class LineMirror extends ElementObject {
     this.#emitStateChange();
   }
 
+  /** Returns the line to free-preview state and removes it from the settled identity index. */
   clearTarget(): void {
     const changed =
       this.target !== null ||
@@ -270,11 +288,13 @@ class LineMirror extends ElementObject {
     if (changed) this.#emitStateChange();
   }
 
+  /** Copies the world-space source anchor and aligns the line transform to it. */
   setLineStartAnchor(anchor: ConnectorAnchor): void {
     this.#startAnchor = cloneAnchor(anchor);
     this.worldTransform = { x: anchor.x, y: anchor.y };
   }
 
+  /** Copies the world-space target anchor without changing the source transform. */
   setLineEndAnchor(anchor: ConnectorAnchor): void {
     this.#endAnchor = cloneAnchor(anchor);
   }
@@ -307,6 +327,7 @@ class LineMirror extends ElementObject {
     this.writeTransform();
   }
 
+  /** Notifies every geometry observer while isolating observer errors from painting. */
   #notifyGeometryInvalidated(): void {
     for (const observer of this.#geometryObservers) {
       // A third-party observer must never be able to stop the line painting
@@ -319,6 +340,7 @@ class LineMirror extends ElementObject {
     }
   }
 
+  /** Resolves source and endpoint anchors from current surface context in world coordinates. */
   updateAnchors(): void {
     const target = this.target ?? this.candidate?.connector ?? null;
     if (!target) {
@@ -361,11 +383,13 @@ class LineMirror extends ElementObject {
     this.setLineEndAnchor(targetAnchor);
   }
 
+  /** Paints an owned geometry snapshot through the currently bound writer. */
   writeTransform(): void {
     this.#geometryWriter?.(this.geometrySnapshot());
   }
 }
 
+/** Copies an anchor and its optional normal so mutable geometry is not shared. */
 export function cloneAnchor(anchor: ConnectorAnchor): ConnectorAnchor {
   return {
     x: anchor.x,

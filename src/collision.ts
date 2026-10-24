@@ -44,8 +44,7 @@ const EMPTY_COLLIDER_BOUNDS: ColliderBounds = Object.freeze({
 interface CollisionEvent {
   onCollide: null | ((thisObject: Collider, otherObject: Collider) => void);
   onBeginContact:
-    | null
-    | ((thisObject: Collider, otherObject: Collider) => void);
+    null | ((thisObject: Collider, otherObject: Collider) => void);
   onEndContact: null | ((thisObject: Collider, otherObject: Collider) => void);
 }
 
@@ -67,6 +66,7 @@ class EventCallback {
 const currentCollisionMap = new WeakMap<Collider, Set<Collider>>();
 const iterationCollisionMap = new WeakMap<Collider, Set<Collider>>();
 
+/** Returns the live contacts retained from the previous collision sweep. */
 function currentCollisionsFor(collider: Collider): Set<Collider> {
   let collisions = currentCollisionMap.get(collider);
   if (!collisions) {
@@ -76,6 +76,7 @@ function currentCollisionsFor(collider: Collider): Set<Collider> {
   return collisions;
 }
 
+/** Returns the working contacts discovered during the current sweep. */
 function iterationCollisionsFor(collider: Collider): Set<Collider> {
   let collisions = iterationCollisionMap.get(collider);
   if (!collisions) {
@@ -85,6 +86,7 @@ function iterationCollisionsFor(collider: Collider): Set<Collider> {
   return collisions;
 }
 
+/** Reports a contact and records whether it first appeared during this sweep. */
 function handleColliderCollision(thisObject: Collider, otherObject: Collider) {
   thisObject.event.collider.onCollide?.(thisObject, otherObject);
   const currentCollisions = currentCollisionsFor(thisObject);
@@ -95,6 +97,7 @@ function handleColliderCollision(thisObject: Collider, otherObject: Collider) {
   iterationCollisionsFor(thisObject).add(otherObject);
 }
 
+/** Reports lost contacts and clears the working set for the next sweep. */
 function finishColliderCollisionIteration(collider: Collider) {
   const currentCollisions = currentCollisionsFor(collider);
   const iterationCollisions = iterationCollisionsFor(collider);
@@ -107,6 +110,7 @@ function finishColliderCollisionIteration(collider: Collider) {
   iterationCollisions.clear();
 }
 
+/** Removes a destroyed collider from another collider's tracked contact sets. */
 function forgetColliderCollision(thisObject: Collider, otherObject: Collider) {
   currentCollisionsFor(thisObject).delete(otherObject);
   iterationCollisionsFor(thisObject).delete(otherObject);
@@ -189,6 +193,7 @@ class Collider extends CoreObject {
     this.#markShapeChange();
   }
 
+  /** Reuses world bounds until either the shape or its transform hierarchy changes. */
   getWorldBoundsSnapshot(): ColliderBounds {
     if (
       this.#cachedBoundsShapeVersion === this.#shapeVersion &&
@@ -203,22 +208,22 @@ class Collider extends CoreObject {
       Math.max(Math.abs(transform.scaleX), Math.abs(transform.scaleY));
     const rightEdge = transform.x + this.#width * transform.scaleX;
     const bottomEdge = transform.y + this.#height * transform.scaleY;
-    const left =
-      this.type === "circle"
-        ? transform.x - radius
-        : Math.min(transform.x, rightEdge);
-    const right =
-      this.type === "circle"
-        ? transform.x + radius
-        : Math.max(transform.x, rightEdge);
-    const top =
-      this.type === "circle"
-        ? transform.y - radius
-        : Math.min(transform.y, bottomEdge);
-    const bottom =
-      this.type === "circle"
-        ? transform.y + radius
-        : Math.max(transform.y, bottomEdge);
+    let left: number;
+    let right: number;
+    let top: number;
+    let bottom: number;
+    if (this.type === "circle") {
+      left = transform.x - radius;
+      right = transform.x + radius;
+      top = transform.y - radius;
+      bottom = transform.y + radius;
+    } else {
+      // Mirrored rectangles keep normalized bounds; point extents remain zero.
+      left = Math.min(transform.x, rightEdge);
+      right = Math.max(transform.x, rightEdge);
+      top = Math.min(transform.y, bottomEdge);
+      bottom = Math.max(transform.y, bottomEdge);
+    }
 
     const width = right - left;
     const height = bottom - top;
@@ -322,6 +327,7 @@ class Collider extends CoreObject {
     );
   }
 
+  /** Unregisters collision participation and detaches the shape's transform parent. */
   destroy() {
     this.engine.collisionEngine?.removeObject(this.id);
     this.detachTransformParent(false);
@@ -333,10 +339,12 @@ class Collider extends CoreObject {
     return 0;
   }
 
+  /** Invalidates cached bounds after a dimension or radius changes. */
   protected markShapeChange() {
     this.#markShapeChange();
   }
 
+  /** Keeps base dimension invalidation independent of subclass hook overrides. */
   #markShapeChange() {
     this.#shapeVersion++;
   }
@@ -438,6 +446,7 @@ class CollisionEngine {
   #objectList: Collider[] = [];
   #sortedXCoordinates: SortedEntry[] = [];
 
+  /** Registers a collider once, preserving registration order for point queries. */
   addObject(object: Collider) {
     if (this.#objectTable.has(object.id)) {
       return;
@@ -458,6 +467,7 @@ class CollisionEngine {
     });
   }
 
+  /** Removes sweep endpoints and forgets the collider in surviving contact sets. */
   removeObject(id: symbol) {
     const object = this.#objectTable.get(id);
     this.#objectTable.delete(id);
@@ -489,6 +499,7 @@ class CollisionEngine {
     );
   }
 
+  /** Refreshes sweep endpoints from current shape and transform snapshots. */
   #updateXCoordinates() {
     for (const entry of this.#sortedXCoordinates) {
       const bounds = entry.collider.getWorldBoundsSnapshot();
@@ -496,23 +507,10 @@ class CollisionEngine {
     }
   }
 
-  #sortXCoordinates() {
-    this.#sortedXCoordinates.sort((a, b) => {
-      return a.x - b.x;
-    });
-  }
-
-  #colliderCenterX(c: Collider): number {
-    return c.getWorldBoundsSnapshot().center.x;
-  }
-
-  #colliderCenterY(c: Collider): number {
-    return c.getWorldBoundsSnapshot().center.y;
-  }
-
+  /** Runs an x-axis broad-phase sweep and publishes each pair's contact lifecycle. */
   detectCollisions() {
     this.#updateXCoordinates();
-    this.#sortXCoordinates();
+    this.#sortedXCoordinates.sort((a, b) => a.x - b.x);
     const localCollisions: Set<Collider> = new Set();
     let collisionIdx = 0;
     // Sweep through the sorted X coordinates
@@ -525,15 +523,13 @@ class CollisionEngine {
             handleColliderCollision(collider, entry.collider);
 
             // Debug: draw line between colliding collider centers
-            const ax = this.#colliderCenterX(entry.collider);
-            const ay = this.#colliderCenterY(entry.collider);
-            const bx = this.#colliderCenterX(collider);
-            const by = this.#colliderCenterY(collider);
+            const centerA = entry.collider.getWorldBoundsSnapshot().center;
+            const centerB = collider.getWorldBoundsSnapshot().center;
             entry.collider.parent.addDebugLine(
-              ax,
-              ay,
-              bx,
-              by,
+              centerA.x,
+              centerA.y,
+              centerB.x,
+              centerB.y,
               "rgba(255, 50, 50, 0.35)",
               false,
               `collision-${collisionIdx++}`,
@@ -556,10 +552,8 @@ class CollisionEngine {
     }
   }
 
-  isIntersecting(a: Collider, b: Collider) {
-    const colliderA = a;
-    const colliderB = b;
-
+  /** Tests a shape pair against its current world bounds without waiting for a sweep. */
+  isIntersecting(colliderA: Collider, colliderB: Collider) {
     if (colliderA.type === "rect" && colliderB.type === "rect") {
       return this.#isRectIntersecting(colliderA, colliderB);
     } else if (colliderA.type === "circle" && colliderB.type === "circle") {
@@ -607,6 +601,7 @@ class CollisionEngine {
     return false;
   }
 
+  /** Tests positive rectangle overlap, excluding self-contact. */
   #isRectIntersecting(a: Collider, b: Collider) {
     const boundsA = a.getWorldBoundsSnapshot();
     const boundsB = b.getWorldBoundsSnapshot();
@@ -625,6 +620,7 @@ class CollisionEngine {
     );
   }
 
+  /** Includes circle tangency to rectangle sides and corners. */
   #isRectCircleIntersecting(rect: RectCollider, circle: CircleCollider) {
     const rectBounds = rect.getWorldBoundsSnapshot();
     const circleBounds = circle.getWorldBoundsSnapshot();
@@ -639,6 +635,7 @@ class CollisionEngine {
     );
   }
 
+  /** Tests point containment against inclusive rectangle edges. */
   #isRectPointIntersecting(rect: RectCollider, point: PointCollider) {
     const rectBounds = rect.getWorldBoundsSnapshot();
     const pointBounds = point.getWorldBoundsSnapshot();
@@ -652,6 +649,7 @@ class CollisionEngine {
     );
   }
 
+  /** Tests point containment against an inclusive circle boundary. */
   #isCirclePointIntersecting(circle: CircleCollider, point: PointCollider) {
     const circleBounds = circle.getWorldBoundsSnapshot();
     const pointBounds = point.getWorldBoundsSnapshot();
@@ -664,6 +662,7 @@ class CollisionEngine {
     );
   }
 
+  /** Tests circle overlap or tangency, excluding self-contact. */
   #isCircleIntersecting(circleA: CircleCollider, circleB: CircleCollider) {
     if (circleA.id === circleB.id) {
       return false;
@@ -680,6 +679,7 @@ class CollisionEngine {
     );
   }
 
+  /** Tests distinct points for an identical world position. */
   #isPointPointIntersecting(pointA: PointCollider, pointB: PointCollider) {
     if (pointA.id === pointB.id) {
       return false;

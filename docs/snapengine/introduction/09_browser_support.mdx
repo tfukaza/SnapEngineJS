@@ -122,8 +122,9 @@ available rather than during server rendering.
 - `Animation.commitStyles()` is used to preserve the final computed state.
   SnapEngine catches commit failures, but browsers below the documented
   animation floor can revert a non-persistent animation after it is canceled.
-- The main Playwright configuration exercises Chromium and Firefox. Some layout
-  suites also exercise WebKit, but the compatibility table should not be read
+- Core browser contracts run on Chromium, Firefox, and WebKit. Asset adapters
+  run on Chromium, with SnapSort layout scenarios also on Firefox and WebKit.
+  The compatibility table should not be read
   as an end-to-end test guarantee for Safari or branded mobile browsers.
 
 ## Compatibility sources

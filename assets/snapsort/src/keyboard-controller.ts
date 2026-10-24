@@ -48,6 +48,7 @@ const defaultBindings = Object.freeze({
   }),
 });
 
+/** Resolve per-direction key sets, retaining explicit empty arrays as disabled bindings. */
 function resolveBindings(
   bindings: KeyboardDragBindings | undefined,
 ): ResolvedKeyboardDragBindings {
@@ -67,6 +68,7 @@ function resolveBindings(
   });
 }
 
+/** Exclude modified shortcuts from ordinary keyboard drag commands. */
 function hasCommandModifier(event: KeyboardEvent): boolean {
   return event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
 }
@@ -80,6 +82,7 @@ export class KeyboardDragController {
   #startedSession: DragSessionController | null = null;
   #destroyed = false;
 
+  /** Install the root's sole global key handler after validating live independent ownership. */
   constructor(root: Container, options: KeyboardDragControllerOptions = {}) {
     if (root.rootContainer !== root || root.isDeleteRequested) {
       throw new Error(
@@ -98,6 +101,7 @@ export class KeyboardDragController {
     this.#installedCallback = root.event.globalCallback("keyDown");
   }
 
+  /** Cancel the session started by this controller and remove only its own key handler. */
   destroy(): void {
     if (this.#destroyed) return;
     this.#destroyed = true;
@@ -127,6 +131,7 @@ export class KeyboardDragController {
     this.#startedSession = null;
   }
 
+  /** Accept focus on an item's registered input element within this controller's root. */
   #focusedItem(prop: keyDownProp): Item | null {
     const focusedObject = prop.focusedObject;
 
@@ -141,6 +146,10 @@ export class KeyboardDragController {
     return focusedObject;
   }
 
+  /**
+   * Route unmodified keys from the focused item; Tab cancels direct input while
+   * allowing native focus navigation to continue without restoration.
+   */
   #onKeyDown = (prop: keyDownProp): void => {
     if (
       this.#destroyed ||
@@ -189,6 +198,7 @@ export class KeyboardDragController {
     prop.event.preventDefault();
   };
 
+  /** Recognize navigation keys across both layout directions while lift is pending. */
   #isMovementKey(key: string): boolean {
     const { previous, next } = this.#bindings;
     return (
@@ -199,6 +209,10 @@ export class KeyboardDragController {
     );
   }
 
+  /**
+   * Dispatch direct-session commands using the current destination direction and
+   * consume recognized movement keys even while activation is still pending.
+   */
   #handleActiveDirectSession(
     event: KeyboardEvent,
     input: DirectDragController,
@@ -215,9 +229,8 @@ export class KeyboardDragController {
 
     const direction = input.currentTarget?.container.direction;
     if (!direction) {
-      // The lift is still activating, so there is no target to move from
-      // yet. Consume movement keys anyway: otherwise an arrow pressed right
-      // after lifting falls through to the browser and scrolls the page.
+      // Consume movement keys during activation, before a target exists,
+      // so an arrow immediately after lifting cannot scroll the page.
       if (this.#isMovementKey(event.key)) event.preventDefault();
       return;
     }

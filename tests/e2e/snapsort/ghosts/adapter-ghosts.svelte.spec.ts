@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { nextFrame, waitForAnimations } from "../../shared/frames";
 import { coreImportPath } from "../../shared/servers";
 
 // Svelte-only because the React demo has no multi-item pointer-preview
@@ -59,9 +60,9 @@ test.describe("SnapSort adapter-rendered ghost entries", () => {
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
     await page.mouse.move(start.x + 4, start.y + 4);
-    await page.waitForTimeout(60);
+    await waitForAnimations(page);
     await page.mouse.move(start.x, target.y + 30);
-    await page.waitForTimeout(120);
+    await waitForAnimations(page);
 
     const ghostEntries = column.locator(
       '[data-snapsort-ghost-entry="target-spacer"]',
@@ -72,7 +73,7 @@ test.describe("SnapSort adapter-rendered ghost entries", () => {
     expect(Math.abs(ghostBox.height - item1Box.height)).toBeLessThan(2);
 
     await page.mouse.up();
-    await page.waitForTimeout(250);
+    await waitForAnimations(page);
 
     await expect(column.locator("[data-snapsort-ghost-entry]")).toHaveCount(0);
     const order = await column
@@ -94,9 +95,9 @@ test.describe("SnapSort adapter-rendered ghost entries", () => {
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
     await page.mouse.move(start.x + 4, start.y + 4);
-    await page.waitForTimeout(60);
+    await waitForAnimations(page);
     await page.mouse.move(start.x, start.y + 120);
-    await page.waitForTimeout(150);
+    await waitForAnimations(page);
 
     const ghostEntries = column.locator(
       '[data-snapsort-ghost-entry="target-spacer"]',
@@ -122,7 +123,7 @@ test.describe("SnapSort adapter-rendered ghost entries", () => {
     expect(isContiguous).toBe(true);
 
     await page.mouse.up();
-    await page.waitForTimeout(250);
+    await waitForAnimations(page);
     await expect(column.locator("[data-snapsort-ghost-entry]")).toHaveCount(0);
     // The pair lands as a contiguous run.
     const order = await column
@@ -195,9 +196,9 @@ test.describe("SnapSort adapter-rendered ghost entries", () => {
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
     await page.mouse.move(start.x + 4, start.y + 4);
-    await page.waitForTimeout(80);
+    await waitForAnimations(page);
     await page.mouse.move(start.x, start.y + 120, { steps: 12 });
-    await page.waitForTimeout(120);
+    await waitForAnimations(page);
 
     await expect(page.locator('[data-snapsort-ghost="pointer"]')).toHaveCount(
       1,
@@ -219,7 +220,7 @@ test.describe("SnapSort adapter-rendered ghost entries", () => {
     ).toContain(2);
 
     await page.mouse.up();
-    await page.waitForTimeout(250);
+    await waitForAnimations(page);
     await expect(page.locator('[data-snapsort-ghost="pointer"]')).toHaveCount(
       0,
     );
@@ -241,7 +242,7 @@ test.describe("SnapSort adapter-rendered ghost entries", () => {
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
     await page.mouse.move(start.x + 4, start.y + 4);
-    await page.waitForTimeout(60);
+    await waitForAnimations(page);
 
     // Move partway into area 2 and confirm area 1 has already released its
     // ghost (the regression this spec exists to catch: flow-ghost.ts used to
@@ -254,9 +255,9 @@ test.describe("SnapSort adapter-rendered ghost entries", () => {
         start.x + (area2Target.x - start.x) * t,
         start.y + (area2Target.y - start.y) * t,
       );
-      await page.waitForTimeout(20);
+      await nextFrame(page);
     }
-    await page.waitForTimeout(80);
+    await waitForAnimations(page);
 
     await expect(area1.locator("[data-snapsort-ghost-entry]")).toHaveCount(0);
     await expect(
@@ -264,7 +265,7 @@ test.describe("SnapSort adapter-rendered ghost entries", () => {
     ).toHaveCount(1);
 
     await page.mouse.up();
-    await page.waitForTimeout(250);
+    await waitForAnimations(page);
 
     await expect(area1.locator("[data-snapsort-ghost-entry]")).toHaveCount(0);
     await expect(area2.locator("[data-snapsort-ghost-entry]")).toHaveCount(0);
@@ -278,16 +279,16 @@ test.describe("SnapSort adapter-rendered ghost entries", () => {
     await page.mouse.move(backStart.x, backStart.y);
     await page.mouse.down();
     await page.mouse.move(backStart.x + 4, backStart.y + 4);
-    await page.waitForTimeout(60);
+    await waitForAnimations(page);
     for (let step = 1; step <= 10; step++) {
       const t = step / 10;
       await page.mouse.move(
         backStart.x + (area1Target.x - backStart.x) * t,
         backStart.y + (area1Target.y - backStart.y) * t,
       );
-      await page.waitForTimeout(20);
+      await nextFrame(page);
     }
-    await page.waitForTimeout(80);
+    await waitForAnimations(page);
 
     await expect(area2.locator("[data-snapsort-ghost-entry]")).toHaveCount(0);
     await expect(
@@ -295,7 +296,7 @@ test.describe("SnapSort adapter-rendered ghost entries", () => {
     ).toHaveCount(1);
 
     await page.mouse.up();
-    await page.waitForTimeout(250);
+    await waitForAnimations(page);
     await expect(area1.locator(".snapsort-item")).toHaveCount(3);
     await expect(area2.locator(".snapsort-item")).toHaveCount(3);
   });
@@ -321,12 +322,12 @@ test.describe("SnapSort adapter-rendered ghost entries", () => {
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
     await page.mouse.move(start.x + 4, start.y + 4);
-    await page.waitForTimeout(80);
+    await waitForAnimations(page);
     await expect(allMarkers).toHaveCount(1);
 
     for (const target of [sourceTarget, projectTarget, sourceTarget]) {
       await page.mouse.move(target.x, target.y, { steps: 16 });
-      await page.waitForTimeout(80);
+      await waitForAnimations(page);
       await expect(allMarkers).toHaveCount(1);
       const expectedOwner = target === sourceTarget ? source : project;
       const departedOwner = target === sourceTarget ? project : source;
@@ -339,7 +340,7 @@ test.describe("SnapSort adapter-rendered ghost entries", () => {
     }
 
     await page.mouse.up();
-    await page.waitForTimeout(250);
+    await waitForAnimations(page);
     await expect(allMarkers).toHaveCount(0);
     await expect(await itemByText(project, "README.md")).toHaveCount(0);
     await expect(await itemByText(source, "README.md")).toHaveCount(1);

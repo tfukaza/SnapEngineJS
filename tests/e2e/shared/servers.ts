@@ -1,8 +1,4 @@
-// Single source of truth for the e2e suites: repo paths, browser devices,
-// dev servers, and one port table. Each project config
-// (tests/e2e/<project>/playwright.config.ts) builds its servers and projects
-// from here, so every suite runs under the same conditions and no two
-// configs ever compete for a port when run side by side.
+// Shared browser defaults and distinct ports keep package suites independent.
 import { devices } from "@playwright/test";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,7 +36,6 @@ export const PORTS = {
   snaplineReact: port("SNAPLINE_REACT_E2E_PORT", 3044),
   snapsortSvelte: port("SNAPSORT_SVELTE_E2E_PORT", 3027),
   snapsortReact: port("SNAPSORT_REACT_E2E_PORT", 3031),
-  snapsortLayout: port("SNAPSORT_LAYOUT_E2E_PORT", 3045),
 } as const;
 
 /** Failure artifacts every suite keeps. */
@@ -53,13 +48,15 @@ export function baseURL(serverPort: number): string {
   return `http://127.0.0.1:${serverPort}`;
 }
 
-/** A vite dev server for one framework's demo app. */
+/**
+ * Starts one framework's demo with file watching and hot reload disabled.
+ * Each port has its own dependency cache so simultaneous suites and local
+ * development cannot invalidate a running test's modules.
+ */
 export function demoServer(framework: FrameworkName, serverPort: number) {
   return {
     cwd: repoRoot,
-    command:
-      `npx vite serve demo/${framework} --config demo/${framework}/vite.config.mjs ` +
-      `--host 127.0.0.1 --port ${serverPort} --strictPort --force`,
+    command: `bun scripts/demo-server.ts ${framework} ${serverPort} acceptance`,
     url: baseURL(serverPort),
     reuseExistingServer: false,
     timeout: 30_000,

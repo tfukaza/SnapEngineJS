@@ -1,21 +1,17 @@
 import { expect, test } from "@playwright/test";
-import { center } from "../../../helpers/snapsort-fixtures";
+import { center } from "../../../shared/snapsort";
+import { writeJson } from "../../shared/artifacts";
+import { waitForAnimations } from "../../shared/frames";
 import {
   demoBoxByHeading,
   dragLockedNestedContainerBackground,
-  installSnapsortTrace,
   itemByTextIn,
   itemRect,
   nestedSnapSortLifecycleState,
   releaseStartedDragNearOrigin,
-  writeJson,
 } from "../_support/drag-harness";
 
 test.describe("Snapsort drag-start snapshot layout", () => {
-  test.beforeEach(async ({ page }) => {
-    await installSnapsortTrace(page);
-  });
-
   test("does not crash when drag movement arrives before snapshot capture", async ({
     page,
   }, testInfo) => {
@@ -33,7 +29,7 @@ test.describe("Snapsort drag-start snapshot layout", () => {
       await page.mouse.move(itemCenter.x, itemCenter.y + step * 4);
     }
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await waitForAnimations(page);
 
     await writeJson(testInfo.outputPath("snapshot-readiness-trace.json"), {
       errors: consoleMessages.filter((message) =>
@@ -140,9 +136,9 @@ test.describe("Snapsort drag-start snapshot layout", () => {
     await page.mouse.move(releasedCenter.x + 20, releasedCenter.y + 20, {
       steps: 10,
     });
-    await page.waitForTimeout(100);
+    await waitForAnimations(page);
     await page.mouse.up();
-    await page.waitForTimeout(200);
+    await waitForAnimations(page);
 
     const state = await nestedSnapSortLifecycleState(page);
     await writeJson(testInfo.outputPath("released-item-regrab.json"), {

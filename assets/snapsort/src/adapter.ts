@@ -12,11 +12,10 @@ import type {
 import { edgesToCss } from "@snap-engine/core/geometry";
 import type { Container } from "./container";
 import {
-  insertionMarkerRect,
   stockInsertionMarkerRectOptions,
-  toContainerLocalRect,
   type InsertionMarkerRectOptions,
 } from "./insertion-geometry";
+import { ghostRenderRect } from "./internal/ghost-presentation";
 
 /** @internal Structural callbacks supported by a renderer adapter. */
 export const STRUCTURAL_CALLBACKS = [
@@ -50,6 +49,7 @@ export interface CreateVanillaAdapterOptions {
   readonly insertionMarker?: InsertionMarkerRectOptions;
 }
 
+/** Requires a mounted insertion owner and an anchor inside that same container. */
 function insertionTarget(
   container: Container,
   beforeElement: HTMLElement | null,
@@ -69,6 +69,7 @@ function insertionTarget(
   return containerElement;
 }
 
+/** Creates the Vanilla adapter's stock flow spacer or positioned overlay element. */
 function defaultGhostElement(ghost: GhostState): HTMLElement {
   const element = document.createElement("div");
   element.id = "spacer";
@@ -96,13 +97,14 @@ function defaultGhostElement(ghost: GhostState): HTMLElement {
   return element;
 }
 
+/** Paints a ghost's dimensions and local position without changing DOM ownership. */
 function applyGhostState(
   ghost: GhostState,
   element: HTMLElement,
   insertionMarker: InsertionMarkerRectOptions,
 ): void {
+  const rect = ghostRenderRect(ghost, insertionMarker);
   if (ghost.type === "insertion-marker") {
-    const rect = insertionMarkerRect(ghost, insertionMarker);
     element.style.left = `${rect.x}px`;
     element.style.top = `${rect.y}px`;
     element.style.width = `${rect.width}px`;
@@ -111,26 +113,62 @@ function applyGhostState(
     return;
   }
 
-  const rect = ghost.rect;
   element.style.width = `${rect.width}px`;
   element.style.height = `${rect.height}px`;
 
   if (ghost.type === "source-spacer" || ghost.type === "target-spacer") {
-    const box =
-      ghost.original.dragSnapshot?.box ?? ghost.original.box;
+    const box = ghost.original.dragSnapshot?.box ?? ghost.original.box;
     element.style.margin = edgesToCss(box.margin);
     return;
   }
 
-  const localRect = toContainerLocalRect(ghost.rect, ghost.location.container);
-  element.style.left = `${localRect.x}px`;
-  element.style.top = `${localRect.y}px`;
+  element.style.left = `${rect.x}px`;
+  element.style.top = `${rect.y}px`;
 }
 
+/** Exchanges mounted elements without disturbing adjacent or cross-container slots. */
+function swapItemElements(event: ItemSwapEvent): void {
+  const firstElement = event.a.item.element;
+  const secondElement = event.b.item.element;
+  if (!firstElement || !secondElement) {
+    throw new Error(
+      `SnapSort: Vanilla swap requires bound elements for both items "${event.a.itemId}" and "${event.b.itemId}".`,
+    );
+  }
+  if (!firstElement.parentNode || !secondElement.parentNode) {
+    throw new Error(
+      `SnapSort: Vanilla swap requires mounted parent nodes for both items "${event.a.itemId}" and "${event.b.itemId}".`,
+    );
+  }
+  const firstContainerElement = event.a.container.element;
+  const secondContainerElement = event.b.container.element;
+  if (!firstContainerElement || !secondContainerElement) {
+    throw new Error(
+      `SnapSort: Vanilla swap requires bound elements for both containers "${event.a.container.name}" and "${event.b.container.name}".`,
+    );
+  }
+  if (
+    firstElement.parentNode !== firstContainerElement ||
+    secondElement.parentNode !== secondContainerElement
+  ) {
+    throw new Error(
+      "SnapSort: Vanilla swap requires each item to be mounted in its declared source container.",
+    );
+  }
+  const firstSlot = document.createComment("snapsort-swap-a");
+  const secondSlot = document.createComment("snapsort-swap-b");
+  firstElement.replaceWith(firstSlot);
+  secondElement.replaceWith(secondSlot);
+  firstSlot.replaceWith(secondElement);
+  secondSlot.replaceWith(firstElement);
+}
+
+/** Builds synchronous DOM mutation handlers for framework-independent rendering. */
 function createVanillaCallbacks(
   createGhostElement: (event: GhostCreateEvent) => HTMLElement,
   insertionMarker: InsertionMarkerRectOptions,
 ): SnapSortAdapterCallbacks {
+  /** Reuses the ghost's existing element or binds one created by the consumer. */
   const ensureGhostElement = (ghost: GhostState): HTMLElement => {
     const existing = ghost.ghostItem.element;
     if (existing) return existing;
@@ -142,6 +180,7 @@ function createVanillaCallbacks(
     return element;
   };
 
+  /** Paints and inserts one ghost at its declared destination. */
   const insertGhost = (
     ghost: GhostState,
     beforeElement: HTMLElement | null,
@@ -179,41 +218,7 @@ function createVanillaCallbacks(
     onItemRemove: (event: ItemRemoveEvent) => {
       for (const item of event.items) item.element?.remove();
     },
-    onItemSwap: (event: ItemSwapEvent) => {
-      const a = event.a.item.element;
-      const b = event.b.item.element;
-      if (!a || !b) {
-        throw new Error(
-          `SnapSort: Vanilla swap requires bound elements for both items "${event.a.itemId}" and "${event.b.itemId}".`,
-        );
-      }
-      if (!a.parentNode || !b.parentNode) {
-        throw new Error(
-          `SnapSort: Vanilla swap requires mounted parent nodes for both items "${event.a.itemId}" and "${event.b.itemId}".`,
-        );
-      }
-      const aContainerElement = event.a.container.element;
-      const bContainerElement = event.b.container.element;
-      if (!aContainerElement || !bContainerElement) {
-        throw new Error(
-          `SnapSort: Vanilla swap requires bound elements for both containers "${event.a.container.name}" and "${event.b.container.name}".`,
-        );
-      }
-      if (
-        a.parentNode !== aContainerElement ||
-        b.parentNode !== bContainerElement
-      ) {
-        throw new Error(
-          `SnapSort: Vanilla swap requires each item to be mounted in its declared source container.`,
-        );
-      }
-      const aSlot = document.createComment("snapsort-swap-a");
-      const bSlot = document.createComment("snapsort-swap-b");
-      a.replaceWith(aSlot);
-      b.replaceWith(bSlot);
-      aSlot.replaceWith(b);
-      bSlot.replaceWith(a);
-    },
+    onItemSwap: swapItemElements,
     onGhostInsert: (event: GhostInsertEvent) => {
       insertGhost(event.ghost, event.beforeElement);
     },
@@ -226,6 +231,7 @@ function createVanillaCallbacks(
   };
 }
 
+/** Creates an adapter that owns structural DOM mutations and commits immediately. */
 export function createVanillaAdapter(
   options: CreateVanillaAdapterOptions = {},
 ): SnapSortAdapter {

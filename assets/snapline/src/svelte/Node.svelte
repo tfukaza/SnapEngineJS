@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { distinctHandlersAllow, notifyDistinctHandlers } from "../internal/binding-callbacks";
     import { NodeMirror, LineMirror, type NodeCallbacks, type GeometryChangeEvent, type NodeResizeEvent, type SnapLineMetadata } from "@snap-engine/snapline";
     import type { Engine } from "@snap-engine/core";
     import Line from "./Line.svelte";
@@ -72,17 +73,6 @@
     let mounted = $state(false);
     let originalCallbacks: NodeCallbacks = {};
 
-    function invoke<Event>(
-        event: Event,
-        ...handlers: Array<((value: Event) => unknown) | undefined>
-    ) {
-        const seen = new Set<Function>();
-        for (const handler of handlers) {
-            if (!handler || seen.has(handler)) continue;
-            seen.add(handler);
-            handler(event);
-        }
-    }
 
     setContext("nodeObject", nodeObject);
     setContext(resizeRegionOwnerContext, nodeObject);
@@ -93,16 +83,11 @@
         nodeObject.element = nodeDOM as HTMLElement;
         nodeObject.writeTransform();
         originalCallbacks = { ...nodeObject.callbacks };
-        nodeObject.callbacks.canStartDrag = (event) => {
-            const handlers = [originalCallbacks.canStartDrag, callbacks.canStartDrag];
-            const seen = new Set<Function>();
-            for (const handler of handlers) {
-                if (!handler || seen.has(handler)) continue;
-                seen.add(handler);
-                if (handler(event) === false) return false;
-            }
-            return true;
-        };
+        nodeObject.callbacks.canStartDrag = (event) => distinctHandlersAllow(
+            event,
+            originalCallbacks.canStartDrag,
+            callbacks.canStartDrag,
+        );
         nodeObject.callbacks.resolveDragPosition = (event) =>
             callbacks.resolveDragPosition?.(event) ??
             originalCallbacks.resolveDragPosition?.(event) ??
@@ -116,18 +101,18 @@
             return resolver?.(event);
         };
         nodeObject.callbacks.onDragStart = (event) =>
-            invoke(event, originalCallbacks.onDragStart, callbacks.onDragStart);
+            notifyDistinctHandlers(event, originalCallbacks.onDragStart, callbacks.onDragStart);
         nodeObject.callbacks.onDrag = (event) =>
-            invoke(event, originalCallbacks.onDrag, callbacks.onDrag);
+            notifyDistinctHandlers(event, originalCallbacks.onDrag, callbacks.onDrag);
         nodeObject.callbacks.onSelectionChange = (event) =>
-            invoke(event, originalCallbacks.onSelectionChange, callbacks.onSelectionChange);
+            notifyDistinctHandlers(event, originalCallbacks.onSelectionChange, callbacks.onSelectionChange);
         nodeObject.callbacks.onGeometryCommit = (event) =>
-            invoke(event, originalCallbacks.onGeometryCommit, callbacks.onGeometryCommit, onGeometryCommit);
+            notifyDistinctHandlers(event, originalCallbacks.onGeometryCommit, callbacks.onGeometryCommit, onGeometryCommit);
         nodeObject.callbacks.onSizeChange = (event) => {
-            invoke(event, originalCallbacks.onSizeChange, callbacks.onSizeChange, onSizeChange);
+            notifyDistinctHandlers(event, originalCallbacks.onSizeChange, callbacks.onSizeChange, onSizeChange);
         };
         nodeObject.callbacks.onLinesChanged = (event) => {
-            invoke(event, originalCallbacks.onLinesChanged, callbacks.onLinesChanged);
+            notifyDistinctHandlers(event, originalCallbacks.onLinesChanged, callbacks.onLinesChanged);
             lineList = [...event.lines];
         };
         lineList = nodeObject.getAllOutgoingLines();
@@ -184,6 +169,7 @@
         });
     });
 
+    /** Returns the mirror owned or adopted by this mounted node binding. */
     export function getNodeObject() {
         return nodeObject;
     }

@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { waitForAnimations } from "../../shared/frames";
 import { coreImportPath } from "../../shared/servers";
 
 async function rect(locator: Locator) {
@@ -172,7 +173,7 @@ test("bad framework callbacks fail before activation without stopping the next d
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(start.x + 8, start.y + 8);
-  await page.waitForTimeout(100);
+  await waitForAnimations(page);
   await page.mouse.up();
 
   expect(
@@ -192,11 +193,11 @@ test("bad framework callbacks fail before activation without stopping the next d
   await page.mouse.move(retryStart.x, retryStart.y);
   await page.mouse.down();
   await page.mouse.move(retryStart.x + 8, retryStart.y + 8);
-  await page.waitForTimeout(60);
+  await waitForAnimations(page);
   await page.mouse.move(retryTarget.x, retryTarget.y + 20, { steps: 12 });
-  await page.waitForTimeout(100);
+  await waitForAnimations(page);
   await page.mouse.up();
-  await page.waitForTimeout(220);
+  await waitForAnimations(page);
 
   await expect(column.locator("[data-snapsort-ghost-entry]")).toHaveCount(0);
   const order = await column
@@ -222,9 +223,9 @@ test("a throwing scheduled mutation is reported and cleanup keeps the frame loop
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(start.x + 8, start.y + 8);
-  await page.waitForTimeout(80);
+  await waitForAnimations(page);
   await page.mouse.up();
-  await page.waitForTimeout(180);
+  await waitForAnimations(page);
 
   expect(
     pageErrors.some((error) =>
@@ -245,11 +246,11 @@ test("a throwing scheduled mutation is reported and cleanup keeps the frame loop
   await page.mouse.move(retryStart.x, retryStart.y);
   await page.mouse.down();
   await page.mouse.move(retryStart.x + 8, retryStart.y + 8);
-  await page.waitForTimeout(60);
+  await waitForAnimations(page);
   await page.mouse.move(retryTarget.x, retryTarget.y + 20, { steps: 12 });
-  await page.waitForTimeout(100);
+  await waitForAnimations(page);
   await page.mouse.up();
-  await page.waitForTimeout(220);
+  await waitForAnimations(page);
 
   await expect(column.locator("[data-snapsort-ghost-entry]")).toHaveCount(0);
   const order = await column

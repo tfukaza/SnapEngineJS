@@ -38,6 +38,7 @@ export interface ContainerProps
   metadata?: ItemMetadata;
 }
 
+/** Owns a runtime container and commits framework state before core reads layout. */
 export const Container = forwardRef<ContainerObject, ContainerProps>(
   function SnapSortContainer(
     {
@@ -58,30 +59,27 @@ export const Container = forwardRef<ContainerObject, ContainerProps>(
     const parentContainer = useContext(ContainerObjectContext);
     const parentAdapter = useContext(AdapterContext);
     const containerDomRef = useRef<HTMLDivElement>(null);
-    const ownsContainerRef = useRef(containerObject == null);
-    const initialContainerObjectRef = useRef(containerObject);
-    const initialItemIdRef = useRef(itemId);
+    const initial = useRef({
+      containerObject,
+      itemId,
+      ownsContainer: containerObject == null,
+      callbacks: containerObject?.callbacks,
+    }).current;
     const containerRef = useRef<ContainerObject | null>(containerObject);
-    const inheritedCallbacksRef = useRef<ContainerCallbacks | undefined>(
-      containerObject?.callbacks,
-    );
-    if (containerObject !== initialContainerObjectRef.current) {
+    if (containerObject !== initial.containerObject) {
       throw new Error(
         "SnapSort Container: the `containerObject` prop cannot change after mount.",
       );
     }
-    if (!initialItemIdRef.current) {
+    if (!initial.itemId) {
       throw new Error("SnapSort Container: missing required `itemId` prop.");
     }
-    if (itemId !== initialItemIdRef.current) {
+    if (itemId !== initial.itemId) {
       throw new Error(
         "SnapSort Container: the `itemId` prop cannot change after mount. Remount the Container with a new key.",
       );
     }
-    if (
-      containerObject &&
-      containerObject.itemId !== initialItemIdRef.current
-    ) {
+    if (containerObject && containerObject.itemId !== initial.itemId) {
       throw new Error(
         "SnapSort Container: the supplied `containerObject` ID must exactly match the `itemId` prop.",
       );
@@ -90,9 +88,8 @@ export const Container = forwardRef<ContainerObject, ContainerProps>(
     const commitFrameworkMutation = useCallback(
       (mutation: () => void) => {
         flushSync(mutation);
-        // A state mutation can mount new Item/Container adapters. Flush once
-        // more so their attachment effects run before core resumes its layout
-        // reads, while remaining in the same pre-paint transaction.
+        // Newly mounted attachment effects must finish in this pre-paint commit
+        // before core reads layout.
         flushSnapSortAttachments();
       },
       [flushSnapSortAttachments],
@@ -123,7 +120,7 @@ export const Container = forwardRef<ContainerObject, ContainerProps>(
       );
     }
     const callbacks: ContainerCallbacks = {
-      ...inheritedCallbacksRef.current,
+      ...initial.callbacks,
       ...config.callbacks,
     };
     const resolvedMode = config.mode ?? containerObject?.mode ?? "euclidean";
@@ -140,7 +137,7 @@ export const Container = forwardRef<ContainerObject, ContainerProps>(
     if (!containerRef.current) {
       containerRef.current = new ContainerObject(engine, parentContainer, {
         ...config,
-        itemId: initialItemIdRef.current,
+        itemId: initial.itemId,
         adapter,
         callbacks,
       });
@@ -181,11 +178,11 @@ export const Container = forwardRef<ContainerObject, ContainerProps>(
         parentContainer.attachItem(container);
       }
       return () => {
-        if (ownsContainerRef.current) {
+        if (initial.ownsContainer) {
           container.destroy(false);
         }
       };
-    }, [container, parentContainer]);
+    }, [container, parentContainer, initial]);
 
     return (
       <AdapterContext.Provider value={adapter}>

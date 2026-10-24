@@ -18,7 +18,11 @@ import {
   type ResolvedDropTarget,
 } from "../algorithm";
 import type { DragLocation, InsertionMarkerPresentation } from "../events";
-import type { ItemId, ItemSnapshot } from "../snapshot";
+import {
+  indexSnapshotItems,
+  type ItemId,
+  type ItemSnapshot,
+} from "../snapshot";
 import { Container } from "../container";
 import type { Item } from "../item";
 import { buildDragLocation } from "../event-builders";
@@ -65,6 +69,7 @@ export type DirectCandidate =
   | DirectInsertionCandidate
   | DirectSwapCandidate;
 
+/** Require captured drag geometry and index it for direct destination lookup. */
 function createDirectLayoutSnapshot(root: Container): DirectLayoutSnapshot {
   const rootSnapshot = root.dragSnapshot;
 
@@ -74,26 +79,16 @@ function createDirectLayoutSnapshot(root: Container): DirectLayoutSnapshot {
     );
   }
 
-  const byItem = new Map<Item, ItemSnapshot<Item>>();
-
-  const visit = (snapshot: ItemSnapshot<Item>): void => {
-    byItem.set(snapshot.value, snapshot);
-
-    for (const child of snapshot.children) {
-      visit(child);
-    }
-  };
-
-  visit(rootSnapshot);
-
   return {
     root: rootSnapshot,
-    byItem,
+    byItem: indexSnapshotItems(rootSnapshot),
   };
 }
 
-// TODO: feels like we have a lot of repeated code to
-// traverse item trees, we should make a common utility.
+/**
+ * Enumerate insertion slots in document order, entering nested containers
+ * before their following parent slot. Dragged subtrees have no destinations.
+ */
 function collectDirectSlotTargets(
   session: DragSessionController,
   rootSnapshot: ItemSnapshot<Item>,
@@ -135,6 +130,7 @@ function collectDirectSlotTargets(
   return targets;
 }
 
+/** Project each retained flow slot into a frozen destination for the complete run. */
 export function createDirectFlowCandidates(
   session: DragSessionController,
 ): readonly DirectCandidate[] {
@@ -155,6 +151,7 @@ export function createDirectFlowCandidates(
   return freezeDirectCandidates(candidates);
 }
 
+/** Pair every semantic gap with the run geometry direct input will display there. */
 export function createDirectInsertionCandidates(
   session: DragSessionController,
 ): readonly DirectCandidate[] {
@@ -177,6 +174,7 @@ export function createDirectInsertionCandidates(
   return freezeDirectCandidates(candidates);
 }
 
+/** Reserve one destination-sized virtual entry per dragged participant. */
 function createDirectInsertionRun(
   session: DragSessionController,
   containerSnapshot: ItemSnapshot<Item>,
@@ -200,6 +198,7 @@ function createDirectInsertionRun(
   );
 }
 
+/** Enumerate ordinary swap targets while retaining one source candidate as home. */
 export function createDirectSwapCandidates(
   session: DragSessionController,
   initiatingItemId: ItemId,
@@ -264,6 +263,7 @@ export function createDirectSwapCandidates(
   return freezeDirectCandidates(candidates);
 }
 
+/** Capture the immutable destinations supported by the session's built-in mode. */
 export function createDirectCandidates(
   session: DragSessionController,
   initiatingItemId: ItemId,
@@ -281,6 +281,7 @@ export function createDirectCandidates(
   }
 }
 
+/** Return the snapshot ancestry through the target, or an empty path when absent. */
 function snapshotPathTo(
   root: ItemSnapshot<Item>,
   target: ItemSnapshot<Item>,
@@ -300,6 +301,7 @@ function snapshotPathTo(
   return [];
 }
 
+/** Preserve each member's relative geometry while fitting its group into a target. */
 function projectRectsIntoTarget(
   session: DragSessionController,
   target: Readonly<Rect>,
@@ -316,6 +318,7 @@ function projectRectsIntoTarget(
   );
 }
 
+/** Derive a candidate's virtual pointer from the pressed member's world-space delta. */
 export function directCandidateGeometry(
   session: DragSessionController,
   candidate: DirectCandidate,
@@ -353,6 +356,7 @@ export function directCandidateGeometry(
   });
 }
 
+/** Resolve a nested destination's world-space content origin in the simulated tree. */
 function projectedContentOrigin(
   layoutPlan: LayoutResolutionPlan<ItemSnapshot<Item>>,
   path: readonly ItemSnapshot<Item>[],
@@ -389,6 +393,7 @@ function projectedContentOrigin(
   return Object.freeze(origin);
 }
 
+/** Simulate the whole run at one destination without changing the frozen tree. */
 function projectDirectRects(
   session: DragSessionController,
   snapshot: DirectLayoutSnapshot,
@@ -439,6 +444,7 @@ function projectDirectRects(
   return Object.freeze(memberRects.map(freezeRect));
 }
 
+/** Detach insertion presentation and adjacent rectangles from mutable source data. */
 function freezeInsertion(
   insertion: InsertionMarkerPresentation,
 ): InsertionMarkerPresentation {
@@ -458,6 +464,7 @@ function freezeInsertion(
   });
 }
 
+/** Freeze one destination's semantic target and each participant's projected box. */
 export function freezeDirectCandidate(
   candidate: DirectCandidate,
 ): DirectCandidate {
@@ -498,12 +505,14 @@ export function freezeDirectCandidate(
   }
 }
 
+/** Return an independent immutable candidate list for one drag's lifetime. */
 export function freezeDirectCandidates(
   candidates: readonly DirectCandidate[],
 ): readonly DirectCandidate[] {
   return Object.freeze(candidates.map(freezeDirectCandidate));
 }
 
+/** Expose logical locations without leaking the candidate geometry representation. */
 export function directCandidateLocations(
   candidates: readonly DirectCandidate[],
 ): readonly DragLocation[] {

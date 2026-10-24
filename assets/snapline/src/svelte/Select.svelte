@@ -26,6 +26,7 @@
         select.destroy(false);
     });
 
+    /** Returns the selection controller owned by this binding. */
     export function getSelectObject() {
         return select;
     }

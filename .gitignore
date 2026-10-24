@@ -12,8 +12,6 @@ dist
 dist-ssr
 *.local
 **/package-lock.json
-!package-lock.json
-!website/package-lock.json
 
 # Editor directories and files
 .vscode/*
@@ -43,17 +41,11 @@ dist-ssr
 /*.webp
 
 # Generated build files
-*.mjs
-*.umd.js
-demo/svelte/src/snapengine/
+/demo/svelte/src/snapengine/
+/demo/react/src/snapengine/
+/demo/vanilla/snapengine/
 .svelte-kit
 
 # Local design notes / plans
 /plan-*.md
-TODO.md
 /.tmp/
-
-# Exceptions
-!vite.config.mjs
-!demo.mjs
-!scripts/*.mjs

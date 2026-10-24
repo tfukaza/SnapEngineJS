@@ -4,6 +4,7 @@ import type { DomElement } from "./object";
 import { pointIntersectsBounds, type PointerPosition } from "./geometry";
 import { pointerPositionFromScreen } from "./camera";
 import { reportConsumerError } from "./errors";
+import type { Engine } from "./engine";
 
 export enum mouseButton {
   LEFT = 0,
@@ -155,6 +156,7 @@ export type pointerData = {
 const INPUT_CONTROL_EVENT_SUBSCRIPTION_ID = "__input_control_event__";
 const DRAG_START_THRESHOLD_PX = 3;
 
+/** Recognizes the native rejection raised for constructed pointer streams. */
 function isNotFoundError(error: unknown): boolean {
   return (
     error !== null &&
@@ -183,7 +185,7 @@ type GlobalInputCallback = (prop: InputEventPayload) => void;
 
 type GlobalCallbackRegistry = Record<
   keyof InputEventCallback,
-  Record<string, { callback: GlobalInputCallback; engine: any | null }>
+  Record<string, { callback: GlobalInputCallback; engine: Engine | null }>
 >;
 
 type TrackedPointer = pointerData & {
@@ -260,7 +262,7 @@ class InputControl {
   #document: Document;
   #documentController: AbortController | null = null;
   #elementByObjectId: Map<string, DomElement>;
-  #engine: any;
+  #engine: Engine;
   #objectByElement: WeakMap<DomElement, ElementObject<DomElement>>;
   #pinches: Map<string, PinchGesture>;
   #pointers: Map<number, TrackedPointer>;
@@ -276,7 +278,7 @@ class InputControl {
 
   constructor(
     global: GlobalManager,
-    engine: any,
+    engine: Engine,
     config: Partial<InputControlConfig> = {},
   ) {
     this.global = global;
@@ -316,6 +318,7 @@ class InputControl {
     });
   }
 
+  /** Rebinds native listeners, silently terminating gestures on the old container. */
   bindContainer(container: HTMLElement) {
     this.#finalizeAllPointers(false);
     this.#destroyListeners();
@@ -361,6 +364,7 @@ class InputControl {
     );
   }
 
+  /** Releases capture and listeners without emitting gesture completion callbacks. */
   destroy() {
     this.#finalizeAllPointers(false); // Cancel all ongoing gestures
     this.#destroyListeners();
@@ -437,7 +441,7 @@ class InputControl {
     }
   }
 
-  /* Claims a pointer for its current gesture. */
+  /** Suppresses global movement callbacks until this pointer's gesture ends. */
   claimPointer(pointerId: number): void {
     const pointer = this.#pointers.get(pointerId);
     if (pointer) pointer.claimed = true;
@@ -449,11 +453,13 @@ class InputControl {
     if (pointer) pointer.claimed = false;
   }
 
+  /** Reports whether a live pointer reserves its stream for object listeners. */
   #isPointerClaimed(pointerId: number | undefined): boolean {
     if (pointerId === undefined) return false;
     return this.#pointers.get(pointerId)?.claimed === true;
   }
 
+  /** Reports whether any object gesture currently blocks global wheel input. */
   #hasClaimedPointer(): boolean {
     for (const pointer of this.#pointers.values()) {
       if (pointer.claimed) return true;
@@ -461,15 +467,16 @@ class InputControl {
     return false;
   }
 
+  /** Replaces the named global subscription, optionally scoped to one engine. */
   subscribeGlobalCursorEvent<EventName extends keyof InputEventCallback>(
     event: EventName,
     id: string,
     callback: (prop: InputEventPayloadMap[EventName]) => void,
-    engine: any | null,
+    engine: Engine | null,
   ) {
     const callbacks = this.globalCallbacks[event] as Record<
       string,
-      { callback: GlobalInputCallback; engine: any | null }
+      { callback: GlobalInputCallback; engine: Engine | null }
     >;
     callbacks[id] = {
       callback: callback as GlobalInputCallback,
@@ -477,10 +484,12 @@ class InputControl {
     };
   }
 
+  /** Removes the named global subscription if it is still registered. */
   unsubscribeGlobalCursorEvent(event: keyof InputEventCallback, id: string) {
     delete this.globalCallbacks[event][id];
   }
 
+  /** Detaches the current container and document listener sets together. */
   #destroyListeners() {
     this.#containerController?.abort();
     this.#documentController?.abort();
@@ -488,6 +497,10 @@ class InputControl {
     this.#documentController = null;
   }
 
+  /**
+   * Transfers native capture before publishing its new owner. Constructed
+   * streams retain logical capture when the browser rejects their pointer ID.
+   */
   #captureOn(pointer: TrackedPointer, element: DomElement): void {
     if (
       pointer.captureElement === element &&
@@ -502,16 +515,15 @@ class InputControl {
       if (pointer.lastEvent.isTrusted !== false || !isNotFoundError(error)) {
         throw error;
       }
-      // Constructed PointerEvents are not active in the browser's native
-      // pointer registry, so capture can reject even though SnapEngine owns a
-      // valid synthetic stream. Retain that ownership internally.
+      // Constructed events have no active browser pointer, but their logical
+      // stream must still retain ownership across later synthetic events.
     }
     pointer.captureElement = element;
   }
 
   /**
-   * Call setPointerCapture for the given element,
-   * and update the pointer's captureElement
+   * Captures a connected element, reporting rejected native capture without
+   * preventing gesture activation.
    */
   #capturePointer(pointer: TrackedPointer, element: DomElement | null): void {
     if (
@@ -528,10 +540,8 @@ class InputControl {
   }
 
   /**
-   * Determine the object and the element to hand off
-   * input controls to, given the object reference or ID.
-   * @param objectOrId
-   * @returns
+   * Resolves a live same-engine object with a connected registered input
+   * element. Invalid destinations throw before changing gesture ownership.
    */
   #resolveHandoffDestination(
     objectOrId: ElementObject<DomElement> | string,
@@ -563,6 +573,7 @@ class InputControl {
     return { object, element };
   }
 
+  /** Transfers drag delivery only after the destination accepts pointer capture. */
   #handoffDrag(
     pointerId: number,
     objectOrId: ElementObject<DomElement> | string,
@@ -579,16 +590,15 @@ class InputControl {
         `InputControl.handoffTo: destination ${destination.object.id} does not support pointer capture.`,
       );
     }
-    // `setPointerCapture` either succeeds or throws before `#captureOn`
-    // changes `captureElement`. Let a rejected transfer propagate while the
-    // original owner and capture remain intact, so callers can recover or try
-    // another destination without losing the active gesture.
+    // A rejected transfer leaves the original owner and capture intact so the
+    // consumer can recover without losing the active gesture.
     this.#captureOn(pointer, destination.element);
     pointer.owner = destination.object;
     pointer.currentOwner = destination.object;
     pointer.callerObjectId = destination.object.id;
   }
 
+  /** Changes pinch delivery while preserving both pointers' origin captures. */
   #handoffPinch(
     gestureKey: string,
     objectOrId: ElementObject<DomElement> | string,
@@ -612,6 +622,7 @@ class InputControl {
     gesture.memberElement = destination.element;
   }
 
+  /** Clears logical capture, then best-effort releases the browser's capture. */
   #releasePointerCapture(pointer: TrackedPointer): void {
     const element = pointer.captureElement;
     pointer.captureElement = null;
@@ -631,14 +642,8 @@ class InputControl {
   }
 
   /**
-   * Common handling for a pointer that has just finished a
-   * gesture, like recording end positions.
-   * @param pointer
-   * @param options.event - The event that triggered the finalization.
-   * @param options.cancelled - Whether the gesture was cancelled.
-   * @param options.dispatchTerminal - Whether to dispatch pointer up
-   *                                   events (default: true).
-   * @returns void
+   * Finalizes a pointer once, emitting terminal input unless teardown suppresses
+   * it. Pinch state, capture, and claims are always released after callbacks.
    */
   #finalizePointer(
     pointer: TrackedPointer,
@@ -696,18 +701,21 @@ class InputControl {
     }
   }
 
+  /** Counts activated drags; pending pointers do not consume the drag limit. */
   #getActiveDragCount(): number {
     return [...this.#pointers.values()].filter(
       (pointer) => pointer.dragState === "drag",
     ).length;
   }
 
+  /** Returns activated drags from oldest pointer-down time to newest. */
   #getActiveDragsSortedByTime(): TrackedPointer[] {
     return [...this.#pointers.values()]
       .filter((pointer) => pointer.dragState === "drag")
       .sort((a, b) => a.timestamp - b.timestamp);
   }
 
+  /** Cancels the oldest activated drag while preserving its terminal callbacks. */
   #cancelOldestDrag(): void {
     const drags = this.#getActiveDragsSortedByTime();
     if (drags.length === 0) return;
@@ -719,6 +727,7 @@ class InputControl {
     });
   }
 
+  /** Cancels oldest drags until the configured active-gesture limit is met. */
   #enforceMaxDragLimit(): void {
     const maxDrags = this.config.maxSimultaneousDrags;
     if (maxDrags <= 0 || maxDrags === Infinity) return;
@@ -728,36 +737,17 @@ class InputControl {
     }
   }
 
-  // dispatchPointerDown(
-  //   object: ElementObject<DomElement>,
-  //   params?: { x?: number; y?: number; buttons?: number; pointerId?: number },
-  // ) {
-  //   const event = new PointerEvent("pointerdown", {
-  //     clientX: params?.x ?? object.worldTransform.x,
-  //     clientY: params?.y ?? object.worldTransform.y,
-  //     buttons: params?.buttons ?? mouseButtonBitmap.LEFT,
-  //     pointerId: params?.pointerId,
-  //   });
-  //   this.#onPointerDown(event, object);
-  // }
-
-  #onPointerDown = (
-    event: PointerEvent,
-    object: ElementObject<DomElement> | null = null,
-  ) => {
-    // TODO: Remove in favor of #isCoordinateWithinEngine?
+  #onPointerDown = (event: PointerEvent) => {
     if (!this.#isEventInsideContainer(event)) {
       return;
     }
 
     const position = this.#getCoordinates(event.clientX, event.clientY);
-    const domOwner = this.#getTargetOwner(event);
-    const owner = object ?? domOwner;
+    const owner = this.#getTargetOwner(event);
     const isWithinEngine = this.#isCoordinateWithinEngine(
       event.clientX,
       event.clientY,
     );
-    // TODO: Use persistentDeviceId if available
     const pointer: TrackedPointer = {
       id: event.pointerId,
       callerObjectId: owner?.id ?? null,
@@ -778,7 +768,7 @@ class InputControl {
       currentOwner: owner,
       captureElement: null,
       originElement: owner
-        ? this.#elementByObjectId.get(owner.id) ?? null
+        ? (this.#elementByObjectId.get(owner.id) ?? null)
         : null,
       lastEvent: event,
       finalizing: false,
@@ -816,6 +806,7 @@ class InputControl {
     this.#handlePointerMove(event);
   };
 
+  /** Routes native movement, then advances live drag and pinch gestures. */
   #handlePointerMove(event: PointerEvent) {
     const pointer = this.#pointers.get(event.pointerId) ?? null;
     const isInsideContainer = this.#isEventInsideContainer(event);
@@ -835,12 +826,12 @@ class InputControl {
       return;
     }
 
-    const currentOwner =
-      pointer?.captureElement != null
-        ? pointer.owner
-        : isInsideContainer || pointer
-          ? this.#getTargetOwner(event)
-          : null;
+    let currentOwner: ElementObject<DomElement> | null;
+    if (pointer?.captureElement != null) {
+      currentOwner = pointer.owner;
+    } else {
+      currentOwner = this.#getTargetOwner(event);
+    }
     const position = this.#getCoordinates(event.clientX, event.clientY);
     const prop: pointerMoveProp = {
       event,
@@ -889,26 +880,34 @@ class InputControl {
     ) {
       return;
     }
-    // Framework reconciliation may move a still-connected captured subtree.
-    // Browsers can drop native capture during that DOM move even though the
-    // gesture remains valid. WebKit reports `buttons === 0` on that synthetic
-    // lost-capture event, so use the last real pointer event as the source of
-    // truth and reacquire while it still says the pointer is down. A released
-    // pointer, disconnected element, or rejected recapture follows the normal
-    // cancelled-terminal path below.
+    if (this.#recaptureMovedElement(pointer, captureElement, event)) return;
+    this.#finalizePointer(pointer, { event, cancelled: true });
+  };
+
+  /**
+   * Keeps a gesture alive when framework reconciliation moves its connected
+   * capture element. WebKit may clear buttons on lost-capture events, so the
+   * last pointer event also determines whether recapture is still appropriate.
+   */
+  #recaptureMovedElement(
+    pointer: TrackedPointer,
+    captureElement: DomElement,
+    event: PointerEvent,
+  ): boolean {
     const pointerWasDown =
       pointer.lastEvent.buttons !== 0 || event.buttons !== 0;
     if (pointerWasDown && captureElement.isConnected) {
       try {
         this.#captureOn(pointer, captureElement);
-        return;
+        return true;
       } catch (error) {
         reportConsumerError(error);
       }
     }
-    this.#finalizePointer(pointer, { event, cancelled: true });
-  };
+    return false;
+  }
 
+  /** Completes tracked gestures or reports a standalone release inside the engine. */
   #finishPointer(event: PointerEvent, cancelled = false) {
     const pointer = this.#pointers.get(event.pointerId) ?? null;
     const isInsideContainer = this.#isEventInsideContainer(event);
@@ -972,6 +971,7 @@ class InputControl {
     this.#dispatchGlobalEvent("keyDown", prop);
   };
 
+  /** Resolves one client point using the engine's current camera transform. */
   #getCoordinates(screenX: number, screenY: number): PointerPosition {
     return pointerPositionFromScreen(
       this.#engine?.camera ?? null,
@@ -980,6 +980,7 @@ class InputControl {
     );
   }
 
+  /** Activates a threshold-crossing pointer, then delivers its current drag. */
   #handleDrag(pointer: TrackedPointer) {
     if (pointer.dragState === "pending") {
       if (!this.#isPastDragStartThreshold(pointer)) {
@@ -998,6 +999,7 @@ class InputControl {
     this.#fireDrag(pointer);
   }
 
+  /** Tests movement in screen pixels, independent of camera zoom. */
   #isPastDragStartThreshold(pointer: pointerData) {
     return (
       Math.hypot(pointer.x - pointer.startX, pointer.y - pointer.startY) >=
@@ -1005,10 +1007,11 @@ class InputControl {
     );
   }
 
+  /** Acquires capture and enforces concurrency before notifying drag listeners. */
   #startDragGesture(pointer: TrackedPointer) {
     pointer.dragState = "drag";
     const ownerElement = pointer.owner
-      ? this.#elementByObjectId.get(pointer.owner.id) ?? null
+      ? (this.#elementByObjectId.get(pointer.owner.id) ?? null)
       : null;
     this.#capturePointer(pointer, ownerElement);
     this.#enforceMaxDragLimit();
@@ -1032,6 +1035,7 @@ class InputControl {
     }
   }
 
+  /** Delivers cumulative movement in world, camera, and screen coordinates. */
   #fireDrag(pointer: TrackedPointer) {
     const start = this.#getCoordinates(pointer.startX, pointer.startY);
     const position = this.#getCoordinates(pointer.x, pointer.y);
@@ -1063,6 +1067,7 @@ class InputControl {
     }
   }
 
+  /** Emits terminal drag callbacks even when a pointer has claimed its stream. */
   #fireDragEnd(
     pointer: TrackedPointer,
     button: number,
@@ -1086,6 +1091,7 @@ class InputControl {
     this.#dispatchGlobalEvent("dragEnd", prop);
   }
 
+  /** Advances adjacent pointer pairs in pointer-down order. */
   #handlePinchGestures() {
     const pointerList = [...this.#pointers.values()];
     if (pointerList.length < 2) return;
@@ -1097,63 +1103,24 @@ class InputControl {
       const pointer1 = pointerList[i + 1];
       const gestureKey = `${pointer0.id}-${pointer1.id}`;
 
-      const currentPointer0 = this.#getCoordinates(pointer0.x, pointer0.y);
-      const currentPointer1 = this.#getCoordinates(pointer1.x, pointer1.y);
-      const currentDistance = Math.hypot(
-        pointer0.x - pointer1.x,
-        pointer0.y - pointer1.y,
-      );
+      const current: PinchSnapshot = {
+        pointerList: [
+          this.#getCoordinates(pointer0.x, pointer0.y),
+          this.#getCoordinates(pointer1.x, pointer1.y),
+        ],
+        distance: Math.hypot(pointer0.x - pointer1.x, pointer0.y - pointer1.y),
+      };
 
       let gesture = this.#pinches.get(gestureKey);
       if (!gesture) {
-        this.#capturePointer(pointer0, pointer0.originElement);
-        this.#capturePointer(pointer1, pointer1.originElement);
-        const startDistance = Math.hypot(
-          pointer0.startX - pointer1.startX,
-          pointer0.startY - pointer1.startY,
+        const startedGesture = this.#startPinchGesture(
+          gestureKey,
+          pointer0,
+          pointer1,
+          current,
         );
-        const startPointer0 = this.#getCoordinates(
-          pointer0.startX,
-          pointer0.startY,
-        );
-        const startPointer1 = this.#getCoordinates(
-          pointer1.startX,
-          pointer1.startY,
-        );
-        gesture = {
-          member: pointer0.owner,
-          memberElement: pointer0.owner
-            ? this.#elementByObjectId.get(pointer0.owner.id) ?? null
-            : null,
-          pointerId0: pointer0.id,
-          pointerId1: pointer1.id,
-          start: {
-            pointerList: [startPointer0, startPointer1],
-            distance: startDistance,
-          },
-          current: {
-            pointerList: [currentPointer0, currentPointer1],
-            distance: currentDistance,
-          },
-        };
-        this.#pinches.set(gestureKey, gesture);
-
-        const prop: pinchStartProp = {
-          objectId: this.#getOwnerId(gesture.member),
-          gestureID: gestureKey,
-          start: gesture.start,
-          handoffTo: (objectOrId) => this.#handoffPinch(gestureKey, objectOrId),
-        };
-        this.#dispatchObjectEvent(gesture.member, "pinchStart", prop);
-        if (this.#pinches.get(gestureKey) !== gesture) {
-          continue;
-        }
-        if (
-          !this.#isPointerClaimed(gesture.pointerId0) &&
-          !this.#isPointerClaimed(gesture.pointerId1)
-        ) {
-          this.#dispatchGlobalEvent("pinchStart", prop);
-        }
+        if (!startedGesture) continue;
+        gesture = startedGesture;
       }
 
       if (gesture.memberElement && !gesture.memberElement.isConnected) {
@@ -1161,10 +1128,7 @@ class InputControl {
         continue;
       }
 
-      gesture.current = {
-        pointerList: [currentPointer0, currentPointer1],
-        distance: currentDistance,
-      };
+      gesture.current = current;
 
       const prop: pinchProp = {
         objectId: this.#getOwnerId(gesture.member),
@@ -1188,6 +1152,58 @@ class InputControl {
     }
   }
 
+  /**
+   * Captures both origin elements and announces a pair's initial geometry.
+   * Object callbacks may end or hand off the gesture before global delivery.
+   */
+  #startPinchGesture(
+    gestureKey: string,
+    pointer0: TrackedPointer,
+    pointer1: TrackedPointer,
+    current: PinchSnapshot,
+  ): PinchGesture | null {
+    this.#capturePointer(pointer0, pointer0.originElement);
+    this.#capturePointer(pointer1, pointer1.originElement);
+    const start: PinchSnapshot = {
+      pointerList: [
+        this.#getCoordinates(pointer0.startX, pointer0.startY),
+        this.#getCoordinates(pointer1.startX, pointer1.startY),
+      ],
+      distance: Math.hypot(
+        pointer0.startX - pointer1.startX,
+        pointer0.startY - pointer1.startY,
+      ),
+    };
+    const gesture: PinchGesture = {
+      member: pointer0.owner,
+      memberElement: pointer0.owner
+        ? (this.#elementByObjectId.get(pointer0.owner.id) ?? null)
+        : null,
+      pointerId0: pointer0.id,
+      pointerId1: pointer1.id,
+      start,
+      current,
+    };
+    this.#pinches.set(gestureKey, gesture);
+
+    const prop: pinchStartProp = {
+      objectId: this.#getOwnerId(gesture.member),
+      gestureID: gestureKey,
+      start,
+      handoffTo: (objectOrId) => this.#handoffPinch(gestureKey, objectOrId),
+    };
+    this.#dispatchObjectEvent(gesture.member, "pinchStart", prop);
+    if (this.#pinches.get(gestureKey) !== gesture) return null;
+    if (
+      !this.#isPointerClaimed(gesture.pointerId0) &&
+      !this.#isPointerClaimed(gesture.pointerId1)
+    ) {
+      this.#dispatchGlobalEvent("pinchStart", prop);
+    }
+    return gesture;
+  }
+
+  /** Cancels both active pointers when their shared pinch recipient disappears. */
   #cancelPinchPointers(gesture: PinchGesture): void {
     for (const pointerId of [gesture.pointerId0, gesture.pointerId1]) {
       const pointer = this.#pointers.get(pointerId);
@@ -1199,6 +1215,7 @@ class InputControl {
     }
   }
 
+  /** Ends every pair containing a pointer, retaining terminal callback delivery. */
   #endPinchGesturesForPointer(
     pointerId: number,
     cancelled: boolean,
@@ -1231,6 +1248,7 @@ class InputControl {
     }
   }
 
+  /** Delivers a snapshot of the live owner's ancestor chain, isolating callback errors. */
   #dispatchObjectEvent<EventName extends keyof InputEventCallback>(
     owner: ElementObject<DomElement> | null,
     event: EventName,
@@ -1258,6 +1276,7 @@ class InputControl {
     }
   }
 
+  /** Delivers matching global subscriptions without starving later callbacks on error. */
   #dispatchGlobalEvent<EventName extends keyof InputEventCallback>(
     event: EventName,
     prop: InputEventPayloadMap[EventName],
@@ -1278,7 +1297,7 @@ class InputControl {
     }
   }
 
-  /* Determine the object that fired the event. */
+  /** Finds the nearest registered element owner along the event's composed path. */
   #getTargetOwner(event: Event): ElementObject<DomElement> | null {
     const ElementConstructor = this.#document.defaultView?.Element;
     if (!ElementConstructor) return null;
@@ -1294,6 +1313,7 @@ class InputControl {
     return null;
   }
 
+  /** Returns the native composed path, or its light-DOM ancestor equivalent. */
   #getEventPath(event: Event): EventTarget[] {
     if (typeof event.composedPath === "function") {
       return event.composedPath();
@@ -1308,6 +1328,7 @@ class InputControl {
     return path;
   }
 
+  /** Resolves an ID only while the owner remains live in this engine. */
   #getOwnerId(owner: ElementObject<DomElement> | null) {
     if (!owner || !this.#isObjectRegistered(owner)) {
       return null;
@@ -1315,6 +1336,7 @@ class InputControl {
     return owner.id;
   }
 
+  /** Tests current registration, including teardown that removed the whole engine. */
   #isObjectRegistered(owner: BaseObject) {
     if (owner.isDeleteRequested || !this.global || !this.#engine) {
       return false;
@@ -1329,6 +1351,7 @@ class InputControl {
     }
   }
 
+  /** Tests client coordinates against the engine's last measured viewport bounds. */
   #isCoordinateWithinEngine(screenX: number, screenY: number) {
     const rect = this.#engine?.containerBounds;
     if (rect == null) {
@@ -1344,6 +1367,7 @@ class InputControl {
     );
   }
 
+  /** Checks DOM ancestry rather than geometry, including composed shadow-DOM paths. */
   #isEventInsideContainer(event: Event) {
     if (!this.#container) {
       return false;
@@ -1356,6 +1380,7 @@ class InputControl {
     );
   }
 
+  /** Creates an independent dictionary for the controller's global event facade. */
   #createInputEventCallback(): InputEventCallback {
     return {
       keyDown: null,
@@ -1372,6 +1397,7 @@ class InputControl {
     };
   }
 
+  /** Creates independent named-subscription dictionaries for every input event. */
   #createGlobalCallbackRegistry(): GlobalCallbackRegistry {
     return inputEventKeys.reduce((registry, key) => {
       registry[key] = {};
@@ -1379,6 +1405,7 @@ class InputControl {
     }, {} as GlobalCallbackRegistry);
   }
 
+  /** Narrows proxy property names to the supported input-event vocabulary. */
   #isInputEventKey(key: string): key is keyof InputEventCallback {
     return inputEventKeys.includes(key as keyof InputEventCallback);
   }

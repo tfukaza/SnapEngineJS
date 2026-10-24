@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { center } from "../../../helpers/snapsort-fixtures";
+import { center } from "../../../shared/snapsort";
+import { waitForAnimations } from "../../shared/frames";
 import { itemRect } from "../_support/drag-harness";
 
 test.describe("SnapSort insertion marker strategy", () => {
@@ -19,7 +20,7 @@ test.describe("SnapSort insertion marker strategy", () => {
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
     await page.mouse.move(start.x, start.y + firstRect.height + 18);
-    await page.waitForTimeout(120);
+    await waitForAnimations(page);
 
     const marker = page.locator('[data-snapsort-ghost="insertion"]').first();
     await expect(marker).toHaveCount(1);
@@ -68,9 +69,9 @@ test.describe("SnapSort insertion marker strategy", () => {
     // position is not resolved. Start the drag first so the next move is the
     // first one that places the marker.
     await page.mouse.move(start.x + 6, start.y);
-    await page.waitForTimeout(60);
+    await waitForAnimations(page);
     await page.mouse.move(start.x, draggedBefore.y + 4);
-    await page.waitForTimeout(120);
+    await waitForAnimations(page);
 
     const marker = page.locator('[data-snapsort-ghost="insertion"]');
     await expect(marker).toHaveCount(1);
@@ -80,7 +81,7 @@ test.describe("SnapSort insertion marker strategy", () => {
     });
 
     await page.mouse.move(start.x, draggedBefore.y + draggedBefore.height - 4);
-    await page.waitForTimeout(120);
+    await waitForAnimations(page);
 
     await expect(marker).toHaveCount(1);
     await expect(

@@ -17,6 +17,7 @@
       data?: Record<string, string>;
     } = $props();
 
+    /** Builds the default cubic path relative to the line's source anchor. */
     function pathForGeometry(geometry: LineGeometrySnapshot): string {
       const { x: dx, y: dy } = geometry.delta;
       const x1 = Math.abs(dx / 2);

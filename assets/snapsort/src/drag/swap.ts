@@ -38,6 +38,10 @@ import {
  * can be rendered. A `"move"` drop swaps the primary Item with its target.
  */
 
+/**
+ * Schedule a swap against the resolved ordinary target, restoring engine
+ * bookkeeping if projection fails and retaining both participants' animation origins.
+ */
 function drop(session: DragSession): void {
   const item = session.primaryItem;
   const root = session.root;
@@ -196,9 +200,8 @@ function drop(session: DragSession): void {
             ? aOrderBeforeSwap
             : [...bContainer.itemOrderedList];
 
-        // Update bookkeeping directly as a genuine swap: both items simply
-        // trade slots (reparenting is a no-op when they share a container),
-        // independent of whatever event ends up firing below.
+        // Exchange engine membership and sortable slots before notifying the
+        // consumer. Same-container items exchange order without reparenting.
         bContainer.appendChild(item);
         aContainer.appendChild(targetItem);
         aContainer.itemOrderedList[aIndex] = targetItem;

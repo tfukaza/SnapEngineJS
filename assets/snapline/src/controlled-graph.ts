@@ -40,9 +40,11 @@ export function applyLineChange<T extends LineRecord>(
   for (const record of lines) {
     if (removed.has(record.id)) continue;
     const update = request.update.find((entry) => entry.id === record.id);
-    next.push(
-      update ? { ...record, toConnectorId: update.toConnectorId } : record,
-    );
+    if (update) {
+      next.push({ ...record, toConnectorId: update.toConnectorId });
+    } else {
+      next.push(record);
+    }
   }
   for (const addition of request.add) next.push(addition as unknown as T);
   return next;

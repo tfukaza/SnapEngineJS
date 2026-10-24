@@ -1,19 +1,15 @@
 import { expect, test } from "@playwright/test";
-import { type Rect } from "../../../../src/geometry";
-import { center } from "../../../helpers/snapsort-fixtures";
+import { type Rect } from "@snap-engine/core/geometry";
+import { center } from "../../../shared/snapsort";
+import { nextFrame, waitForAnimations } from "../../shared/frames";
 import {
   componentArrayList,
-  dragBy,
-  installSnapsortTrace,
   itemByTextIn,
   itemRect,
 } from "../_support/drag-harness";
+import { dragPointer } from "../_support/pointer";
 
 test.describe("Snapsort drag-start snapshot layout", () => {
-  test.beforeEach(async ({ page }) => {
-    await installSnapsortTrace(page);
-  });
-
   test("updates framework state when SnapSort move callbacks reorder an array list", async ({
     page,
   }) => {
@@ -46,11 +42,9 @@ test.describe("Snapsort drag-start snapshot layout", () => {
     const upwardTarget = await itemByTextIn(list, "Invite flow");
     const upwardTargetCenter = center(await itemRect(upwardTarget));
 
-    await dragBy(
+    await dragPointer(
       page,
       upwardItem,
-      "Search filters",
-      0,
       {
         x: 0,
         y: upwardTargetCenter.y - upwardItemCenter.y - 24,
@@ -81,11 +75,9 @@ test.describe("Snapsort drag-start snapshot layout", () => {
     const target = await itemByTextIn(list, "Search filters");
     const targetCenter = center(await itemRect(target));
 
-    await dragBy(
+    await dragPointer(
       page,
       item,
-      "Profile fields",
-      0,
       {
         x: 0,
         y: targetCenter.y - itemCenter.y + 16,
@@ -218,9 +210,9 @@ test.describe("Snapsort drag-start snapshot layout", () => {
       }, direction);
     };
     await moveComponentItem(1);
-    await page.waitForTimeout(900);
+    await waitForAnimations(page);
     await moveComponentItem(-1);
-    await page.waitForTimeout(900);
+    await waitForAnimations(page);
 
     const card = page
       .locator(".task-card:not(.snapsort-ghost)")
@@ -238,9 +230,9 @@ test.describe("Snapsort drag-start snapshot layout", () => {
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
     await page.mouse.move(start.x + 5, start.y);
-    await page.waitForTimeout(16);
+    await nextFrame(page);
     await page.mouse.move(releasePoint.x, releasePoint.y, { steps: 24 });
-    await page.waitForTimeout(80);
+    await waitForAnimations(page);
     const releaseRect = await itemRect(card);
 
     await page.evaluate(() => {
@@ -288,7 +280,7 @@ test.describe("Snapsort drag-start snapshot layout", () => {
     });
 
     await page.mouse.up();
-    await page.waitForTimeout(250);
+    await waitForAnimations(page);
     const samples = await page.evaluate(() => {
       const win = window as typeof window & {
         __dropFlipSamples?: Array<{
@@ -300,7 +292,7 @@ test.describe("Snapsort drag-start snapshot layout", () => {
       };
       return win.__dropFlipSamples ?? [];
     });
-    await page.waitForTimeout(700);
+    await waitForAnimations(page);
     const finalRect = await itemRect(card);
     const activeSamples = samples.filter(
       (sample) => sample.column === "Active",

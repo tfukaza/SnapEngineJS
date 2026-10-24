@@ -17,7 +17,6 @@ let highlighterPromise: Promise<Highlighter> | null = null;
 
 function getHighlighter(): Promise<Highlighter> {
   highlighterPromise ??= createHighlighter({
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     themes: [customTheme as any, docsCodeTheme],
     langs: shikiLangs,
   });

@@ -37,6 +37,7 @@ export function cancelDirectMoveAnimation(
 const DIRECT_MOVE_DEFAULT_DURATION = 160;
 const DIRECT_MOVE_DEFAULT_EASING = "ease-out";
 
+/** Require the bounding rectangle of a nonempty world-space participant run. */
 function requireBoundingRect(rects: readonly Readonly<Rect>[]): Rect {
   const bounds = boundingRect(rects);
   if (!bounds) {
@@ -45,6 +46,7 @@ function requireBoundingRect(rects: readonly Readonly<Rect>[]): Rect {
   return bounds;
 }
 
+/** Detach and freeze every participant rectangle and the containing ordered list. */
 function freezeRects(
   rects: readonly Readonly<Rect>[],
 ): readonly Readonly<Rect>[] {
@@ -70,6 +72,7 @@ export class DirectDragController {
   #currentCandidateIndex: number | null = null;
   #homeCandidateIndex: number | null = null;
 
+  /** Retain one session's initiating identity and index its immutable participant order. */
   constructor(session: DragSessionController, initiatingItemId: ItemId) {
     this.#session = session;
     this.initiatingItemId = initiatingItemId;
@@ -143,6 +146,7 @@ export class DirectDragController {
     return this.#candidateLocations;
   }
 
+  /** Return the exact selected destination and projection once candidate capture has completed. */
   get currentCandidate(): DirectCandidate | null {
     if (this.#currentCandidateIndex === null) {
       return null;
@@ -151,6 +155,7 @@ export class DirectDragController {
     return this.#candidates[this.#currentCandidateIndex] ?? null;
   }
 
+  /** Expose the selected logical location without exposing its projected geometry. */
   get currentTarget(): DragLocation | null {
     if (this.#currentCandidateIndex === null) {
       return null;
@@ -172,12 +177,17 @@ export class DirectDragController {
       : null;
   }
 
+  /** Permit navigation only after activation and while no previous move is settling. */
   get #canMove(): boolean {
     return (
       this.#activated && !this.#moveSettling && this.#session.phase === "active"
     );
   }
 
+  /**
+   * Replace the world-space participant rectangles and pointer together, then repaint
+   * the active lifecycle. The rectangles must preserve session participant order.
+   */
   #writeVisualGeometry(
     rects: readonly Readonly<Rect>[],
     pointer: Readonly<{ x: number; y: number }>,
@@ -193,6 +203,7 @@ export class DirectDragController {
     this.#session.strategy.lifecycle.dragMove(this.#session);
   }
 
+  /** Release movement ownership and begin a previously requested drop after motion settles. */
   #completeMove(): void {
     this.#moveAnimation = null;
     this.#moveSettling = false;
@@ -202,6 +213,7 @@ export class DirectDragController {
     }
   }
 
+  /** Cancel interpolation while retaining the last painted participant rectangles. */
   #cancelMoveAnimation(): void {
     const animation = this.#moveAnimation;
     this.#moveAnimation = null;
@@ -209,6 +221,11 @@ export class DirectDragController {
     this.#moveSettling = false;
   }
 
+  /**
+   * Move every participant toward one candidate with a shared progress value.
+   * The destination reorder channel controls interpolation; disabled or invisible
+   * visuals commit their projected geometry immediately.
+   */
   #startMoveAnimation(
     candidate: DirectCandidate,
     geometry: DirectCandidateGeometry,
@@ -290,6 +307,10 @@ export class DirectDragController {
     animation.play();
   }
 
+  /**
+   * Prepare placement in READ_1 and commit feedback in WRITE_1 before interpolation.
+   * A stale or failed move releases settling state and lets session cleanup run.
+   */
   #scheduleMove(
     candidateIndex: number,
     candidate: DirectCandidate,
@@ -364,6 +385,7 @@ export class DirectDragController {
     session.root.queueReadTree("READ_2", queueId);
   }
 
+  /** Select an admitted destination and reserve movement ownership until it settles. */
   #acceptCandidate(
     candidateIndex: number,
     candidate: DirectCandidate,
@@ -374,6 +396,11 @@ export class DirectDragController {
     return true;
   }
 
+  /**
+   * Request an exact captured location after destination policy admits it.
+   * Return false while unavailable, already selected, or rejected; malformed or
+   * out-of-root locations throw instead of silently selecting another candidate.
+   */
   moveTo(container: Container, index: number): boolean {
     if (!this.#canMove) {
       return false;
@@ -407,14 +434,17 @@ export class DirectDragController {
     return this.#acceptCandidate(candidateIndex, candidate, geometry);
   }
 
+  /** Select the next policy-eligible destination in captured document order. */
   moveNext(): boolean {
     return this.#moveBy(1);
   }
 
+  /** Select the preceding policy-eligible destination in captured document order. */
   movePrevious(): boolean {
     return this.#moveBy(-1);
   }
 
+  /** Accept one drop request for an active drag, waiting for any current move to settle. */
   drop(): boolean {
     if (
       !this.#activated ||
@@ -433,6 +463,7 @@ export class DirectDragController {
     return true;
   }
 
+  /** Cancel active direct input and its motion without committing the selected destination. */
   cancel(): boolean {
     if (!this.#activated || this.#session.phase !== "active") {
       return false;
@@ -444,6 +475,10 @@ export class DirectDragController {
     return true;
   }
 
+  /**
+   * Search captured destinations in one direction, skipping the remainder of each
+   * rejected container so its policy is evaluated only once during this navigation.
+   */
   #moveBy(direction: 1 | -1): boolean {
     if (!this.#canMove || this.#currentCandidateIndex === null) {
       return false;
@@ -488,6 +523,7 @@ export class DirectDragController {
     return false;
   }
 
+  /** Require a live session-root destination and resolve its captured candidate index. */
   #candidateIndexFor(container: Container, index: number): number {
     if (!Number.isInteger(index) || index < 0) {
       throw new RangeError(
@@ -518,6 +554,10 @@ export class DirectDragController {
     return candidateIndex;
   }
 
+  /**
+   * Find the initiating participant's home slot, using the selected ancestor when
+   * necessary and accounting for source siblings removed by a multi-item move.
+   */
   #resolveSourceCandidateIndex(): number {
     let participantIndex = this.#session.items.findIndex(
       (item) => item.itemId === this.initiatingItemId,

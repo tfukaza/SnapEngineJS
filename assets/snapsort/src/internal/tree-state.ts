@@ -1,8 +1,10 @@
 import type { Container } from "../container";
+import type { ItemPlacement } from "./tree-mutation";
 import { Item } from "../item";
 import type { ItemId } from "../snapshot";
 import { getDragSessionController } from "../drag/session-store";
 
+/** Select sortable children from the engine's complete object hierarchy. */
 function logicalChildren(item: Item): Item[] {
   return item.children.filter((child): child is Item => child instanceof Item);
 }
@@ -26,6 +28,7 @@ export function normalizeLogicalChildren(item: Item): Item[] {
   ];
 }
 
+/** Visit each logical item once, including temporarily unreconciled children. */
 function visitItemSubtree(
   item: Item,
   visited: Set<Item>,
@@ -39,6 +42,7 @@ function visitItemSubtree(
   }
 }
 
+/** Add one logical identity, rejecting a different object with the same root ID. */
 function addUniqueItemId(itemsById: Map<ItemId, Item>, item: Item): void {
   const existing = itemsById.get(item.itemId);
   if (existing && existing !== item) {
@@ -49,6 +53,7 @@ function addUniqueItemId(itemsById: Map<ItemId, Item>, item: Item): void {
   itemsById.set(item.itemId, item);
 }
 
+/** Include active participants and all ghost roles in root identity validation. */
 function activeSessionItems(root: Container): Item[] {
   const session = getDragSessionController(root);
   if (!session) return [];
@@ -60,6 +65,7 @@ function activeSessionItems(root: Container): Item[] {
   ].filter((item) => !item.isDeleteRequested);
 }
 
+/** Find registered root-owned items that have not begun destruction. */
 function liveRootItems(root: Container): Item[] {
   const objectTable = root.global.getEngineObjectTable(root.engine);
   return Object.values(objectTable).filter(
@@ -70,6 +76,7 @@ function liveRootItems(root: Container): Item[] {
   );
 }
 
+/** Validate root IDs across attached, hoisted, and additional placement subtrees. */
 function indexRootItemIds(
   root: Container,
   additionalItems: Iterable<Item> = [],
@@ -103,28 +110,29 @@ export function rootHasItemId(root: Container, itemId: ItemId): boolean {
   return liveRootItems(root).some((item) => item.itemId === itemId);
 }
 
-interface ItemPlacement {
-  readonly container: Container;
-  readonly item: Item;
-}
-
 /** @internal Validate IDs for complete placement batches before mutation. */
 export function assertPlacementItemIdsUnique(
   placements: readonly ItemPlacement[],
 ): void {
-  const itemsByRoot = new Map<Container, Map<ItemId, Item>>();
-  const visitedByRoot = new Map<Container, Set<Item>>();
+  const roots = new Map<
+    Container,
+    {
+      itemsById: Map<ItemId, Item>;
+      visited: Set<Item>;
+    }
+  >();
 
   for (const { container, item } of placements) {
     const root = container.rootContainer;
-    let itemsById = itemsByRoot.get(root);
-    let visited = visitedByRoot.get(root);
-    if (!itemsById || !visited) {
-      itemsById = indexRootItemIds(root);
-      visited = new Set<Item>();
-      itemsByRoot.set(root, itemsById);
-      visitedByRoot.set(root, visited);
+    let validation = roots.get(root);
+    if (!validation) {
+      validation = {
+        itemsById: indexRootItemIds(root),
+        visited: new Set<Item>(),
+      };
+      roots.set(root, validation);
     }
+    const { itemsById, visited } = validation;
     visitItemSubtree(item, visited, (candidate) =>
       addUniqueItemId(itemsById, candidate),
     );
@@ -159,6 +167,7 @@ export function committedChildrenInDomOrder(item: Item): Item[] {
   });
 }
 
+/** Refresh sortable order recursively from adapter-committed DOM structure. */
 function reconcileSubtreeOrder(item: Item): void {
   const ordered = committedChildrenInDomOrder(item);
   item.itemOrderedList.splice(0, item.itemOrderedList.length, ...ordered);

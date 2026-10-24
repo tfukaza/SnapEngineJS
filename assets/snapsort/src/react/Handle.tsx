@@ -14,6 +14,7 @@ export interface HandleProps
   className?: string;
 }
 
+/** Registers a DOM input alias for the surrounding item and forwards its element. */
 export const Handle = forwardRef<HTMLDivElement, HandleProps>(function Handle(
   { children, className = "", style, ...divProps },
   ref,

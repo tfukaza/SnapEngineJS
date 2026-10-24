@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { type Rect } from "../../../../src/geometry";
-import { center } from "../../../helpers/snapsort-fixtures";
+import { type Rect } from "@snap-engine/core/geometry";
+import { center } from "../../../shared/snapsort";
+import { writeJson } from "../../shared/artifacts";
+import { nextFrame, waitForAnimations } from "../../shared/frames";
+import { installSnapsortTrace } from "../_support/diagnostics";
 import {
   type DragSample,
   collectSample,
@@ -12,13 +15,11 @@ import {
   dragToItemFraction,
   expectNoNestedParentFlicker,
   expectStableDrag,
-  installSnapsortTrace,
   itemByTextIn,
   itemRect,
-  writeJson,
 } from "../_support/drag-harness";
 
-test.describe("Snapsort drag-start snapshot layout", () => {
+test.describe("Nested drop commits", { tag: "@layout" }, () => {
   test.beforeEach(async ({ page }) => {
     await installSnapsortTrace(page);
   });
@@ -68,13 +69,13 @@ test.describe("Snapsort drag-start snapshot layout", () => {
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
     await page.mouse.move(start.x + 5, start.y);
-    await page.waitForTimeout(16);
+    await nextFrame(page);
     for (let step = 1; step <= 14; step++) {
       await page.mouse.move(
         start.x + ((releasePoint.x - start.x) * step) / 14,
         start.y + ((releasePoint.y - start.y) * step) / 14,
       );
-      await page.waitForTimeout(12);
+      await nextFrame(page);
     }
 
     // Prove the release happens during the condition that caused the bug:
@@ -326,7 +327,7 @@ test.describe("Snapsort drag-start snapshot layout", () => {
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
     await page.mouse.move(start.x + 4, start.y);
-    await page.waitForTimeout(16);
+    await nextFrame(page);
 
     for (const point of path) {
       for (let step = 1; step <= 24; step++) {
@@ -336,14 +337,14 @@ test.describe("Snapsort drag-start snapshot layout", () => {
           y: previous.y + (point.y - previous.y) * ratio,
         };
         await page.mouse.move(mouse.x, mouse.y);
-        await page.waitForTimeout(8);
+        await nextFrame(page);
         samples.push(await collectSample(page, samples.length + 1, mouse));
       }
       previous = point;
     }
 
     await page.mouse.up();
-    await page.waitForTimeout(100);
+    await waitForAnimations(page);
 
     await expectStableDrag(
       page,
@@ -375,12 +376,12 @@ test.describe("Snapsort drag-start snapshot layout", () => {
     await page.mouse.move(itemCenter.x, itemCenter.y);
     await page.mouse.down();
     await page.mouse.move(itemCenter.x, itemCenter.y + 6);
-    await page.waitForTimeout(16);
+    await nextFrame(page);
     await page.mouse.move(subA1Center.x, subA1Center.y);
-    await page.waitForTimeout(24);
+    await nextFrame(page);
     await page.mouse.move(subA3AfterPoint.x, subA3AfterPoint.y);
     await page.mouse.up();
-    await page.waitForTimeout(200);
+    await waitForAnimations(page);
 
     const innerContainer = nested.locator(".snapsort-container").nth(1);
     await expect(innerContainer).toBeVisible();
@@ -406,9 +407,9 @@ test.describe("Snapsort drag-start snapshot layout", () => {
     await page.mouse.move(itemCenter.x, itemCenter.y);
     await page.mouse.down();
     await page.mouse.move(itemCenter.x, itemCenter.y + 6);
-    await page.waitForTimeout(16);
+    await nextFrame(page);
     await page.mouse.move(subA1Center.x, subA1Center.y);
-    await page.waitForTimeout(120);
+    await waitForAnimations(page);
 
     const movedTargetRect = await itemRect(target);
     await page.mouse.move(
@@ -416,7 +417,7 @@ test.describe("Snapsort drag-start snapshot layout", () => {
       movedTargetRect.y + movedTargetRect.height * 0.85,
     );
     await page.mouse.up();
-    await page.waitForTimeout(200);
+    await waitForAnimations(page);
 
     const innerContainer = nested.locator(".snapsort-container").nth(1);
     await expect(innerContainer).toBeVisible();

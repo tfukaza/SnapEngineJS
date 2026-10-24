@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { waitForAnimations } from "../../shared/frames";
 
 // SnapSort inside a zoomed Camera. Drop prediction, the flow spacer, and the
 // wrapped-row simulation all run on measured boxes, so they must agree with
@@ -52,7 +53,7 @@ async function dragCardOneOntoCardFive(page: Page) {
   await page.mouse.down();
   await page.mouse.move(from.x + 12, from.y + 6, { steps: 4 });
   await page.mouse.move(to.x, to.y, { steps: 16 });
-  await page.waitForTimeout(250);
+  await waitForAnimations(page);
 
   const held = await page.evaluate(() => {
     const ghost = document.querySelector<HTMLElement>(".camera-ghost");

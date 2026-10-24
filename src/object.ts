@@ -139,6 +139,7 @@ class EventCallback {
   }
 }
 
+/** Composes local transforms into a reusable world-transform cache. */
 export class ObjectTransform {
   #owner: CoreObject;
   #parentTransform: ObjectTransform | null = null;
@@ -160,25 +161,30 @@ export class ObjectTransform {
     this.#owner = owner;
   }
 
+  /** Returns the cached world transform; callers must not retain it as a snapshot. */
   getWorld(): ReadonlyTransformProperty {
     return this.#getCachedWorld();
   }
 
+  /** Replaces local state to produce this world transform and notifies the owner. */
   setWorld(transform: TransformProperty) {
     this.#local = this.#worldToLocal(transform);
     this.#markLocalChange();
     this.#owner.notifyTransformChange();
   }
 
+  /** Returns the owned local record. Use setLocal to invalidate cached composition. */
   getLocal(): TransformProperty {
     return this.#local;
   }
 
+  /** Adopts a local transform record and invalidates derived world transforms. */
   setLocal(transform: TransformProperty) {
     this.#local = transform;
     this.#markLocalChange();
   }
 
+  /** Refreshes the reusable world record after any transform-tree mutation. */
   #getCachedWorld(): TransformProperty {
     if (this.#cachedWorldEpoch === transformEpoch) {
       return this.#cachedWorld;
@@ -202,6 +208,7 @@ export class ObjectTransform {
     return this.#cachedWorld;
   }
 
+  /** Resolves world values against the current parent, rejecting zero-scale inversion. */
   #worldToLocal(transform: TransformProperty): TransformProperty {
     const parentTransform = this.#parentTransform
       ? this.#parentTransform.#getCachedWorld()
@@ -222,12 +229,14 @@ export class ObjectTransform {
     };
   }
 
+  /** Invalidates composition and collider caches throughout the transform tree. */
   #markLocalChange() {
     transformEpoch++;
   }
 
+  /** Changes the composition parent without converting the owned local values. */
   setParentTransform(parent: CoreObject | null) {
-    this.#parentTransform = parent ? parent.transform ?? null : null;
+    this.#parentTransform = parent ? (parent.transform ?? null) : null;
     this.#markLocalChange();
   }
 }
@@ -320,7 +329,7 @@ export class CoreObject {
     });
   }
 
-  // TODO: Factor in camera scaling
+  /** Position projected into camera pixels; falls back to the origin without a camera. */
   get cameraPosition(): [number, number] {
     const world = this.worldTransform;
     return this.engine.camera?.getCameraFromWorld(world.x, world.y) ?? [0, 0];
@@ -345,24 +354,30 @@ export class CoreObject {
     ) ?? [0, 0];
   }
 
+  /** Invokes the subclass hook after an authored world-transform change. */
   notifyTransformChange() {
     this.onTransformChange();
   }
 
+  /** Subclasses update dependent geometry after an authored transform changes. */
   protected onTransformChange() {}
 
+  /** Returns the reusable composed world transform for dependent geometry. */
   protected getWorldTransform(): TransformProperty {
     return this.#transform.getWorld();
   }
 
+  /** Returns the shared generation used by derived-geometry caches. */
   protected getTransformEpoch(): number {
     return transformEpoch;
   }
 
+  /** Replaces the complete world transform through the composition owner. */
   protected setWorldTransform(transform: TransformProperty) {
     this.#transform.setWorld(transform);
   }
 
+  /** Reparents the transform tree, optionally keeping the current world geometry. */
   protected setTransformParent(
     parent: CoreObject | null,
     preserveWorld: boolean,
@@ -387,10 +402,12 @@ export class CoreObject {
     }
   }
 
+  /** Detaches the transform tree with the requested world-position policy. */
   protected detachTransformParent(preserveWorld: boolean) {
     this.#detachTransformParent(preserveWorld);
   }
 
+  /** Removes both sides of transform parenting before optionally restoring world values. */
   #detachTransformParent(preserveWorld: boolean) {
     if (!this.#transformParent) {
       return;
@@ -411,6 +428,7 @@ export class CoreObject {
     }
   }
 
+  /** Rejects transform parenting that would introduce a cycle. */
   #validateNewTransformParent(parent: CoreObject | null) {
     if (parent === null) {
       return;
@@ -430,6 +448,7 @@ export class CoreObject {
   }
 }
 
+/** A cancellable named group of object-bound callbacks in one render stage. */
 export class FrameTask {
   id: string;
   object: BaseObject;
@@ -445,6 +464,7 @@ export class FrameTask {
     this.callback = callback ? [callback.bind(object)] : null;
   }
 
+  /** Appends an object-bound callback, restoring a previously canceled task. */
   addCallback(callback: FrameTaskCallback) {
     if (this.callback) {
       this.callback.push(callback.bind(this.object));
@@ -453,6 +473,7 @@ export class FrameTask {
     }
   }
 
+  /** Clears callbacks while leaving the task's queue identity available. */
   cancel() {
     this.callback = null;
   }
@@ -467,10 +488,8 @@ export class BaseObject extends CoreObject {
   #children: BaseObject[] = [];
   #colliderList: Collider[] = [];
   #animationList: AnimationInterface[] = [];
-  #globalInput!: InputEventCallback;
 
   event: EventCallback;
-  globalInput: InputEventCallback;
   isDeleteRequested = false;
 
   constructor(engine: Engine, parent: BaseObject | null = null) {
@@ -480,35 +499,6 @@ export class BaseObject extends CoreObject {
 
     this.#colliderList = [];
     this.event = new EventCallback(this);
-
-    this.#globalInput = {
-      keyDown: null,
-      pointerDown: null,
-      pointerMove: null,
-      pointerUp: null,
-      mouseWheel: null,
-      dragStart: null,
-      drag: null,
-      dragEnd: null,
-      pinchStart: null,
-      pinch: null,
-      pinchEnd: null,
-    };
-    this.globalInput = new Proxy(this.#globalInput, {
-      set: (_, prop: any, value: CallableFunction | null) => {
-        if (value == null) {
-          this.engine?.input.unsubscribeGlobalCursorEvent(prop, this.id);
-        } else {
-          this.engine?.input.subscribeGlobalCursorEvent(
-            prop,
-            this.id,
-            value.bind(this) as (prop: any) => void,
-            this.engine,
-          );
-        }
-        return true;
-      },
-    });
 
     if (parent) {
       parent.#attachChild(this, false);
@@ -560,6 +550,10 @@ export class BaseObject extends CoreObject {
     return this.animationList[this.animationList.length - 1];
   }
 
+  /**
+   * Unregisters this object and releases its colliders, animations, queued work,
+   * and parent link. Child objects and DOM teardown have separate lifetimes.
+   */
   destroy() {
     this.isDeleteRequested = true;
     for (const collider of [...this.colliderList]) {
@@ -576,10 +570,12 @@ export class BaseObject extends CoreObject {
     this.global.unregisterObject(this);
   }
 
+  /** Reparents a child into this object's public tree while preserving world geometry. */
   appendChild(child: BaseObject) {
     this.#attachChild(child, true);
   }
 
+  /** Detaches a current child from both trees while preserving its world geometry. */
   removeChild(child: BaseObject) {
     if (child.#parent !== this) {
       return;
@@ -610,6 +606,7 @@ export class BaseObject extends CoreObject {
     return request;
   }
 
+  /** Queues DOM teardown in WRITE_2; this does not unregister the logical object. */
   requestDestroy(): FrameTask {
     return this.schedule(() => this.destroyDom(), {
       stage: "WRITE_2",
@@ -634,6 +631,7 @@ export class BaseObject extends CoreObject {
    */
   destroyDom() {}
 
+  /** Parents a collider to this object and registers it with the installed collision engine. */
   addCollider(collider: Collider) {
     if (collider.parent !== this) {
       collider.parent = this;
@@ -647,6 +645,10 @@ export class BaseObject extends CoreObject {
     this.engine.collisionEngine?.addObject(collider);
   }
 
+  /**
+   * Adds an owned animation to the engine's frame processing without starting
+   * playback. Existing owned animations are canceled unless replacement is disabled.
+   */
   addAnimation(
     animation: AnimationInterface,
     options: { replaceExisting?: boolean } = {},
@@ -665,6 +667,7 @@ export class BaseObject extends CoreObject {
     return animation;
   }
 
+  /** Cancels each owned animation and releases this object's ownership references. */
   cancelAnimations() {
     for (const existingAnimation of [...this.animationList]) {
       existingAnimation.requestDelete = true;
@@ -673,6 +676,7 @@ export class BaseObject extends CoreObject {
     }
   }
 
+  /** Drops local ownership without canceling playback or editing the engine's active list. */
   removeAnimationReference(animation: AnimationInterface) {
     this.animationList = this.animationList.filter(
       (anim) => anim !== animation,
@@ -681,10 +685,8 @@ export class BaseObject extends CoreObject {
   }
 
   /**
-   * Convenience method to create and add a sequence of animations to this object.
-   *
-   * @param animations - Array of AnimationInterface objects to play as a sequence
-   * @returns The created sequence animation
+   * Adds a group of animations controlled together, replacing existing owned
+   * animations. The returned group does not start playback automatically.
    */
   async animateSequence(animations: AnimationInterface[]) {
     const { SequenceObject } = await import("./animation");
@@ -695,12 +697,17 @@ export class BaseObject extends CoreObject {
     return this.addAnimation(sequence, { replaceExisting: true });
   }
 
+  /** Returns a fresh wall-clock timestamp for debug rendering. */
   getCurrentStats(): FrameStats {
     return {
       timestamp: Date.now(),
     };
   }
 
+  /**
+   * Registers a world-space point marker under an object-scoped ID. Reusing
+   * that ID replaces its marker; nonpersistent markers expire after a debug frame.
+   */
   addDebugPoint(
     x: number,
     y: number,
@@ -722,6 +729,7 @@ export class BaseObject extends CoreObject {
     };
   }
 
+  /** Registers or replaces a world-space rectangle marker, optionally filled or outlined. */
   addDebugRect(
     x: number,
     y: number,
@@ -751,6 +759,7 @@ export class BaseObject extends CoreObject {
     };
   }
 
+  /** Registers a line between world-space endpoints; stroke and arrow sizes use canvas pixels. */
   addDebugLine(
     x1: number,
     y1: number,
@@ -784,6 +793,7 @@ export class BaseObject extends CoreObject {
     };
   }
 
+  /** Registers or replaces a marker with a world-space center and radius. */
   addDebugCircle(
     x: number,
     y: number,
@@ -807,6 +817,7 @@ export class BaseObject extends CoreObject {
     };
   }
 
+  /** Registers or replaces a text marker anchored at a world-space point. */
   addDebugText(
     x: number,
     y: number,
@@ -830,11 +841,13 @@ export class BaseObject extends CoreObject {
     };
   }
 
+  /** Removes the marker with this object's scoped ID, including persistent markers. */
   clearDebugMarker(id: string) {
     if (!this.engine) return;
     delete this.engine.debugMarkerList[`${this.id}-${id}`];
   }
 
+  /** Removes every marker owned by this object without affecting other objects. */
   clearAllDebugMarkers() {
     if (!this.engine) return;
     for (const marker of Object.values(this.engine.debugMarkerList)) {
@@ -844,6 +857,7 @@ export class BaseObject extends CoreObject {
     }
   }
 
+  /** Rejects a public-tree parent that would make this object its own ancestor. */
   #validateNewParent(parent: BaseObject | null) {
     if (parent === null) {
       return;
@@ -862,6 +876,7 @@ export class BaseObject extends CoreObject {
     }
   }
 
+  /** Removes both public and transform parent links with the requested geometry policy. */
   #detachFromParent(preserveWorld: boolean) {
     if (!this.#parent) {
       return;
@@ -873,6 +888,7 @@ export class BaseObject extends CoreObject {
     this.setTransformParent(null, preserveWorld);
   }
 
+  /** Adopts a child into both trees, optionally preserving its composed world geometry. */
   #attachChild(child: BaseObject, preserveWorld: boolean) {
     child.#validateNewParent(this);
     if (child.#parent === this) {
@@ -885,6 +901,7 @@ export class BaseObject extends CoreObject {
     child.setTransformParent(this, preserveWorld);
   }
 
+  /** Applies a validated public-parent change with an explicit world-preservation policy. */
   #setParent(parent: BaseObject | null, preserveWorld: boolean) {
     this.#validateNewParent(parent);
     if (parent === this.#parent) {
@@ -898,6 +915,7 @@ export class BaseObject extends CoreObject {
     }
   }
 
+  /** Removes public membership while leaving transform parenting intact for reparenting. */
   #detachFromPublicParent() {
     if (!this.#parent) {
       return;
@@ -909,6 +927,7 @@ export class BaseObject extends CoreObject {
   }
 }
 
+/** Removes a finished animation from its owner without canceling other animations. */
 export function detachAnimationFromOwner(animation: AnimationInterface) {
   const owner = animationOwnerMap.get(animation);
   if (!owner) {
@@ -950,6 +969,7 @@ function unapplyInlineTransform(
   });
 }
 
+/** Resolves a measured-stage slot; the default denotes the final read stage. */
 function stageBoxIndex(stage: FrameReadStages | null): number {
   if (stage == "READ_1") return 0;
   if (stage == "READ_2") return 1;
@@ -1048,6 +1068,7 @@ export class ElementObject<
     return this.#inputAlias ?? this.#element;
   }
 
+  /** Routes input and focus through an explicit element instead of the visual root. */
   addInputAlias(element: DomElement): void {
     if (this.#inputAlias === element) {
       return;
@@ -1058,6 +1079,7 @@ export class ElementObject<
     this.engine.input.registerObjectElement(this, element);
   }
 
+  /** Removes the matching alias and restores input routing through the visual root. */
   removeInputAlias(element: DomElement): void {
     if (this.#inputAlias !== element) {
       return;
@@ -1137,6 +1159,7 @@ export class ElementObject<
     return box;
   }
 
+  /** Measures this public object subtree during a read stage, optionally adopting positions. */
   readDomRecursive(
     config: {
       unapplyTransform?: boolean;
@@ -1160,6 +1183,7 @@ export class ElementObject<
     }
   }
 
+  /** Applies authored styles, classes, and data attributes during a legal write stage. */
   writeDom() {
     const currentStage = this.global.currentStage;
 
@@ -1195,6 +1219,7 @@ export class ElementObject<
     super.writeDom();
   }
 
+  /** Paints this object's resolved transform, respecting an explicit style override. */
   writeTransform() {
     const currentStage = this.global.currentStage;
 
@@ -1208,88 +1233,67 @@ export class ElementObject<
       throw new Error("Element is not set");
     }
 
-    let transformStyle = {
-      transform: "",
-    };
-
-    if (this.transformMode == "direct") {
-      transformStyle = {
-        transform: generateTransformString({
-          x: this.worldTransform.x,
-          y: this.worldTransform.y,
-          scaleX: this.worldTransform.scaleX,
-          scaleY: this.worldTransform.scaleY,
-        }),
-      };
-    } else if (this.transformMode == "relative") {
-      const [newX, newY] = [
-        this.worldTransform.x - this.#box.x,
-        this.worldTransform.y - this.#box.y,
-      ];
-      transformStyle = {
-        transform: generateTransformString({
-          x: newX,
-          y: newY,
-          scaleX: this.worldTransform.scaleX,
-          scaleY: this.worldTransform.scaleY,
-        }),
-      };
-    } else if (this.transformMode == "origin") {
-      const origin = this.transformOrigin ?? this.parent;
-      if (!origin) {
-        const [newX, newY] = [
-          this.worldTransform.x - this.#box.x,
-          this.worldTransform.y - this.#box.y,
-        ];
-        transformStyle = {
-          transform: generateTransformString({
-            x: newX,
-            y: newY,
-            scaleX: this.worldTransform.scaleX,
-            scaleY: this.worldTransform.scaleY,
-          }),
-        };
-      } else {
-        if (
-          origin.worldTransform.scaleX === 0 ||
-          origin.worldTransform.scaleY === 0
-        ) {
-          throw new Error(
-            "Cannot write origin transform relative to a zero-scale origin.",
-          );
-        }
-        transformStyle = {
-          transform: generateTransformString({
-            x:
-              (this.worldTransform.x - origin.worldTransform.x) /
-              origin.worldTransform.scaleX,
-            y:
-              (this.worldTransform.y - origin.worldTransform.y) /
-              origin.worldTransform.scaleY,
-            scaleX: this.worldTransform.scaleX / origin.worldTransform.scaleX,
-            scaleY: this.worldTransform.scaleY / origin.worldTransform.scaleY,
-          }),
-        };
-      }
-    } else if (this.transformMode == "none") {
-      transformStyle = {
-        transform: "",
-      };
-    }
+    let transform = this.#resolveTransformStyle();
 
     // If transform is already defined in style, let it take precedence
     if (
       this.#style["transform"] != undefined &&
       this.#style["transform"] != "" &&
-      transformStyle["transform"] != ""
+      transform != ""
     ) {
-      transformStyle["transform"] = this.#style["transform"];
+      transform = this.#style["transform"];
     }
 
-    setDomStyle(this.#element, { ...this.#style, ...transformStyle });
+    setDomStyle(this.#element, { ...this.#style, transform });
     super.writeTransform();
   }
 
+  /**
+   * Resolves CSS translation and scale in the transform mode's coordinate
+   * space. Origin mode falls back to measured-layout-relative positioning.
+   */
+  #resolveTransformStyle(): string {
+    if (
+      this.transformMode !== "direct" &&
+      this.transformMode !== "relative" &&
+      this.transformMode !== "origin"
+    ) {
+      return "";
+    }
+
+    const world = this.worldTransform;
+    if (this.transformMode === "direct") {
+      return generateTransformString(world);
+    }
+
+    const origin =
+      this.transformMode === "origin"
+        ? (this.transformOrigin ?? this.parent)
+        : null;
+    if (!origin) {
+      return generateTransformString({
+        x: world.x - this.#box.x,
+        y: world.y - this.#box.y,
+        scaleX: world.scaleX,
+        scaleY: world.scaleY,
+      });
+    }
+
+    const originWorld = origin.worldTransform;
+    if (originWorld.scaleX === 0 || originWorld.scaleY === 0) {
+      throw new Error(
+        "Cannot write origin transform relative to a zero-scale origin.",
+      );
+    }
+    return generateTransformString({
+      x: (world.x - originWorld.x) / originWorld.scaleX,
+      y: (world.y - originWorld.y) / originWorld.scaleY,
+      scaleX: world.scaleX / originWorld.scaleX,
+      scaleY: world.scaleY / originWorld.scaleY,
+    });
+  }
+
+  /** Paints transform descendants, pruning subtrees whose mode is none. */
   writeTransformRecursive() {
     const currentStage = this.global.currentStage;
     if (!["WRITE_1", "WRITE_2", "WRITE_3", "IDLE"].includes(currentStage)) {
@@ -1307,6 +1311,7 @@ export class ElementObject<
     }
   }
 
+  /** Detaches observers and input routing, optionally removing the owned DOM root. */
   destroyDom(removeElement: boolean = true) {
     const element = this.#element;
     this.detachElement();
@@ -1342,6 +1347,7 @@ export class ElementObject<
     return true;
   }
 
+  /** Replaces observed DOM and registers its input ownership before notifications. */
   #assignElement(element: ElementType) {
     if (this.#element) {
       this.detachElement();

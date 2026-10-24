@@ -1,4 +1,8 @@
 import {
+  distinctHandlersAllow,
+  notifyDistinctHandlers,
+} from "../internal/binding-callbacks";
+import {
   createContext,
   forwardRef,
   useLayoutEffect,
@@ -64,6 +68,7 @@ export interface NodeProps {
   elementProps?: HTMLAttributes<HTMLDivElement>;
 }
 
+/** Binds framework-owned node structure and callback props to one stable mirror. */
 export const Node = forwardRef<NodeMirror, NodeProps>(function Node(
   {
     id,
@@ -125,30 +130,12 @@ export const Node = forwardRef<NodeMirror, NodeProps>(function Node(
       node.remeasureDomGeometry();
     }
     const original = { ...node.callbacks };
-    const invoke = <Event,>(
-      event: Event,
-      ...handlers: Array<((value: Event) => unknown) | undefined>
-    ): void => {
-      const seen = new Set<Function>();
-      for (const handler of handlers) {
-        if (!handler || seen.has(handler)) continue;
-        seen.add(handler);
-        handler(event);
-      }
-    };
-    node.callbacks.canStartDrag = (event) => {
-      const handlers = [
+    node.callbacks.canStartDrag = (event) =>
+      distinctHandlersAllow(
+        event,
         original.canStartDrag,
         latestRef.current.callbacks.canStartDrag,
-      ];
-      const seen = new Set<Function>();
-      for (const handler of handlers) {
-        if (!handler || seen.has(handler)) continue;
-        seen.add(handler);
-        if (handler(event) === false) return false;
-      }
-      return true;
-    };
+      );
     node.callbacks.resolveDragPosition = (event) =>
       latestRef.current.callbacks.resolveDragPosition?.(event) ??
       original.resolveDragPosition?.(event) ?? { x: event.x, y: event.y };
@@ -162,21 +149,25 @@ export const Node = forwardRef<NodeMirror, NodeProps>(function Node(
       return resolver?.(event);
     };
     node.callbacks.onDragStart = (event) =>
-      invoke(
+      notifyDistinctHandlers(
         event,
         original.onDragStart,
         latestRef.current.callbacks.onDragStart,
       );
     node.callbacks.onDrag = (event) =>
-      invoke(event, original.onDrag, latestRef.current.callbacks.onDrag);
+      notifyDistinctHandlers(
+        event,
+        original.onDrag,
+        latestRef.current.callbacks.onDrag,
+      );
     node.callbacks.onSelectionChange = (event) =>
-      invoke(
+      notifyDistinctHandlers(
         event,
         original.onSelectionChange,
         latestRef.current.callbacks.onSelectionChange,
       );
     node.callbacks.onLinesChanged = (event) => {
-      invoke(
+      notifyDistinctHandlers(
         event,
         original.onLinesChanged,
         latestRef.current.callbacks.onLinesChanged,
@@ -184,7 +175,7 @@ export const Node = forwardRef<NodeMirror, NodeProps>(function Node(
       setLineList([...event.lines]);
     };
     node.callbacks.onSizeChange = (event) => {
-      invoke(
+      notifyDistinctHandlers(
         event,
         original.onSizeChange,
         latestRef.current.callbacks.onSizeChange,
@@ -192,7 +183,7 @@ export const Node = forwardRef<NodeMirror, NodeProps>(function Node(
       );
     };
     node.callbacks.onGeometryCommit = (event) =>
-      invoke(
+      notifyDistinctHandlers(
         event,
         original.onGeometryCommit,
         latestRef.current.callbacks.onGeometryCommit,

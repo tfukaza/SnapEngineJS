@@ -34,13 +34,7 @@ class GlobalManager {
   #id: number;
 
   currentStage:
-    | "IDLE"
-    | "READ_1"
-    | "WRITE_1"
-    | "READ_2"
-    | "WRITE_2"
-    | "READ_3"
-    | "WRITE_3";
+    "IDLE" | "READ_1" | "WRITE_1" | "READ_2" | "WRITE_2" | "READ_3" | "WRITE_3";
   queue: RenderQueue;
 
   private constructor() {
@@ -127,64 +121,67 @@ class GlobalManager {
       return; // Already running
     }
 
-    const step = (frameTimestamp: number) => {
-      const timestamp = Date.now();
-      const engines = [...this.#engineObjectTables.keys()];
-      const frame: FrameInfo = Object.freeze({ timestamp: frameTimestamp });
-      for (const engine of engines) {
-        if (this.#engineObjectTables.has(engine)) {
-          engine.processFrame(frame);
-        }
+    this.#animationFrameId = window.requestAnimationFrame(this.#processFrame);
+  }
+
+  /**
+   * Runs one shared frame. Frame subscribers receive the browser's monotonic
+   * timestamp; animation and debug integrations retain the wall-clock timestamp.
+   */
+  #processFrame = (frameTimestamp: number): void => {
+    const timestamp = Date.now();
+    const engines = [...this.#engineObjectTables.keys()];
+    const frame: FrameInfo = Object.freeze({ timestamp: frameTimestamp });
+    for (const engine of engines) {
+      if (this.#engineObjectTables.has(engine)) {
+        engine.processFrame(frame);
       }
+    }
 
-      void (async () => {
-        const drain = async (stage: FrameStages) => {
-          this.currentStage = stage;
-          const batch = this.queue[stage];
-          this.queue[stage] = new Map();
-          for (const engine of this.#engineObjectTables.keys()) {
-            await engine.processStage(stage, batch);
-          }
-        };
+    void this.#processRenderStages(timestamp);
+  };
 
-        await drain("READ_1");
+  /**
+   * Drains render stages in read/write order, with collision and animation
+   * updates placed after their prerequisite geometry has been measured.
+   */
+  async #processRenderStages(timestamp: number): Promise<void> {
+    await this.#drainStage("READ_1");
+    for (const engine of this.#engineObjectTables.keys()) {
+      engine.processCollisions();
+    }
 
-        // Collision detection after READ_1 so colliders have up-to-date positions
-        for (const engine of this.#engineObjectTables.keys()) {
-          engine.processCollisions();
-        }
+    await this.#drainStage("WRITE_1");
+    await this.#drainStage("READ_2");
+    await this.#drainStage("WRITE_2");
+    for (const engine of this.#engineObjectTables.keys()) {
+      engine.processAnimations(timestamp);
+    }
 
-        await drain("WRITE_1");
-        await drain("READ_2");
-        await drain("WRITE_2");
+    await this.#drainStage("READ_3");
+    await this.#drainStage("WRITE_3");
+    this.currentStage = "IDLE";
+    for (const engine of this.#engineObjectTables.keys()) {
+      engine.processPostRender(timestamp);
+    }
 
-        // Animation processing for all engines
-        for (const engine of this.#engineObjectTables.keys()) {
-          engine.processAnimations(timestamp);
-        }
+    this.#animationFrameId =
+      this.#engineObjectTables.size > 0
+        ? window.requestAnimationFrame(this.#processFrame)
+        : null;
+  }
 
-        await drain("READ_3");
-        await drain("WRITE_3");
-
-        this.currentStage = "IDLE";
-
-        // Post-render processing (collisions, debug) for all engines
-        for (const engine of this.#engineObjectTables.keys()) {
-          engine.processPostRender(timestamp);
-        }
-
-        if (this.#engineObjectTables.size > 0) {
-          this.#animationFrameId = window.requestAnimationFrame(step);
-        } else {
-          this.#animationFrameId = null;
-        }
-
-        // When rAF callback ends, and if there are no more Event callbacks,
-        // the browser can begin painting.
-      })();
-    };
-
-    this.#animationFrameId = window.requestAnimationFrame(step);
+  /**
+   * Takes this stage's queue snapshot before executing any tasks. Tasks queued
+   * for the same stage during execution therefore wait until the next frame.
+   */
+  async #drainStage(stage: FrameStages): Promise<void> {
+    this.currentStage = stage;
+    const batch = this.queue[stage];
+    this.queue[stage] = new Map();
+    for (const engine of this.#engineObjectTables.keys()) {
+      await engine.processStage(stage, batch);
+    }
   }
 
   /**
@@ -208,10 +205,12 @@ class GlobalManager {
     return this.#id.toString();
   }
 
+  /** Shared application data; each asset package owns its stored values. */
   get data(): any {
     return this.#data;
   }
 
+  /** Returns the live object table owned by a registered engine. */
   getEngineObjectTable(engine: Engine): Record<string, BaseObject> {
     const table = this.#engineObjectTables.get(engine);
     if (!table) {
@@ -221,6 +220,7 @@ class GlobalManager {
     return table;
   }
 
+  /** Registers an object in its engine's table under its generated ID. */
   registerObject(object: BaseObject): void {
     if (!object.engine) {
       throw new Error("Cannot register an object without an engine.");
@@ -230,6 +230,7 @@ class GlobalManager {
     table[object.id] = object;
   }
 
+  /** Removes an object from its engine's live lookup table. */
   unregisterObject(object: BaseObject): void {
     const table = this.getEngineObjectTable(object.engine);
     delete table[object.id];

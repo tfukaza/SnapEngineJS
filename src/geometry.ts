@@ -89,9 +89,7 @@ export const ZERO_EDGES: Edges = Object.freeze({
   left: 0,
 });
 
-// ---------------------------------------------------------------------------
 // Allocation-free scalar kernels shared with the collision engine.
-// ---------------------------------------------------------------------------
 
 /** @internal Edge-inclusive point containment against scalar bounds. */
 export function pointIntersectsBounds(
@@ -166,9 +164,7 @@ export function rectBoundsIntersectCircle(
   );
 }
 
-// ---------------------------------------------------------------------------
 // Predicates and measures.
-// ---------------------------------------------------------------------------
 
 /** Point/rectangle collision with edge-inclusive containment. */
 export function pointIntersectsRect(point: Point, rect: Rect): boolean {
@@ -271,9 +267,7 @@ export function rectsEqual(a: Rect, b: Rect, tolerance = 0): boolean {
   );
 }
 
-// ---------------------------------------------------------------------------
 // Construction and mapping.
-// ---------------------------------------------------------------------------
 
 /** A frozen copy holding only the point fields of `point`. */
 export function freezePoint(point: Point): Point {
@@ -366,9 +360,7 @@ export function projectRects(
   return rects.map((rect) => projectRect(rect, from, to));
 }
 
-// ---------------------------------------------------------------------------
 // Box model.
-// ---------------------------------------------------------------------------
 
 /** The per-side sum of two edge sets. */
 export function addEdges(a: Edges, b: Edges): Edges {

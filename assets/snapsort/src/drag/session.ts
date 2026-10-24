@@ -17,8 +17,8 @@ import { stageVisualRectBeforeMutation } from "../internal/visual-rect";
 import {
   findHoveredItem,
   findPlacementHoveredItem,
-  type ResolvedDropTarget,
-} from "../algorithm";
+} from "../internal/item-hit-testing";
+import type { ResolvedDropTarget } from "../algorithm";
 import {
   buildDragEndEvent,
   buildDragLocation,
@@ -85,10 +85,10 @@ export interface DropPlacement {
 
 /** @internal Direction-aware size of the whole dragged group, used to size a single group ghost/marker. */
 export interface GroupDimensions {
-  maxW: number;
-  maxH: number;
-  sumW: number;
-  sumH: number;
+  maxWidth: number;
+  maxHeight: number;
+  rowWidth: number;
+  columnHeight: number;
 }
 
 interface DropTargetUpdate {
@@ -103,10 +103,12 @@ interface DropTargetUpdate {
   readonly shouldClear: boolean;
 }
 
+/** Detach the captured location from mutable caller-owned event data. */
 function freezeLocation(location: DragLocation): DragLocation {
   return Object.freeze({ ...location });
 }
 
+/** Create one immutable prospective location and its insertion presentation. */
 function freezePlacement(
   container: Container,
   index: number,
@@ -150,11 +152,12 @@ export class DragSessionController implements DragSession {
 
   /** Status exposed during a logically pre-drop move. */
   get status(): DragSessionStatus {
-    return this.pointerInput?.applyingScheduledMove === true &&
-      this.phase === "dropping" &&
-      !this.cancelled
-      ? "active"
-      : this.phase;
+    const finishingPointerMove =
+      this.pointerInput?.applyingScheduledMove === true;
+    if (finishingPointerMove && this.phase === "dropping" && !this.cancelled) {
+      return "active";
+    }
+    return this.phase;
   }
 
   /** @internal Active pointer input, or null for a direct session. */
@@ -426,104 +429,105 @@ export class DragSessionController implements DragSession {
   // Consecutive margins are represented here; CSS `gap` is not present in
   // per-item boxes and therefore cannot be reconstructed from this snapshot.
   #computeGroupDims(): GroupDimensions {
-    let maxW = 0;
-    let maxH = 0;
-    let sumW = 0;
-    let sumH = 0;
-    let prevBox: BoxModel | null = null;
+    let maxWidth = 0;
+    let maxHeight = 0;
+    let rowWidth = 0;
+    let columnHeight = 0;
+    let previousBox: BoxModel | null = null;
     for (const member of this.items) {
       const box = this.dragBoxFor(member);
-      maxW = Math.max(maxW, box.width);
-      maxH = Math.max(maxH, box.height);
-      const columnGap = prevBox
-        ? Math.max(prevBox.margin.bottom, box.margin.top)
+      maxWidth = Math.max(maxWidth, box.width);
+      maxHeight = Math.max(maxHeight, box.height);
+      const columnGap = previousBox
+        ? Math.max(previousBox.margin.bottom, box.margin.top)
         : 0;
-      const rowGap = prevBox
-        ? Math.max(prevBox.margin.right, box.margin.left)
+      const rowGap = previousBox
+        ? Math.max(previousBox.margin.right, box.margin.left)
         : 0;
-      sumH += box.height + columnGap;
-      sumW += box.width + rowGap;
-      prevBox = box;
+      columnHeight += box.height + columnGap;
+      rowWidth += box.width + rowGap;
+      previousBox = box;
     }
-    return { maxW, maxH, sumW, sumH };
+    return { maxWidth, maxHeight, rowWidth, columnHeight };
   }
 
-  /** Schedules the READ_1/WRITE_1 work for starting a drag; see FlowGhostLifecycle/InsertionMarkerLifecycle for the mode-specific WRITE_1 continuation. */
+  /**
+   * Capture stable measurements in READ_1, then activate the chosen lifecycle
+   * in WRITE_1 so consumers can veto before representation changes begin.
+   */
   begin(): void {
     const item = this.pressedItem;
-    const root = this.root;
-
-    item.schedule(
-      () => {
-        if (this.#isEnded()) return;
-        for (const member of this.items) {
-          const visual = member.readDom({ unapplyTransform: false });
-          this.dragVisualStart.set(member, { x: visual.x, y: visual.y });
-        }
-        const itemVisualStart = this.dragVisualStart.get(item) ?? {
-          x: item.worldTransform.x,
-          y: item.worldTransform.y,
-        };
-        const pointerInput = this.pointerInput;
-        if (pointerInput) {
-          this.visualOffset = {
-            x: pointerInput.start.x - itemVisualStart.x,
-            y: pointerInput.start.y - itemVisualStart.y,
-          };
-        } else {
-          this.#visualStart = freezePoint(itemVisualStart);
-          this.#visualPointer = this.#visualStart;
-          this.visualOffset = { x: 0, y: 0 };
-        }
-        root.readDragSnapshotTree();
-        root.captureDragSnapshotTree();
-        this.groupDims = this.#computeGroupDims();
-        if (this.input.inputType === "direct") {
-          this.input.activate();
-        }
-      },
-      { stage: "READ_1", queueId: `drag-start-offset-${item.id}` },
-    );
-
-    item.schedule(
-      async () => {
-        if (this.#isEnded()) return;
-        let completed = false;
-        try {
-          const vetoed =
-            root.callbacks?.onDragStart?.(buildDragStartEvent(this)) === false;
-          if (vetoed) {
-            this.#clearSessionState();
-            completed = true;
-            return;
-          }
-          this.strategy.lifecycle.validateStart(this);
-
-          this.phase = "active";
-          await this.strategy.lifecycle.dragStart(this);
-          if (this.#isEnded()) {
-            this.#clearSessionState();
-            completed = true;
-            return;
-          }
-          for (const member of this.items) {
-            if (member.element) {
-              member.element.dataset.snapsortDragging = "true";
-            }
-          }
-          completed = true;
-        } finally {
-          if (!completed) this.scheduleErrorFinalizer();
-        }
-      },
-      { stage: "WRITE_1" },
-    );
+    item.schedule(() => this.#captureStartGeometry(), {
+      stage: "READ_1",
+      queueId: `drag-start-offset-${item.id}`,
+    });
+    item.schedule(() => this.#activateLifecycle(), { stage: "WRITE_1" });
   }
 
+  /** Capture world-space pointer offsets and the frozen layout before mutations. */
+  #captureStartGeometry(): void {
+    if (this.#isEnded()) return;
+    const item = this.pressedItem;
+    for (const member of this.items) {
+      const visual = member.readDom({ unapplyTransform: false });
+      this.dragVisualStart.set(member, { x: visual.x, y: visual.y });
+    }
+    const itemVisualStart = this.dragVisualStart.get(item) ?? {
+      x: item.worldTransform.x,
+      y: item.worldTransform.y,
+    };
+    const pointerInput = this.pointerInput;
+    if (pointerInput) {
+      this.visualOffset = {
+        x: pointerInput.start.x - itemVisualStart.x,
+        y: pointerInput.start.y - itemVisualStart.y,
+      };
+    } else {
+      this.#visualStart = freezePoint(itemVisualStart);
+      this.#visualPointer = this.#visualStart;
+      this.visualOffset = { x: 0, y: 0 };
+    }
+    this.root.readDragSnapshotTree();
+    this.root.captureDragSnapshotTree();
+    this.groupDims = this.#computeGroupDims();
+    if (this.input.inputType === "direct") this.input.activate();
+  }
+
+  /** Activate representation only after the root callback accepts the gesture. */
+  async #activateLifecycle(): Promise<void> {
+    if (this.#isEnded()) return;
+    let completed = false;
+    try {
+      const vetoed =
+        this.root.callbacks?.onDragStart?.(buildDragStartEvent(this)) === false;
+      if (vetoed) {
+        this.#clearSessionState();
+        completed = true;
+        return;
+      }
+      this.strategy.lifecycle.validateStart(this);
+      this.phase = "active";
+      await this.strategy.lifecycle.dragStart(this);
+      if (this.#isEnded()) {
+        this.#clearSessionState();
+        completed = true;
+        return;
+      }
+      for (const member of this.items) {
+        if (member.element) member.element.dataset.snapsortDragging = "true";
+      }
+      completed = true;
+    } finally {
+      if (!completed) this.scheduleErrorFinalizer();
+    }
+  }
+
+  /** True after ownership and all pending placement state have been released. */
   #isEnded(): boolean {
     return this.phase === "ended";
   }
 
+  /** Stop direct-input motion without changing its last rendered rectangles. */
   #cancelInputAnimation(): void {
     if (this.input.inputType === "direct") {
       cancelDirectMoveAnimation(this.input);
@@ -591,6 +595,7 @@ export class DragSessionController implements DragSession {
     this.#scheduleFailureFinalizer(shouldFireDragEnd);
   }
 
+  /** Convert a failed active task into a cancellation before deferred cleanup runs. */
   #markFailedDrop(): void {
     if (this.#isEnded()) return;
     this.#cancelInputAnimation();
@@ -601,6 +606,7 @@ export class DragSessionController implements DragSession {
     this.dragTransformSyncAnimation = null;
   }
 
+  /** Release root ownership, snapshots, and transient references after finalization. */
   #clearSessionState(): void {
     this.#cancelInputAnimation();
     this.dragTransformSyncAnimation?.cancel();
@@ -641,6 +647,7 @@ export class DragSessionController implements DragSession {
     this.#fireDragEnd(destination);
   }
 
+  /** Notify the root after cleanup, then restore direct-input focus if requested. */
   #fireDragEnd(destination: DragLocation | null): void {
     fireOptionalMutation(
       this.root,
@@ -653,6 +660,10 @@ export class DragSessionController implements DragSession {
     }
   }
 
+  /**
+   * Queue independent cleanup callbacks so one failed ghost teardown cannot
+   * prevent later cleanup or strand the root's drag ownership.
+   */
   #scheduleFailureFinalizer(shouldFireDragEnd: boolean): void {
     const ghosts = new Set([
       ...this.flowGhostRun,
@@ -759,6 +770,7 @@ export class DragSessionController implements DragSession {
     );
   }
 
+  /** Compare semantic location and visual presentation without committing either. */
   #dropTargetUpdateFor(target: ResolvedDropTarget | null): DropTargetUpdate {
     const lifecycle = this.strategy.lifecycle;
     const previousPlacement = lifecycle.currentPlacement(this);
@@ -804,6 +816,7 @@ export class DragSessionController implements DragSession {
       shouldClear: false,
     };
   }
+  /** Publish a selected transition through its lifecycle before reporting location. */
   async #applyDropTargetUpdate(
     update: DropTargetUpdate,
     updatePointerHover = true,
@@ -811,10 +824,8 @@ export class DragSessionController implements DragSession {
     const lifecycle = this.strategy.lifecycle;
     const { previousPlacement, placement } = update;
     if (!placement) {
-      // No valid candidate anywhere (e.g. the pointer left every drop-eligible
-      // container). The target ghost should not linger over a target that no
-      // longer exists — clear it and report the loss, same as any other
-      // drop-target change.
+      // A lost candidate releases placement feedback and reports the loss
+      // before hover feedback is updated.
       if (update.shouldClear) {
         this.resolvedDropTarget = null;
         await lifecycle.clearPlacement(this);
@@ -859,6 +870,7 @@ export class DragSessionController implements DragSession {
     return prepared;
   }
 
+  /** Notify dependents about participants and affected ordinary destination items. */
   #invalidateVisualGeometry(
     containers: readonly Container[],
     reason: "ghost",
@@ -872,6 +884,7 @@ export class DragSessionController implements DragSession {
     this.root.invalidateVisualGeometry(items, reason);
   }
 
+  /** Publish detached previous/current locations through the root callback. */
   #fireDropTargetChange(
     previous: { container: Container; index: number } | null,
     current: { container: Container; index: number } | null,
@@ -918,11 +931,14 @@ export class DragSessionController implements DragSession {
    */
   #updateHoveredItem(container: Container | null): void {
     const item = this.primaryItem;
-    const nextHovered = container
-      ? this.strategy.mode === "swap"
-        ? findHoveredItem(item, container, this)
-        : findPlacementHoveredItem(item, container, this)
-      : null;
+    let nextHovered: Item | null = null;
+    if (container) {
+      if (this.strategy.mode === "swap") {
+        nextHovered = findHoveredItem(item, container, this);
+      } else {
+        nextHovered = findPlacementHoveredItem(item, container, this);
+      }
+    }
     const previousHovered = this.hoveredItem;
 
     if (previousHovered === nextHovered) {

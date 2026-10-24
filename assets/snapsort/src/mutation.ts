@@ -51,6 +51,7 @@ export async function settleMutation(): Promise<void> {
   await Promise.resolve();
 }
 
+/** Identify the root-owned callback required for the requested structural operation. */
 function missingCallbackError(
   container: Container,
   callback: keyof SnapSortAdapterCallbacks,
@@ -64,6 +65,7 @@ function missingCallbackError(
   );
 }
 
+/** Prefer the root's consumer callback over its adapter implementation. */
 function resolveMutationCallback<Name extends keyof SnapSortAdapterCallbacks>(
   container: Container,
   name: Name,
@@ -81,6 +83,10 @@ type ResolvedItemMoveCallback =
       readonly operation: "insert";
     };
 
+/**
+ * Resolve a semantic move or insert-only projection, preferring consumer handlers
+ * over adapter handlers and preserving that precedence across both operation shapes.
+ */
 function resolveItemMoveCallback(
   container: Container,
 ): ResolvedItemMoveCallback | null {
@@ -103,6 +109,7 @@ function resolveItemMoveCallback(
   return null;
 }
 
+/** Describe the two supported projection callbacks for a semantic item move. */
 function missingItemMoveCallbackError(container: Container): Error {
   const root = container.rootContainer;
   const involving =
@@ -126,6 +133,7 @@ const requiredMutationOperations = {
 
 type RequiredMutationCallback = keyof typeof requiredMutationOperations;
 
+/** Resolve a required structural callback before engine bookkeeping can be changed. */
 function requireMutationCallback<Name extends RequiredMutationCallback>(
   container: Container,
   callback: Name,
@@ -175,6 +183,7 @@ export function assertCanFireGhostMove(container: Container): void {
   requireMutationCallback(container, "onGhostMove");
 }
 
+/** Publish one ordered insertion run through the root's synchronous commit boundary. */
 export function fireItemInsert(
   container: Container,
   items: readonly Item[],
@@ -194,6 +203,7 @@ export function fireItemInsert(
   fireMutation(container, () => onInsert(event));
 }
 
+/** Publish removal of an ordinary item run through the root's commit boundary. */
 export function fireItemRemove(
   container: Container,
   items: readonly Item[],
@@ -277,6 +287,7 @@ export function fireItemSwap(
   fireMutation(a.container, () => onSwap(event));
 }
 
+/** Capture pointer and identity fields for feedback from the hovered item's direct owner. */
 function buildDragItemHoverEvent(
   session: DragSession,
   item: Item,
@@ -299,6 +310,7 @@ function buildDragItemHoverEvent(
 
 type HoverCallback = "onDragItemEnter" | "onDragItemMove" | "onDragItemLeave";
 
+/** Notify the hovered item's direct owner without entering a structural commit. */
 function fireDragItemHover(
   callback: HoverCallback,
   container: Container,
@@ -311,6 +323,7 @@ function fireDragItemHover(
   );
 }
 
+/** Notify the direct owner that this item has become the pointer's hover match. */
 export function fireDragItemEnter(
   container: Container,
   item: Item,
@@ -320,6 +333,7 @@ export function fireDragItemEnter(
   fireDragItemHover("onDragItemEnter", container, item, overItem, session);
 }
 
+/** Notify the direct owner that the current hover match received another pointer move. */
 export function fireDragItemMove(
   container: Container,
   item: Item,
@@ -329,6 +343,7 @@ export function fireDragItemMove(
   fireDragItemHover("onDragItemMove", container, item, overItem, session);
 }
 
+/** Notify the direct owner that its item is no longer the pointer's hover match. */
 export function fireDragItemLeave(
   container: Container,
   item: Item,
@@ -338,6 +353,7 @@ export function fireDragItemLeave(
   fireDragItemHover("onDragItemLeave", container, item, overItem, session);
 }
 
+/** Publish a state-owned ghost insertion through its destination root's commit boundary. */
 export function fireGhostInsert(
   ghostItem: Item,
   beforeElement: HTMLElement | null,
@@ -350,6 +366,7 @@ export function fireGhostInsert(
   fireMutation(container, () => onInsert(event));
 }
 
+/** Publish a ghost location or presentation change using its previous and next states. */
 export function fireGhostMove(
   previous: GhostState,
   next: GhostState,
@@ -361,6 +378,7 @@ export function fireGhostMove(
   fireMutation(container, () => onMove(event));
 }
 
+/** Publish removal through the owner retained in the ghost's last emitted state. */
 export function fireGhostRemove(ghostItem: Item): void {
   const state = ghostItem.ghostState;
   if (!state) throw new Error("SnapSort: ghost has no state.");

@@ -18,6 +18,7 @@ type FrameSubscription = {
   unsubscribe: () => void;
 };
 
+/** Detects returned thenables so rejection reporting does not delay a frame. */
 function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   return (
     ((typeof value === "object" && value !== null) ||
@@ -78,6 +79,7 @@ export class EngineFrameController implements FrameController {
     return subscription.unsubscribe;
   }
 
+  /** Delivers a subscription snapshot synchronously, isolating each consumer's errors. */
   processFrame(frame: FrameInfo): void {
     if (this.#controller.signal.aborted) return;
 
@@ -100,6 +102,7 @@ export class EngineFrameController implements FrameController {
     }
   }
 
+  /** Aborts the controller once and releases every external abort listener. */
   destroy(): void {
     if (this.#controller.signal.aborted) return;
 

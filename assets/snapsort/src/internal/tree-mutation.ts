@@ -4,6 +4,7 @@ import type { DragLocation } from "../events";
 import { Item } from "../item";
 import { assertPlacementItemIdsUnique } from "./tree-state";
 
+/** Remove one item from sortable order without changing engine or DOM parentage. */
 function removeFromOrder(container: Item, item: Item): void {
   const index = container.itemOrderedList.indexOf(item);
   if (index !== -1) container.itemOrderedList.splice(index, 1);

@@ -1,0 +1,122 @@
+[test]
+root = "tests/ut"
+
+# Preserve the existing code-lint policy; semicolon/indentation checks use bun fmt.
+[lint.rules]
+"@typescript-eslint/no-explicit-any" = "off"
+"@typescript-eslint/no-unused-vars" = [
+  "error",
+  { args = "all", argsIgnorePattern = "^_", caughtErrors = "all", caughtErrorsIgnorePattern = "^_", destructuredArrayIgnorePattern = "^_", varsIgnorePattern = "^_", ignoreRestSiblings = true },
+]
+"@typescript-eslint/ban-ts-comment" = "error"
+"@typescript-eslint/ban-types" = "error"
+"no-array-constructor" = "off"
+"@typescript-eslint/no-array-constructor" = "error"
+"@typescript-eslint/no-duplicate-enum-values" = "error"
+"@typescript-eslint/no-extra-non-null-assertion" = "error"
+"no-loss-of-precision" = "off"
+"@typescript-eslint/no-loss-of-precision" = [
+  "error",
+  { ignoreDecimals = false },
+]
+"@typescript-eslint/no-misused-new" = "error"
+"@typescript-eslint/no-namespace" = [
+  "error",
+  { allowDeclarations = false, allowDefinitionFiles = true },
+]
+"@typescript-eslint/no-non-null-asserted-optional-chain" = "error"
+"@typescript-eslint/no-this-alias" = "error"
+"@typescript-eslint/no-unnecessary-type-constraint" = "error"
+"@typescript-eslint/no-unsafe-declaration-merging" = "error"
+"no-unused-vars" = "off"
+"@typescript-eslint/no-var-requires" = "error"
+"@typescript-eslint/prefer-as-const" = "error"
+"@typescript-eslint/triple-slash-reference" = "error"
+"constructor-super" = "off"
+"getter-return" = "off"
+"no-const-assign" = "off"
+"no-dupe-args" = "off"
+"no-dupe-class-members" = "off"
+"no-dupe-keys" = "off"
+"no-func-assign" = "off"
+"no-import-assign" = "off"
+"no-new-symbol" = "off"
+"no-new-native-nonconstructor" = "off"
+"no-obj-calls" = "off"
+"no-redeclare" = "off"
+"no-setter-return" = "off"
+"no-this-before-super" = "off"
+"no-undef" = "off"
+"no-unreachable" = "off"
+"no-unsafe-negation" = "off"
+"no-var" = "error"
+"prefer-const" = "error"
+"prefer-rest-params" = "error"
+"prefer-spread" = "error"
+"for-direction" = "error"
+"no-async-promise-executor" = "error"
+"no-case-declarations" = "error"
+"no-class-assign" = "error"
+"no-compare-neg-zero" = "error"
+"no-cond-assign" = "error"
+"no-constant-condition" = "error"
+"no-control-regex" = "error"
+"no-debugger" = "error"
+"no-delete-var" = "error"
+"no-dupe-else-if" = "error"
+"no-duplicate-case" = "error"
+"no-empty" = "error"
+"no-empty-character-class" = "error"
+"no-empty-pattern" = ["error", { allowObjectPatternsAsParameters = false }]
+"no-ex-assign" = "error"
+"no-extra-boolean-cast" = "error"
+"no-fallthrough" = ["error", { commentPattern = "(?i:falls?\\s?through)" }]
+"no-global-assign" = "error"
+"no-inner-declarations" = "error"
+"no-invalid-regexp" = "error"
+"no-irregular-whitespace" = [
+  "error",
+  { skipComments = false, skipStrings = true, skipRegExps = false, skipTemplates = false, skipJSXText = false },
+]
+"no-misleading-character-class" = "error"
+"no-nonoctal-decimal-escape" = "error"
+"no-octal" = "error"
+"no-prototype-builtins" = "error"
+"no-regex-spaces" = "error"
+"no-self-assign" = "error"
+"no-shadow-restricted-names" = "error"
+"no-sparse-arrays" = "error"
+"no-unexpected-multiline" = "error"
+"no-unsafe-finally" = "error"
+"no-unsafe-optional-chaining" = "error"
+"no-unused-labels" = "error"
+"no-useless-backreference" = "error"
+"no-useless-catch" = "error"
+"no-useless-escape" = "error"
+"no-with" = "error"
+"require-yield" = "error"
+"use-isnan" = "error"
+"valid-typeof" = "error"
+
+# New Bun recommendations are a separate policy decision.
+"no-constant-binary-expression" = "off"
+"react/jsx-key" = "off"
+"@typescript-eslint/no-unused-expressions" = "off"
+"no-empty-static-block" = "off"
+"no-unassigned-vars" = "off"
+"no-unused-private-class-members" = "off"
+"no-useless-assignment" = "off"
+"preserve-caught-error" = "off"
+"@typescript-eslint/no-empty-object-type" = "off"
+"@typescript-eslint/no-unsafe-function-type" = "off"
+"@typescript-eslint/no-wrapper-object-types" = "off"
+"@typescript-eslint/prefer-namespace-keyword" = "off"
+"bun:test/no-disabled-tests" = "off"
+"bun:test/no-export" = "off"
+"bun:test/no-focused-tests" = "off"
+"bun:test/valid-describe-callback" = "off"
+"bun:test/valid-expect" = "off"
+"bun:test/valid-expect-in-promise" = "off"
+"react/jsx-uses-react" = "off"
+"react-hooks/rules-of-hooks" = "off"
+"react-hooks/exhaustive-deps" = "off"

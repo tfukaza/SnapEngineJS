@@ -25,3 +25,19 @@ export interface ItemSnapshot<T> extends LayoutNode<ItemSnapshot<T>> {
   box: ElementBox;
   children: ItemSnapshot<T>[];
 }
+
+/**
+ * Index a captured tree by its live values without changing any snapshot.
+ * The index is local to one prediction pass and preserves snapshot identity.
+ */
+export function indexSnapshotItems<T>(
+  root: ItemSnapshot<T>,
+): Map<T, ItemSnapshot<T>> {
+  const byItem = new Map<T, ItemSnapshot<T>>();
+  const visit = (snapshot: ItemSnapshot<T>) => {
+    byItem.set(snapshot.value, snapshot);
+    for (const child of snapshot.children) visit(child);
+  };
+  visit(root);
+  return byItem;
+}

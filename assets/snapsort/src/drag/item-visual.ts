@@ -94,14 +94,11 @@ export async function startItemVisual(session: DragSession): Promise<void> {
 
   fireMutation(session.root, () => {
     plan.forEach(({ member, container, liveIndex, box, rect }) => {
-      const ghost = member.createGhostItem(
-        session,
-        {
-          type: "source-spacer",
-          location: buildGhostSlotLocation(container, liveIndex),
-          rect,
-        },
-      );
+      const ghost = member.createGhostItem(session, {
+        type: "source-spacer",
+        location: buildGhostSlotLocation(container, liveIndex),
+        rect,
+      });
       session.sourceGhostRun.push(ghost);
       if (session.sourceGhostRun.length === 1) {
         session.ghostsByChannel.set("source", ghost);
@@ -219,38 +216,31 @@ export async function stopDragVisual(session: DragSession): Promise<void> {
 
 /** @internal Reattach a detached run to its pre-handoff participant locations. */
 export function restoreActiveItems(session: DragSession): void {
-  const byContainer = new Map<Container, number[]>();
+  const byContainer = new Map<
+    Container,
+    Array<{ item: Item; sourceIndex: number }>
+  >();
   const placements: ItemPlacement[] = [];
-  session.items.forEach((_, i) => {
-    const source = session.activeSources[i];
-    if (!source) return;
-    const indices = byContainer.get(source.container) ?? [];
-    indices.push(i);
-    byContainer.set(source.container, indices);
-    const member = session.items[i];
+  for (const [participantIndex, member] of session.items.entries()) {
+    const source = session.activeSources[participantIndex];
+    if (!source) continue;
+    const members = byContainer.get(source.container) ?? [];
+    members.push({ item: member, sourceIndex: source.index });
+    byContainer.set(source.container, members);
     if (!member.parent) {
       placements.push({ container: source.container, item: member });
     }
-  });
+  }
   assertCanPlaceItems(placements);
-  for (const [container, indices] of byContainer) {
-    indices
-      .slice()
-      .sort(
-        (a, b) =>
-          session.activeSources[a].index - session.activeSources[b].index,
-      )
-      .forEach((i) => {
-        const member = session.items[i];
-        if (member.parent) return;
-        placeItemAtUnchecked(
-          container,
-          member,
-          Math.min(
-            session.activeSources[i].index,
-            container.itemOrderedList.length,
-          ),
-        );
-      });
+  for (const [container, members] of byContainer) {
+    members.sort((a, b) => a.sourceIndex - b.sourceIndex);
+    for (const { item, sourceIndex } of members) {
+      if (item.parent) continue;
+      placeItemAtUnchecked(
+        container,
+        item,
+        Math.min(sourceIndex, container.itemOrderedList.length),
+      );
+    }
   }
 }

@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { center } from "../../../helpers/snapsort-fixtures";
+import { center } from "../../../shared/snapsort";
+import { writeJson } from "../../shared/artifacts";
+import { installSnapsortTrace } from "../_support/diagnostics";
 import {
   compressedSpacerStates,
   demoBoxByHeading,
@@ -10,14 +12,12 @@ import {
   expectSpacerAlignedAfterPrevious,
   expectSpacerNearDragged,
   expectStableDrag,
-  installSnapsortTrace,
   itemByText,
   itemByTextIn,
   itemRect,
-  writeJson,
 } from "../_support/drag-harness";
 
-test.describe("Snapsort drag-start snapshot layout", () => {
+test.describe("Stable placement feedback", { tag: "@layout" }, () => {
   test.beforeEach(async ({ page }) => {
     await installSnapsortTrace(page);
   });

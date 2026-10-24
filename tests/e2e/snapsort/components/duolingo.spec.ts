@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { writeJson } from "../../shared/artifacts";
+import { nextFrame, waitForAnimations } from "../../shared/frames";
 
 type ConsoleEntry = {
   type: string;
@@ -20,11 +20,6 @@ type DragSample = {
   answerTexts: string[];
   bankTexts: string[];
 };
-
-async function writeJson(path: string, value: unknown) {
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, JSON.stringify(value, null, 2));
-}
 
 async function gotoDemo(page: Page) {
   await page.goto("/?demo=snapsort_duolingo", { waitUntil: "networkidle" });
@@ -132,12 +127,12 @@ async function dragTileToContainer(
       start.x + (end.x - start.x) * t,
       start.y + (end.y - start.y) * t,
     );
-    await page.waitForTimeout(16);
+    await nextFrame(page);
     samples.push(await collectSample(page, step));
   }
 
   await page.mouse.up();
-  await page.waitForTimeout(220);
+  await waitForAnimations(page);
   return samples;
 }
 
@@ -155,7 +150,7 @@ async function dragTileToLiveTile(
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(start.x + 6, start.y);
-  await page.waitForTimeout(80);
+  await waitForAnimations(page);
 
   const targetBox = await rect(target);
   const targetCenter = center(targetBox);
@@ -170,12 +165,12 @@ async function dragTileToLiveTile(
       start.x + (end.x - start.x) * t,
       start.y + (end.y - start.y) * t,
     );
-    await page.waitForTimeout(16);
+    await nextFrame(page);
     samples.push(await collectSample(page, step));
   }
 
   await page.mouse.up();
-  await page.waitForTimeout(220);
+  await waitForAnimations(page);
   return samples;
 }
 
@@ -300,10 +295,10 @@ test.describe("SnapSort Kiokun sentence builder demo", () => {
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
     await page.mouse.move(start.x + 8, start.y);
-    await page.waitForTimeout(60);
+    await waitForAnimations(page);
     await page.mouse.move(end.x, end.y);
     await page.mouse.up();
-    await page.waitForTimeout(260);
+    await waitForAnimations(page);
 
     await expect(answer.locator(".tile")).toContainText(["毎朝"]);
     await expectCleanConsole(
@@ -329,7 +324,7 @@ test.describe("SnapSort Kiokun sentence builder demo", () => {
     await bank.getByRole("button", { name: "私" }).click();
     await bank.getByRole("button", { name: "は" }).click();
     await expect(answer.locator(".tile")).toHaveText(["私", "は"]);
-    await page.waitForTimeout(260);
+    await waitForAnimations(page);
 
     const source = tileIn(answer, "私");
     const samples = await dragTileToContainer(page, source, bank, {

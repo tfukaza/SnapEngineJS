@@ -1,4 +1,4 @@
-import { Container } from "./container";
+import type { Container } from "./container";
 import type { Item } from "./item";
 import type {
   GhostInsertEvent,
@@ -14,20 +14,36 @@ import type {
 import { sameInsertionMarkerPresentation } from "./insertion-geometry";
 import { isFlowSpacerState } from "./internal/flow-slots";
 import type { ItemId } from "./snapshot";
+import {
+  assertItemId,
+  indexRenderTree,
+  materializeEntries,
+  ordinaryEntries,
+  ghostStates,
+  setTreeEntries,
+  applyTreeUpdates,
+  requireTreeForContainer,
+  assertNoGhosts,
+  assertSubtreeHasNoGhosts,
+  assertNoSelectedAncestor,
+  assertDestinationOutsideSelection,
+  type GhostRecord,
+  type RenderTreeIndex,
+} from "./internal/render-tree";
 
 /** One framework-owned sortable collection under one independent root. */
 export interface RenderTree<T> {
   readonly entries: readonly RenderEntry<T>[];
 }
 
-type OrdinaryRenderEntry<T> = {
+export type OrdinaryRenderEntry<T> = {
   readonly isGhost: false;
   readonly itemId: ItemId;
   readonly value: T;
   readonly childTree: RenderTree<T> | null;
 };
 
-type GhostRenderEntry = {
+export type GhostRenderEntry = {
   readonly isGhost: true;
   readonly itemId: ItemId;
   readonly ghost: GhostState;
@@ -47,45 +63,9 @@ export type RenderTreeEvent =
   | ItemSwapEvent
   | RenderTreeItemRemoveEvent;
 
-type FlowSpacerState = Extract<
-  GhostState,
-  { type: "source-spacer" | "target-spacer" }
->;
-
-interface ItemRecord<T> {
-  readonly entry: OrdinaryRenderEntry<T>;
-  readonly tree: RenderTree<T>;
-  readonly index: number;
-}
-
-interface GhostRecord<T> {
-  readonly entry: GhostRenderEntry;
-  readonly tree: RenderTree<T>;
-}
-
 interface GhostTransition<T> {
   readonly record: GhostRecord<T>;
   readonly next: GhostState;
-}
-
-interface TreeParent<T> {
-  readonly tree: RenderTree<T>;
-  readonly entry: OrdinaryRenderEntry<T>;
-}
-
-interface RenderTreeIndex<T> {
-  readonly root: RenderTree<T>;
-  readonly expectedRoot: Container | null;
-  readonly childTreesByItemId: Map<ItemId, RenderTree<T>>;
-  readonly itemsById: Map<ItemId, ItemRecord<T>>;
-  readonly ghostsById: Map<ItemId, GhostRecord<T>[]>;
-  readonly parentByTree: Map<RenderTree<T>, TreeParent<T> | null>;
-}
-
-function assertItemId(itemId: unknown): asserts itemId is ItemId {
-  if (typeof itemId !== "string" || itemId.length === 0) {
-    throw new TypeError("SnapSort: itemId must be a non-empty string.");
-  }
 }
 
 /** Create one ordinary render entry. A non-null child tree renders a Container. */
@@ -119,7 +99,10 @@ export function createRenderEntries<T>(
   });
 }
 
-/** Create one framework-owned render tree. */
+/**
+ * Copies the initial entry list and validates one framework-owned tree. Values,
+ * entries, and child collections retain their identities and are not deep-frozen.
+ */
 export function createRenderTree<T = never>(
   entries: readonly OrdinaryRenderEntry<T>[] = [],
 ): RenderTree<T> {
@@ -130,6 +113,7 @@ export function createRenderTree<T = never>(
   return tree;
 }
 
+/** Compares ghost owners and slot positions without comparing render geometry. */
 function sameLocation(
   a: GhostState["location"],
   b: GhostState["location"],
@@ -138,6 +122,7 @@ function sameLocation(
   return a.type === "overlay" || (b.type === "slot" && a.index === b.index);
 }
 
+/** Reports whether a marker has the same destination and visible presentation. */
 function sameInsertionMarkerStatePresentation(
   a: InsertionMarkerState,
   b: InsertionMarkerState,
@@ -148,6 +133,7 @@ function sameInsertionMarkerStatePresentation(
   );
 }
 
+/** Rejects an event whose destination disagrees with the supplied ghost state. */
 function assertGhostAtLocation(
   ghost: GhostState,
   location: GhostState["location"],
@@ -159,6 +145,7 @@ function assertGhostAtLocation(
   }
 }
 
+/** Validates a move's recorded source and stable ghost identity. */
 function assertSameGhost(
   previous: GhostState,
   next: GhostState,
@@ -172,6 +159,7 @@ function assertSameGhost(
   assertSameGhostIdentity(previous, next);
 }
 
+/** Rejects replacing a ghost's kind, runtime item, or owning session during a move. */
 function assertSameGhostIdentity(previous: GhostState, next: GhostState): void {
   if (
     previous.type !== next.type ||
@@ -184,335 +172,8 @@ function assertSameGhostIdentity(previous: GhostState, next: GhostState): void {
   }
 }
 
-function indexRenderTree<T>(
-  root: RenderTree<T>,
-  expectedRoot: Container | null,
-  removableDuplicateGhostId: ItemId | null,
-): RenderTreeIndex<T> {
-  if (expectedRoot && expectedRoot.rootContainer !== expectedRoot) {
-    throw new Error(
-      "SnapSort: a RenderTree event root must be an independent root Container.",
-    );
-  }
-
-  const childTreesByItemId = new Map<ItemId, RenderTree<T>>();
-  const itemsById = new Map<ItemId, ItemRecord<T>>();
-  const ghostsById = new Map<ItemId, GhostRecord<T>[]>();
-  const parentByTree = new Map<RenderTree<T>, TreeParent<T> | null>();
-
-  const visit = (tree: RenderTree<T>, parent: TreeParent<T> | null): void => {
-    if (parentByTree.has(tree)) {
-      throw new Error(
-        "SnapSort: a RenderTree cannot be reused or contain a recursive cycle.",
-      );
-    }
-    parentByTree.set(tree, parent);
-
-    tree.entries.forEach((entry, index) => {
-      assertItemId(entry.itemId);
-      if (entry.isGhost) {
-        if (entry.itemId !== entry.ghost.ghostItemId) {
-          throw new Error(
-            `SnapSort: ghost entry "${entry.itemId}" does not match its GhostState ID.`,
-          );
-        }
-        if (itemsById.has(entry.itemId)) {
-          throw new Error(
-            `SnapSort: duplicate RenderEntry ID "${entry.itemId}".`,
-          );
-        }
-        const records = ghostsById.get(entry.itemId) ?? [];
-        records.push({ entry, tree });
-        ghostsById.set(entry.itemId, records);
-        return;
-      }
-
-      if (itemsById.has(entry.itemId) || ghostsById.has(entry.itemId)) {
-        throw new Error(`SnapSort: duplicate Item ID "${entry.itemId}".`);
-      }
-      itemsById.set(entry.itemId, { entry, tree, index });
-      if (entry.childTree) {
-        childTreesByItemId.set(entry.itemId, entry.childTree);
-        visit(entry.childTree, { tree, entry });
-      }
-    });
-  };
-
-  visit(root, null);
-
-  if (
-    expectedRoot &&
-    (itemsById.has(expectedRoot.itemId) || ghostsById.has(expectedRoot.itemId))
-  ) {
-    throw new Error(
-      `SnapSort: root Container Item ID "${expectedRoot.itemId}" collides with a RenderEntry ID.`,
-    );
-  }
-
-  for (const [id, records] of ghostsById) {
-    if (records.length <= 1 || id === removableDuplicateGhostId) continue;
-    throw new Error(`SnapSort: ghost "${id}" appears more than once.`);
-  }
-
-  const index: RenderTreeIndex<T> = {
-    root,
-    expectedRoot,
-    childTreesByItemId,
-    itemsById,
-    ghostsById,
-    parentByTree,
-  };
-
-  if (expectedRoot) {
-    for (const [id, records] of ghostsById) {
-      if (id === removableDuplicateGhostId) continue;
-      for (const record of records) {
-        const owner = requireTreeForContainer(
-          index,
-          record.entry.ghost.location.container,
-        );
-        if (owner !== record.tree) {
-          throw new Error(
-            `SnapSort: ghost "${id}" belongs to a different Container.`,
-          );
-        }
-      }
-    }
-  }
-
-  return index;
-}
-
-function materializeFlowSpacers<T>(
-  entries: readonly RenderEntry<T>[],
-  ghosts: readonly FlowSpacerState[],
-  draggedIds: ReadonlySet<ItemId>,
-  renderGhost: (ghost: GhostState) => GhostRenderEntry,
-): RenderEntry<T>[] {
-  if (ghosts.length === 0) return [...entries];
-
-  const slotsByIndex = new Map<number, FlowSpacerState>();
-  for (const ghost of ghosts) {
-    const index = ghost.location.index;
-    if (!Number.isInteger(index) || index < 0) {
-      throw new Error(
-        `SnapSort: ghost "${ghost.ghostItemId}" has invalid slot ${String(index)}.`,
-      );
-    }
-    const previous = slotsByIndex.get(index);
-    if (previous) {
-      throw new Error(
-        `SnapSort: ghosts "${previous.ghostItemId}" and "${ghost.ghostItemId}" share slot ${index}.`,
-      );
-    }
-    slotsByIndex.set(index, ghost);
-  }
-
-  const result: RenderEntry<T>[] = [];
-  let slotIndex = 0;
-  const appendGhostsAtCurrentSlot = (): void => {
-    let ghost = slotsByIndex.get(slotIndex);
-    while (ghost) {
-      slotsByIndex.delete(slotIndex);
-      result.push(renderGhost(ghost));
-      slotIndex += 1;
-      ghost = slotsByIndex.get(slotIndex);
-    }
-  };
-
-  for (const entry of entries) {
-    const occupiesFlowSlot = entry.isGhost || !draggedIds.has(entry.itemId);
-    if (!occupiesFlowSlot) {
-      result.push(entry);
-      continue;
-    }
-    appendGhostsAtCurrentSlot();
-    result.push(entry);
-    slotIndex += 1;
-  }
-  appendGhostsAtCurrentSlot();
-
-  const unreachable = slotsByIndex.values().next().value;
-  if (unreachable) {
-    throw new Error(
-      `SnapSort: ghost "${unreachable.ghostItemId}" has invalid slot ${String(unreachable.location.index)}.`,
-    );
-  }
-  return result;
-}
-
-function createGhostRenderEntry(ghost: GhostState): GhostRenderEntry {
-  return {
-    isGhost: true,
-    itemId: ghost.ghostItemId,
-    ghost,
-  };
-}
-
-function ordinaryEntries<T>(
-  entries: readonly RenderEntry<T>[],
-): OrdinaryRenderEntry<T>[] {
-  return entries.filter(
-    (entry): entry is OrdinaryRenderEntry<T> => !entry.isGhost,
-  );
-}
-
-function ghostStates<T>(entries: readonly RenderEntry<T>[]): GhostState[] {
-  return entries
-    .filter((entry): entry is GhostRenderEntry => entry.isGhost)
-    .map((entry) => entry.ghost);
-}
-
-function materializeEntries<T>(
-  index: RenderTreeIndex<T>,
-  tree: RenderTree<T>,
-  items: readonly OrdinaryRenderEntry<T>[],
-  ghosts: readonly GhostState[],
-): RenderEntry<T>[] {
-  for (const ghost of ghosts) {
-    if (requireTreeForContainer(index, ghost.location.container) !== tree) {
-      throw new Error(
-        `SnapSort: ghost "${ghost.ghostItemId}" belongs to a different Container.`,
-      );
-    }
-  }
-
-  const slots = ghosts.filter(isFlowSpacerState);
-  const existingGhosts = new Map<ItemId, GhostRenderEntry>();
-  for (const entry of tree.entries) {
-    if (entry.isGhost) existingGhosts.set(entry.itemId, entry);
-  }
-  const renderGhost = (ghost: GhostState): GhostRenderEntry => {
-    const existing = existingGhosts.get(ghost.ghostItemId);
-    return existing?.ghost === ghost ? existing : createGhostRenderEntry(ghost);
-  };
-  const draggedIds = new Set<ItemId>();
-  const representedSessions = new Set<GhostState["session"]>();
-  for (const ghost of slots) {
-    if (representedSessions.has(ghost.session)) continue;
-    representedSessions.add(ghost.session);
-    for (const id of ghost.itemIds) draggedIds.add(id);
-  }
-
-  const sourceSpacers = slots.filter(
-    (ghost): ghost is Extract<GhostState, { type: "source-spacer" }> =>
-      ghost.type === "source-spacer",
-  );
-  const targetSpacers = slots.filter(
-    (ghost): ghost is Extract<GhostState, { type: "target-spacer" }> =>
-      ghost.type === "target-spacer",
-  );
-  let result = materializeFlowSpacers(
-    items,
-    sourceSpacers,
-    draggedIds,
-    renderGhost,
-  );
-  result = materializeFlowSpacers(
-    result,
-    targetSpacers,
-    draggedIds,
-    renderGhost,
-  );
-
-  for (const ghost of ghosts) {
-    if (isFlowSpacerState(ghost)) continue;
-    result.push(renderGhost(ghost));
-  }
-  return result;
-}
-
-function sameEntries<T>(
-  a: readonly RenderEntry<T>[],
-  b: readonly RenderEntry<T>[],
-): boolean {
-  return a.length === b.length && a.every((entry, index) => entry === b[index]);
-}
-
-function setTreeEntries<T>(
-  updates: Map<RenderTree<T>, readonly RenderEntry<T>[]>,
-  tree: RenderTree<T>,
-  entries: readonly RenderEntry<T>[],
-): void {
-  if (sameEntries(tree.entries, entries)) {
-    updates.delete(tree);
-    return;
-  }
-  updates.set(tree, entries);
-}
-
-function applyTreeUpdates<T>(
-  tree: RenderTree<T>,
-  updates: ReadonlyMap<RenderTree<T>, readonly RenderEntry<T>[]>,
-): RenderTree<T> {
-  const directEntries = updates.get(tree) ?? tree.entries;
-  let childChanged = false;
-  const rebuiltEntries = directEntries.map((entry): RenderEntry<T> => {
-    if (entry.isGhost || entry.childTree === null) return entry;
-    const childTree = applyTreeUpdates(entry.childTree, updates);
-    if (childTree === entry.childTree) return entry;
-    childChanged = true;
-    return { ...entry, childTree };
-  });
-  const nextEntries = childChanged ? rebuiltEntries : directEntries;
-
-  if (nextEntries === tree.entries) return tree;
-  return { entries: nextEntries };
-}
-
-function requireTreeForContainer<T>(
-  index: RenderTreeIndex<T>,
-  container: Container,
-): RenderTree<T> {
-  const expectedRoot = index.expectedRoot;
-  if (expectedRoot === null) {
-    throw new Error(
-      "SnapSort: runtime Container routing requires an event root.",
-    );
-  }
-  if (container === expectedRoot) return index.root;
-  if (container.rootContainer !== expectedRoot) {
-    throw new Error(
-      `SnapSort: Container "${container.name}" belongs to a different independent root than this event.`,
-    );
-  }
-
-  const itemId = container.itemId;
-  const tree = index.childTreesByItemId.get(itemId);
-  if (tree) return tree;
-  if (index.itemsById.has(itemId)) {
-    throw new Error(
-      `SnapSort: Container "${container.name}" uses Item ID "${itemId}", but that entry has no child RenderTree.`,
-    );
-  }
-  throw new Error(
-    `SnapSort: Container "${container.name}" with Item ID "${itemId}" is not represented within this RenderTree.`,
-  );
-}
-
-function assertNoGhosts<T>(tree: RenderTree<T>, operation: string): void {
-  if (tree.entries.some((entry) => entry.isGhost)) {
-    throw new Error(
-      `SnapSort: cannot ${operation} while the involved Container still renders ghosts.`,
-    );
-  }
-}
-
-function assertSubtreeHasNoGhosts<T>(
-  tree: RenderTree<T> | null,
-  operation: string,
-): void {
-  if (tree === null) return;
-  assertNoGhosts(tree, operation);
-  for (const entry of tree.entries) {
-    if (!entry.isGhost) assertSubtreeHasNoGhosts(entry.childTree, operation);
-  }
-}
-
-function assertItemRun(
-  event: ItemMoveEvent | ItemRemoveEvent,
-  expectsSources: boolean,
-): void {
+/** Validates the event's ordered item identities and parallel source fields. */
+function assertItemRun(event: ItemMoveEvent | ItemRemoveEvent): void {
   if (
     event.itemIds.length === 0 ||
     event.itemId !== event.itemIds[0] ||
@@ -528,7 +189,7 @@ function assertItemRun(
   ) {
     throw new Error("SnapSort: item event run fields must be parallel.");
   }
-  if (expectsSources && "froms" in event) {
+  if ("froms" in event) {
     if (
       event.froms.length !== event.itemIds.length ||
       event.from.container !== event.froms[0].container ||
@@ -554,6 +215,7 @@ function assertItemRun(
   });
 }
 
+/** Validates root ownership, allowing a detached item only during removal callbacks. */
 function assertItemEventRoot(
   item: Item,
   expectedRoot: Container,
@@ -573,6 +235,7 @@ function assertItemEventRoot(
   );
 }
 
+/** Checks every event participant against the independent root that owns the event. */
 function assertEventItemRoots(
   event: RenderTreeEvent,
   expectedRoot: Container,
@@ -602,42 +265,7 @@ function assertEventItemRoots(
   }
 }
 
-function assertNoSelectedAncestor<T>(
-  selectedIds: ReadonlySet<ItemId>,
-  records: readonly ItemRecord<T>[],
-  index: RenderTreeIndex<T>,
-): void {
-  for (const record of records) {
-    let parent = index.parentByTree.get(record.tree) ?? null;
-    while (parent) {
-      if (selectedIds.has(parent.entry.itemId)) {
-        throw new Error(
-          "SnapSort: one item event cannot include both a container entry and its descendant.",
-        );
-      }
-      parent = index.parentByTree.get(parent.tree) ?? null;
-    }
-  }
-}
-
-function assertDestinationOutsideSelection<T>(
-  destination: RenderTree<T>,
-  selectedIds: ReadonlySet<ItemId>,
-  index: RenderTreeIndex<T>,
-): void {
-  let tree: RenderTree<T> | null = destination;
-  while (tree) {
-    const parent: TreeParent<T> | null = index.parentByTree.get(tree) ?? null;
-    if (parent === null) return;
-    if (selectedIds.has(parent.entry.itemId)) {
-      throw new Error(
-        "SnapSort: a container entry cannot move into its own child tree.",
-      );
-    }
-    tree = parent.tree;
-  }
-}
-
+/** Inserts one transient representation while preserving ordinary application entries. */
 function reduceGhostInsert<T>(
   tree: RenderTree<T>,
   index: RenderTreeIndex<T>,
@@ -672,6 +300,54 @@ function reduceGhostInsert<T>(
   return next;
 }
 
+/**
+ * Collects the live states committed by one flow-run move. The first callback
+ * synchronizes the entire run so intermediate framework state cannot share slots.
+ */
+function ghostTransitionsForMove<T>(
+  index: RenderTreeIndex<T>,
+  record: GhostRecord<T>,
+  next: GhostState,
+): GhostTransition<T>[] {
+  if (!isFlowSpacerState(next)) return [{ record, next }];
+
+  const transitions: GhostTransition<T>[] = [];
+  for (const candidates of index.ghostsById.values()) {
+    const candidate = candidates[0];
+    const previous = candidate.entry.ghost;
+    if (
+      !isFlowSpacerState(previous) ||
+      previous.type !== next.type ||
+      previous.session !== next.session
+    ) {
+      continue;
+    }
+    if (candidate === record) {
+      transitions.push({ record: candidate, next });
+      continue;
+    }
+
+    const live = previous.ghostItem.ghostState;
+    if (live === null) {
+      throw new Error(
+        `SnapSort: flow ghost "${previous.ghostItemId}" has no live state while synchronizing its run.`,
+      );
+    }
+    assertSameGhostIdentity(previous, live);
+    if (!isFlowSpacerState(live)) {
+      throw new Error(
+        `SnapSort: ghost "${live.ghostItemId}" changed identity while moving.`,
+      );
+    }
+    transitions.push({ record: candidate, next: live });
+  }
+  return transitions;
+}
+
+/**
+ * Moves a ghost or its entire committed flow run between framework collections.
+ * Equivalent presentation retains the existing tree identity.
+ */
 function reduceGhostMove<T>(
   tree: RenderTree<T>,
   index: RenderTreeIndex<T>,
@@ -718,81 +394,37 @@ function reduceGhostMove<T>(
     );
   }
 
-  const transitions: GhostTransition<T>[] = [];
-  if (isFlowSpacerState(event.ghost)) {
-    // Core commits every run member before firing its ordered move callbacks;
-    // synchronize that live run now so no intermediate state duplicates a slot.
-    for (const candidates of index.ghostsById.values()) {
-      const candidate = candidates[0];
-      const previous = candidate.entry.ghost;
-      if (
-        !isFlowSpacerState(previous) ||
-        previous.type !== event.ghost.type ||
-        previous.session !== event.ghost.session
-      ) {
-        continue;
-      }
-
-      if (candidate === record) {
-        transitions.push({ record: candidate, next: event.ghost });
-        continue;
-      }
-
-      const live = previous.ghostItem.ghostState;
-      if (live === null) {
-        throw new Error(
-          `SnapSort: flow ghost "${previous.ghostItemId}" has no live state while synchronizing its run.`,
-        );
-      }
-      assertSameGhostIdentity(previous, live);
-      if (!isFlowSpacerState(live)) {
-        throw new Error(
-          `SnapSort: ghost "${live.ghostItemId}" changed identity while moving.`,
-        );
-      }
-      transitions.push({ record: candidate, next: live });
-    }
-  } else {
-    transitions.push({ record, next: event.ghost });
-  }
-
+  const transitions = ghostTransitionsForMove(index, record, event.ghost);
   const transitioningIds = new Set(
     transitions.map(
       ({ record: transitionRecord }) =>
         transitionRecord.entry.ghost.ghostItemId,
     ),
   );
-  const affectedTrees = new Set<RenderTree<T>>();
-  const destinationByTransition = new Map<GhostTransition<T>, RenderTree<T>>();
-  for (const transition of transitions) {
-    const destination = requireTreeForContainer(
+  const routedTransitions = transitions.map((transition) => ({
+    ...transition,
+    destination: requireTreeForContainer(
       index,
       transition.next.location.container,
-    );
-    affectedTrees.add(transition.record.tree);
-    affectedTrees.add(destination);
-    destinationByTransition.set(transition, destination);
+    ),
+  }));
+  const ghostsByTree = new Map<RenderTree<T>, GhostState[]>();
+
+  /** Gets a mutable working copy with all relocating ghosts removed. */
+  function ghostsForTree(affected: RenderTree<T>): GhostState[] {
+    let ghosts = ghostsByTree.get(affected);
+    if (!ghosts) {
+      ghosts = ghostStates(affected.entries).filter(
+        (ghost) => !transitioningIds.has(ghost.ghostItemId),
+      );
+      ghostsByTree.set(affected, ghosts);
+    }
+    return ghosts;
   }
 
-  const ghostsByTree = new Map<RenderTree<T>, GhostState[]>();
-  for (const affected of affectedTrees) {
-    ghostsByTree.set(
-      affected,
-      ghostStates(affected.entries).filter(
-        (ghost) => !transitioningIds.has(ghost.ghostItemId),
-      ),
-    );
-  }
-  for (const transition of transitions) {
-    const destination = destinationByTransition.get(transition);
-    if (!destination) {
-      throw new Error("SnapSort: ghost destination state is unavailable.");
-    }
-    const ghosts = ghostsByTree.get(destination);
-    if (!ghosts) {
-      throw new Error("SnapSort: ghost destination state is unavailable.");
-    }
-    ghosts.push(transition.next);
+  for (const transition of routedTransitions) {
+    ghostsForTree(transition.record.tree);
+    ghostsForTree(transition.destination).push(transition.next);
   }
 
   const updates = new Map<RenderTree<T>, readonly RenderEntry<T>[]>();
@@ -814,6 +446,10 @@ function reduceGhostMove<T>(
   return next;
 }
 
+/**
+ * Removes the represented flow run together, or one overlay, and tolerates repeated
+ * teardown callbacks for ghosts that the earlier callback already removed.
+ */
 function reduceGhostRemove<T>(
   tree: RenderTree<T>,
   event: GhostRemoveEvent,
@@ -871,12 +507,16 @@ function reduceGhostRemove<T>(
   return next;
 }
 
+/**
+ * Moves an ordered application run after validating source locations and destination
+ * ancestry. All moved entries and unchanged subtrees retain their identities.
+ */
 function reduceItemMove<T>(
   tree: RenderTree<T>,
   index: RenderTreeIndex<T>,
   event: ItemMoveEvent,
 ): RenderTree<T> {
-  assertItemRun(event, true);
+  assertItemRun(event);
   const selectedIds = new Set(event.itemIds);
   const records = event.itemIds.map((id) => {
     const record = index.itemsById.get(id);
@@ -942,6 +582,10 @@ function reduceItemMove<T>(
   return next;
 }
 
+/**
+ * Exchanges two ordinary entries across or within collections after validating both
+ * source locations and rejecting ancestor/descendant pairs.
+ */
 function reduceItemSwap<T>(
   tree: RenderTree<T>,
   index: RenderTreeIndex<T>,
@@ -1001,6 +645,7 @@ function reduceItemSwap<T>(
   return next;
 }
 
+/** Removes application entries from their declared owner and rematerializes its ghosts. */
 function reduceItemRemove<T>(
   tree: RenderTree<T>,
   index: RenderTreeIndex<T>,
@@ -1033,6 +678,7 @@ function reduceItemRemove<T>(
   return next;
 }
 
+/** Resolves the independent root from the session or the event's semantic containers. */
 function eventRoot(event: RenderTreeEvent): Container {
   if ("operation" in event) return event.ghost.session.root;
   if ("a" in event)
@@ -1043,7 +689,11 @@ function eventRoot(event: RenderTreeEvent): Container {
   return event.session?.root ?? event.container.rootContainer;
 }
 
-/** Apply one explicit SnapSort state event to a flat or recursive render tree. */
+/**
+ * Applies one explicit state event without mutating the caller's tree or values.
+ * Changed ancestor paths are copied; unaffected subtrees keep their identities.
+ * Insert events cannot be reduced because they carry no application value.
+ */
 export function reduceRenderTree<T>(
   tree: RenderTree<T>,
   event: RenderTreeEvent,
@@ -1086,7 +736,7 @@ export function reduceRenderTree<T>(
       event,
     );
   }
-  assertItemRun(event, false);
+  assertItemRun(event);
   const index = indexRenderTree(tree, expectedRoot, null);
   return reduceItemRemove(tree, index, event);
 }

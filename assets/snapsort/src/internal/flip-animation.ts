@@ -48,6 +48,7 @@ interface MoveAnimationBatch {
 const visualAnimationOffsets = new WeakMap<Item, TransformOffset>();
 const moveAnimationBatches = new WeakMap<Container, MoveAnimationBatch>();
 
+/** Resolve one explicitly configured animation channel; null disables that channel. */
 export function animationConfigFor(
   container: Container | null,
   kind: "reorder" | "drop" | "move",
@@ -56,10 +57,12 @@ export function animationConfigFor(
   return container.config.animation?.[kind] ?? null;
 }
 
+/** Return the immediate sortable parent used for parent-relative animation geometry. */
 function parentItem(item: Item): Item | null {
   return item.parent instanceof Item ? item.parent : null;
 }
 
+/** Match stable application IDs across framework replacements of the same logical item. */
 function isSameLogicalItem(
   first: Item | null | undefined,
   last: Item | null | undefined,
@@ -69,14 +72,17 @@ function isSameLogicalItem(
   return Boolean(first && last && first.itemId === last.itemId);
 }
 
+/** Read the currently painted FLIP translation in world units, or zero when absent. */
 function visualAnimationOffset(item: Item): TransformOffset {
   return visualAnimationOffsets.get(item) ?? { x: 0, y: 0 };
 }
 
+/** Release the tracked FLIP offset without changing the element or canceling animation. */
 export function clearVisualAnimationOffset(item: Item): void {
   visualAnimationOffsets.delete(item);
 }
 
+/** Sum painted ancestor translations so nested FLIP transforms do not apply them twice. */
 export function ancestorVisualOffset(parent: Item | null): TransformOffset {
   const offset = { x: 0, y: 0 };
   let current = parent;
@@ -89,6 +95,7 @@ export function ancestorVisualOffset(parent: Item | null): TransformOffset {
   return offset;
 }
 
+/** Visit element-backed sortable descendants in logical order, traversing elementless parents too. */
 function visitFlipItems(node: Item, visitor: (item: Item) => void): void {
   for (const child of node.itemOrderedList) {
     if (child.element) visitor(child);
@@ -96,12 +103,14 @@ function visitFlipItems(node: Item, visitor: (item: Item) => void): void {
   }
 }
 
+/** Describe an ambiguous stable identity that cannot be matched across FLIP measurements. */
 function duplicateFlipItemError(item: Item): Error {
   return new Error(
     `SnapSort: duplicate itemId "${item.itemId}" cannot participate in FLIP animation.`,
   );
 }
 
+/** Index element-backed descendants by stable ID, rejecting ambiguous matches before animation. */
 function indexFlipItems(root: Container): Map<ItemId, Item> {
   const items = new Map<ItemId, Item>();
   visitFlipItems(root, (item) => {
@@ -111,6 +120,10 @@ function indexFlipItems(root: Container): Map<ItemId, Item> {
   return items;
 }
 
+/**
+ * Capture first world-space rectangles and parent identities for mounted descendants.
+ * Excluded participants still take part in ID validation but do not receive FLIP entries.
+ */
 function captureFlipSnapshot(
   root: Container,
   exclude: Set<Item> | null,
@@ -138,6 +151,10 @@ function captureFlipSnapshot(
   return snapshot;
 }
 
+/**
+ * Reconcile committed order and match final rectangles to the captured stable IDs.
+ * A connected original element remains eligible when its logical item was removed.
+ */
 function captureFlipLast(
   snapshot: FlipAnimationState[],
   root: Container,
@@ -162,6 +179,10 @@ function captureFlipLast(
   }
 }
 
+/**
+ * Calculate the inverse translation between first and last world-space rectangles.
+ * Matching logical parents use parent-relative deltas to avoid animating parent motion twice.
+ */
 function rectAnimationDelta(
   first: Rect,
   last: Rect,
@@ -186,6 +207,7 @@ function rectAnimationDelta(
   };
 }
 
+/** Paint and track a world-unit translation, then invalidate dependent visual geometry. */
 function writeVisualAnimationTransform(
   item: Item,
   targetElement: HTMLElement,
@@ -197,6 +219,12 @@ function writeVisualAnimationTransform(
   item.rootContainer.invalidateVisualGeometry([item], "animation");
 }
 
+/**
+ * Animate the inverse FLIP translation back to the committed layout position.
+ * Measurements and offsets are world-space CSS pixels; missing geometry, disabled
+ * channels, and deltas below half a world unit leave the element unchanged. The animation owner
+ * retains cleanup ownership when the target is no longer the item's current element.
+ */
 export function playElementRectAnimation(
   item: Item,
   first: Rect | null,
@@ -265,6 +293,7 @@ export function playElementRectAnimation(
   animation.play();
 }
 
+/** Measure final sortable ancestry, consulting captured parent links for replaced items. */
 function flipAnimationDepth(
   entry: FlipAnimationState,
   entriesByItem: ReadonlyMap<Item, FlipAnimationState>,
@@ -278,6 +307,7 @@ function flipAnimationDepth(
   return depth;
 }
 
+/** Test final ancestry so parent transforms can be installed before descendant transforms. */
 function isFlipAncestor(
   possibleAncestor: FlipAnimationState,
   descendant: FlipAnimationState,
@@ -291,6 +321,10 @@ function isFlipAncestor(
   return false;
 }
 
+/**
+ * Compute initial translations against the same captured ancestor state.
+ * This prevents descendant offsets from depending on which animation was started first.
+ */
 function initialFlipOffsets(
   snapshot: readonly FlipAnimationState[],
   entriesByItem: ReadonlyMap<Item, FlipAnimationState>,
@@ -345,6 +379,10 @@ function initialFlipOffsets(
   return initialOffsets;
 }
 
+/**
+ * Install ancestor-first FLIP animations and keep active drag visuals synchronized
+ * with their moving coordinate parents for the duration of the transition.
+ */
 function playFlipAnimations(
   snapshot: FlipAnimationState[],
   animationConfig: AnimationConfig,
@@ -417,6 +455,7 @@ function playFlipAnimations(
   animation.play();
 }
 
+/** Animate a dropped rectangle, retaining cleanup on the item when its element survives. */
 export function playDropAnimation(
   item: Item,
   first: Rect | null,
@@ -443,6 +482,7 @@ export function playDropAnimation(
  * mutations continue to use the deferred READ_2/WRITE_2 transaction below.
  */
 export interface PreparedReorderAnimation {
+  /** Consume this transaction once in WRITE_1 and settle its synchronous representation commit. */
   commit(mutate: () => void): Promise<void>;
 }
 
@@ -520,6 +560,10 @@ export function prepareReorderAnimation(
   });
 }
 
+/**
+ * Run a mutation immediately when its channel is disabled; otherwise capture in
+ * READ_2, commit in WRITE_2, and capture/play final geometry in READ_3/WRITE_3.
+ */
 function withConfiguredAnimation(
   item: Item,
   container: Container | null,
@@ -625,6 +669,7 @@ export function withMoveAnimation(
   }
 }
 
+/** Run a reorder mutation through its destination animation channel, excluding the active run. */
 export function withReorderAnimation(
   item: Item,
   container: Container | null,

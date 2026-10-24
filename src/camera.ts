@@ -1,4 +1,4 @@
-import { Engine } from "./engine";
+import type { Engine } from "./engine";
 import type { Bounds, PointerPosition, Rect } from "./geometry";
 
 export interface CameraConfig {
@@ -21,7 +21,7 @@ export interface CameraConfig {
    * Unlike {@link CameraConfig.panBounds}, which limits the raw camera position, this
    * accounts for how much world the view covers at the current zoom — the limits
    * loosen as you zoom in and tighten as you zoom out. If the content is smaller than
-   * the view on an axis, it is centred on that axis instead.
+   * the view on an axis, it is centered on that axis instead.
    */
   contentBounds?: {
     top: number;
@@ -42,24 +42,18 @@ export interface CameraPinchUpdate {
   currentCameraY: number;
 }
 
+/**
+ * Maps world coordinates through a pan/zoom transform into container-relative
+ * camera pixels and browser client coordinates. Camera position is the world's
+ * top-left visible point; positive coordinates run right and down in each space.
+ */
 export class Camera {
-  /**
-   * Represents a camera that can be used to pan and zoom the view of a DOM element.
-   * The camera maintains 3 coordinate systems:
-   * - Viewport coordinates: The x,y coordinates of the pointer on the browser viewport.
-   *   (0,0) is the top left corner of the screen and the x,y coordinates increase as you move right and down.
-   * - Camera coordinates: The x,y coordinates of the camera view.
-   *   (0,0) is the top left corner of the camera view and the x,y coordinates increase as you move right and down.
-   *   The position of the camera is the top left corner of the camera view.
-   * - World coordinates: The x,y coordinates of the world that the camera is viewing.
-   *   (0,0) is the center of the world and the x,y coordinates increase as you move right and down.
-   */
   #containerDom: HTMLElement | null; // The DOM element that represents the camera view
   #containerOffsetX: number; // The x coordinate of the container DOM on the browser viewport
   #containerOffsetY: number; // The y coordinate of the container DOM on the browser viewport
   #cameraWidth: number; // The width of the camera view. This should be the same as the container width.
   #cameraHeight: number; // The height of the camera view. This should be the same as the container height.
-  #cameraPositionX: number; // Position of the center of the camera
+  #cameraPositionX: number; // World position at the view's top-left corner
   #cameraPositionY: number;
   #cameraPanStartX: number; // Initial position of the camera when panning
   #cameraPanStartY: number;
@@ -81,7 +75,7 @@ export class Camera {
    *
    * @example
    * ```typescript
-   * const camera = new Camera(document.getElementById('canvas'), {
+   * const camera = new Camera(engine, {
    *   enableZoom: true,
    *   zoomBounds: { min: 0.1, max: 2.0 },
    *   enablePan: true
@@ -90,7 +84,6 @@ export class Camera {
    */
   constructor(engine: Engine, config: CameraConfig = {}) {
     this.#engine = engine;
-    // let containerRect = container.getBoundingClientRect();
     this.#containerDom = null;
     this.#containerOffsetX = 0;
     this.#containerOffsetY = 0;
@@ -241,23 +234,23 @@ export class Camera {
     const contentWidth = bounds.right - bounds.left;
     const contentHeight = bounds.bottom - bounds.top;
 
-    // When the content no longer fills the view, centre it rather than pinning it to
-    // an edge — otherwise the leftover space always lands on one side.
-    this.#cameraPositionX =
-      contentWidth <= viewWidth
-        ? bounds.left - (viewWidth - contentWidth) / 2
-        : Math.min(
-            Math.max(this.#cameraPositionX, bounds.left),
-            bounds.right - viewWidth,
-          );
-
-    this.#cameraPositionY =
-      contentHeight <= viewHeight
-        ? bounds.top - (viewHeight - contentHeight) / 2
-        : Math.min(
-            Math.max(this.#cameraPositionY, bounds.top),
-            bounds.bottom - viewHeight,
-          );
+    // Center content smaller than the viewport so leftover space is symmetric.
+    if (contentWidth <= viewWidth) {
+      this.#cameraPositionX = bounds.left - (viewWidth - contentWidth) / 2;
+    } else {
+      this.#cameraPositionX = Math.min(
+        Math.max(this.#cameraPositionX, bounds.left),
+        bounds.right - viewWidth,
+      );
+    }
+    if (contentHeight <= viewHeight) {
+      this.#cameraPositionY = bounds.top - (viewHeight - contentHeight) / 2;
+    } else {
+      this.#cameraPositionY = Math.min(
+        Math.max(this.#cameraPositionY, bounds.top),
+        bounds.bottom - viewHeight,
+      );
+    }
   }
 
   /**
@@ -275,16 +268,17 @@ export class Camera {
     }
   }
 
+  /** Tracks the container's client bounds and subscribes to engine geometry changes. */
   set containerDom(element: HTMLElement | null) {
     this.#containerDom = element;
     this.updateCameraProperty();
     this.updateCamera();
 
-    this.#engine.subscribeEvent('containerResized', 'camera', (props) => {
+    this.#engine.subscribeEvent("containerResized", "camera", (props) => {
       this.updateCameraProperty(props.bounds);
       this.updateCamera();
     });
-    this.#engine.subscribeEvent('containerMoved', 'camera', (props) => {
+    this.#engine.subscribeEvent("containerMoved", "camera", (props) => {
       this.updateCameraProperty(props.bounds);
       this.updateCamera();
     });
@@ -322,11 +316,9 @@ export class Camera {
    * ```
    */
   worldToCameraMatrix(cameraX: number, cameraY: number, zoom: number): string {
-    const s1 = zoom;
-    const s2 = zoom;
-    const t1 = -cameraX * zoom;
-    const t2 = -cameraY * zoom;
-    return `${s1},0,0,0,0,${s2},0,0,0,0,1,0,${t1},${t2},0,1`;
+    const translationX = -cameraX * zoom;
+    const translationY = -cameraY * zoom;
+    return `${zoom},0,0,0,0,${zoom},0,0,0,0,1,0,${translationX},${translationY},0,1`;
   }
 
   /**
@@ -343,7 +335,6 @@ export class Camera {
       this.#cameraPositionY,
       this.#zoom,
     );
-    // Apply the transformation matrix, and translate the camera to the center of the container
     this.#canvasStyle = `matrix3d(${matrix})`;
   }
 
@@ -452,6 +443,7 @@ export class Camera {
     this.updateCamera();
   }
 
+  /** Keeps the gesture's world anchor under its current camera-space midpoint. */
   handlePinch(update: CameraPinchUpdate) {
     if (!this.#config.enableZoom && !this.#config.enablePan) {
       return;
@@ -481,6 +473,7 @@ export class Camera {
     this.updateCamera();
   }
 
+  /** Clips a requested zoom increment to the configured absolute zoom range. */
   #constrainDeltaZoom(deltaZoom: number) {
     // Clamp to the configured bounds rather than rejecting the gesture outright, so
     // a large step still moves the camera as far as it is allowed to go.
@@ -495,6 +488,7 @@ export class Camera {
     return deltaZoom;
   }
 
+  /** Clips an absolute gesture zoom using the same limits as scroll input. */
   #constrainTargetZoom(targetZoom: number) {
     return this.#zoom + this.#constrainDeltaZoom(targetZoom - this.#zoom);
   }
@@ -628,10 +622,9 @@ export class Camera {
    * ```
    */
   getCameraFromWorld(worldX: number, worldY: number): [number, number] {
-    const c_x = (worldX - this.#cameraPositionX) * this.#zoom; // + this.#cameraWidth / 2;
-    const c_y = (worldY - this.#cameraPositionY) * this.#zoom; // + this.#cameraHeight / 2;
-
-    return [c_x, c_y];
+    const cameraX = (worldX - this.#cameraPositionX) * this.#zoom;
+    const cameraY = (worldY - this.#cameraPositionY) * this.#zoom;
+    return [cameraX, cameraY];
   }
 
   /**
@@ -648,10 +641,9 @@ export class Camera {
    * ```
    */
   getScreenFromCamera(cameraX: number, cameraY: number): [number, number] {
-    const s_x = cameraX + this.#containerOffsetX;
-    const s_y = cameraY + this.#containerOffsetY;
-
-    return [s_x, s_y];
+    const screenX = cameraX + this.#containerOffsetX;
+    const screenY = cameraY + this.#containerOffsetY;
+    return [screenX, screenY];
   }
 
   /**
@@ -669,10 +661,9 @@ export class Camera {
    * ```
    */
   getWorldFromCamera(cameraX: number, cameraY: number): [number, number] {
-    const w_x = cameraX / this.#zoom + this.#cameraPositionX;
-    const w_y = cameraY / this.#zoom + this.#cameraPositionY;
-
-    return [w_x, w_y];
+    const worldX = cameraX / this.#zoom + this.#cameraPositionX;
+    const worldY = cameraY / this.#zoom + this.#cameraPositionY;
+    return [worldX, worldY];
   }
 
   /**
@@ -691,9 +682,9 @@ export class Camera {
    * ```
    */
   getCameraFromScreen(mouseX: number, mouseY: number): [number, number] {
-    mouseX = mouseX - this.#containerOffsetX;
-    mouseY = mouseY - this.#containerOffsetY;
-    return [mouseX, mouseY];
+    const cameraX = mouseX - this.#containerOffsetX;
+    const cameraY = mouseY - this.#containerOffsetY;
+    return [cameraX, cameraY];
   }
 
   /**
@@ -714,10 +705,9 @@ export class Camera {
     worldDeltaX: number,
     worldDeltaY: number,
   ): [number, number] {
-    const c_dx = worldDeltaX * this.#zoom;
-    const c_dy = worldDeltaY * this.#zoom;
-
-    return [c_dx, c_dy];
+    const cameraDeltaX = worldDeltaX * this.#zoom;
+    const cameraDeltaY = worldDeltaY * this.#zoom;
+    return [cameraDeltaX, cameraDeltaY];
   }
 
   /**
@@ -739,17 +729,16 @@ export class Camera {
     cameraDeltaX: number,
     cameraDeltaY: number,
   ): [number, number] {
-    const w_dx = cameraDeltaX / this.#zoom;
-    const w_dy = cameraDeltaY / this.#zoom;
-
-    return [w_dx, w_dy];
+    const worldDeltaX = cameraDeltaX / this.#zoom;
+    const worldDeltaY = cameraDeltaY / this.#zoom;
+    return [worldDeltaX, worldDeltaY];
   }
 }
 
 /**
  * By default, every engine has a stationary camera that does not allow any user interaction.
  * Its main purpose is to convert coordinates between world, camera, and screen spaces.
- * It can be though of as a special variant of the Camera that that does not allow panning or zooming.
+ * It provides coordinate conversion while ignoring scroll and drag-pan input.
  */
 export class StationaryCamera extends Camera {
   handleScroll(_: number, __: number, ___: number): void {
@@ -771,8 +760,6 @@ export class StationaryCamera extends Camera {
   handlePanEnd(): void {
     // No panning allowed
   }
-
-
 }
 
 /** The Camera conversions needed to resolve screen values into world space. */

@@ -26,6 +26,7 @@ export interface ItemProps
   selected?: boolean;
 }
 
+/** Binds an owned or adopted item; React owns its element's structural lifetime. */
 export const Item = forwardRef<ItemObject, ItemProps>(function SnapSortItem(
   {
     children,
@@ -42,22 +43,24 @@ export const Item = forwardRef<ItemObject, ItemProps>(function SnapSortItem(
   const engine = useSnapSortEngine();
   const container = useContext(ContainerObjectContext);
   const itemDomRef = useRef<HTMLDivElement>(null);
-  const initialProvidedItemRef = useRef<ItemObject | null>(providedItem);
-  const initialItemIdRef = useRef(itemId);
-  const ownsItemRef = useRef(providedItem == null);
+  const initial = useRef({
+    item: providedItem,
+    itemId,
+    ownsItem: providedItem == null,
+  }).current;
   const itemRef = useRef<ItemObject | null>(providedItem);
   if (!container) {
     throw new Error("SnapSort Item: must be rendered inside a Container.");
   }
-  if (providedItem !== initialProvidedItemRef.current) {
+  if (providedItem !== initial.item) {
     throw new Error(
       "SnapSort Item: the `item` prop cannot change after mount.",
     );
   }
-  if (!initialItemIdRef.current) {
+  if (!initial.itemId) {
     throw new Error("SnapSort Item: missing required `itemId` prop.");
   }
-  if (itemId !== initialItemIdRef.current) {
+  if (itemId !== initial.itemId) {
     throw new Error(
       "SnapSort Item: the `itemId` prop cannot change after mount. Remount the Item with a new key.",
     );
@@ -69,7 +72,7 @@ export const Item = forwardRef<ItemObject, ItemProps>(function SnapSortItem(
   }
   if (!itemRef.current) {
     itemRef.current = new ItemObject(engine, null, {
-      itemId: initialItemIdRef.current,
+      itemId: initial.itemId,
     });
   }
   const item = itemRef.current;
@@ -78,12 +81,12 @@ export const Item = forwardRef<ItemObject, ItemProps>(function SnapSortItem(
       "SnapSort Item: the supplied `item` belongs to another Engine.",
     );
   }
-  if (!ownsItemRef.current && item.parent !== container) {
+  if (!initial.ownsItem && item.parent !== container) {
     throw new Error(
       "SnapSort Item: the supplied `item` must already belong to the surrounding Container.",
     );
   }
-  if (!ownsItemRef.current && item.itemId !== initialItemIdRef.current) {
+  if (!initial.ownsItem && item.itemId !== initial.itemId) {
     throw new Error(
       "SnapSort Item: the supplied `item` ID must exactly match the `itemId` prop.",
     );
@@ -104,24 +107,23 @@ export const Item = forwardRef<ItemObject, ItemProps>(function SnapSortItem(
       if (element) {
         item.element = element;
         if (
-          !ownsItemRef.current &&
+          !initial.ownsItem &&
           item.parent === container &&
           !container.itemOrderedList.includes(item)
         ) {
-          // Ref attachment runs inside React's synchronous commit. Sync the
-          // adopted Item's live ordering here so onDragStart can hand off to
-          // a freshly-mounted replacement before passive effects run.
+          // Synchronize adopted ordering in the commit so drag-start handoff
+          // can use a fresh replacement before passive effects.
           container.attachItem(item);
         }
       } else if (previousElement) {
         item.detachElement(previousElement);
       }
     },
-    [container, item],
+    [container, item, initial],
   );
 
   useEffect(() => {
-    if (ownsItemRef.current && item.parent !== container) {
+    if (initial.ownsItem && item.parent !== container) {
       container.attachItem(item);
     } else if (
       item.parent === container &&
@@ -130,11 +132,11 @@ export const Item = forwardRef<ItemObject, ItemProps>(function SnapSortItem(
       container.attachItem(item);
     }
     return () => {
-      if (ownsItemRef.current) {
+      if (initial.ownsItem) {
         item.destroy(false);
       }
     };
-  }, [container, item]);
+  }, [container, item, initial]);
 
   return (
     <ItemObjectContext.Provider value={item}>
