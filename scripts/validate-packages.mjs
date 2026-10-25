@@ -302,23 +302,15 @@ function validateUnifiedPackage({
 }
 
 validateUnifiedPackage({
-  name: "@snap-engine/asset-base",
-  manifestPath: "assets/asset-base/package.json",
+  name: "@snap-engine/snapzap",
+  manifestPath: "assets/snapzap/package.json",
   expectedExports: {
     ".": "./src/index.ts",
-    "./camera": "./src/camera.ts",
-    "./background": "./src/background.ts",
     "./svelte": "./src/svelte/index.ts",
-    "./svelte/*.svelte": "./src/svelte/*.svelte",
-    "./svelte/engine": "./src/svelte/engineState.svelte.js",
     "./react": "./src/react/index.ts",
-    "./react/*": "./src/react/*.tsx",
   },
   frameworkPeers: ["react", "svelte"],
-  retiredPackages: [
-    "@snap-engine/asset-base-react",
-    "@snap-engine/asset-base-svelte",
-  ],
+  retiredPackages: [],
 });
 
 validateUnifiedPackage({
@@ -333,7 +325,7 @@ validateUnifiedPackage({
     "./react": "./src/react/index.ts",
     "./react/*": "./src/react/*.tsx",
   },
-  frameworkPeers: ["@snap-engine/asset-base", "react", "react-dom", "svelte"],
+  frameworkPeers: ["react", "react-dom", "svelte"],
   retiredPackages: [
     "@snap-engine/snapsort-react",
     "@snap-engine/snapsort-svelte",
@@ -350,7 +342,7 @@ validateUnifiedPackage({
     "./react": "./src/react/index.ts",
     "./react/*": "./src/react/*.tsx",
   },
-  frameworkPeers: ["@snap-engine/asset-base", "react", "react-dom", "svelte"],
+  frameworkPeers: ["react", "react-dom", "svelte"],
   retiredPackages: [
     "@snap-engine/snapline-react",
     "@snap-engine/snapline-svelte",

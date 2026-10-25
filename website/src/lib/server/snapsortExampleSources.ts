@@ -1,3 +1,4 @@
+import singleDragEngineSource from "$lib/components/docs/examples/single-drag-engine.ts?raw";
 import adoptedItemRowSource from "$lib/components/docs/AdoptedItemRow.svelte?raw";
 import containerIntroBasicSource from "$lib/components/docs/ContainerIntroBasicDemo.svelte?raw";
 import containerIntroMixedSource from "$lib/components/docs/ContainerIntroMixedDemo.svelte?raw";
@@ -53,6 +54,14 @@ function svelteSource(code: string): SnapSortExampleSource {
   return { code, language: "svelte" };
 }
 
+/** Includes the input setup required to run the copied example. */
+function singleDragSource(code: string): SnapSortExampleSource {
+  return svelteSource(`${code.trimEnd()}
+
+<!-- single-drag-engine.ts -->
+${singleDragEngineSource.trimEnd()}`);
+}
+
 const itemInstanceWithHelper = combineSvelteSourceFiles([
   { filename: "ItemInstanceDemo.svelte", source: itemInstanceSource },
   { filename: "AdoptedItemRow.svelte", source: adoptedItemRowSource },
@@ -93,14 +102,14 @@ const snapSortExampleSources = {
   "item-example-selection": svelteSource(itemSelectionSource),
   "item-example-item-instance": svelteSource(itemInstanceWithHelper),
   "item-example-handle": svelteSource(itemHandleSource),
-  "todo-list": svelteSource(todoListSource),
-  "kanban-board": svelteSource(kanbanBoardSource),
-  "sentence-builder": svelteSource(sentenceBuilderSource),
-  "file-explorer": svelteSource(fileExplorerWithNode),
-  "clone-palette": svelteSource(clonePaletteSource),
-  "trash-it": svelteSource(trashItSource),
-  "swap-grid": svelteSource(swapGridSource),
-  "form-editor": svelteSource(formEditorWithContextBoundary),
+  "todo-list": singleDragSource(todoListSource),
+  "kanban-board": singleDragSource(kanbanBoardSource),
+  "sentence-builder": singleDragSource(sentenceBuilderSource),
+  "file-explorer": singleDragSource(fileExplorerWithNode),
+  "clone-palette": singleDragSource(clonePaletteSource),
+  "trash-it": singleDragSource(trashItSource),
+  "swap-grid": singleDragSource(swapGridSource),
+  "form-editor": singleDragSource(formEditorWithContextBoundary),
 } satisfies Record<SnapSortExampleId, SnapSortExampleSource>;
 
 export function findSnapSortExampleSource(

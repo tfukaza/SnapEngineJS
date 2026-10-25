@@ -1,3 +1,4 @@
+import { drag } from "@snap-engine/core/gestures";
 import {
   ElementObject,
   type BaseObject,
@@ -83,6 +84,7 @@ export class Item extends ElementObject {
   #isGhost = false;
   #ghostState: GhostState | null = null;
   #programmaticMutationPending = false;
+  #inactivePlacement: { owner: Item; index: number } | null = null;
 
   /** Register a sortable item with a lifetime-stable application identity. */
   constructor(engine: Engine, parent: Container | null, options: ItemOptions) {
@@ -103,6 +105,29 @@ export class Item extends ElementObject {
       : (this as unknown as Container);
   }
 
+  /** Acquires gesture recognition for this item's active lifetime. */
+  protected override hydrateResources(): void {
+    super.hydrateResources();
+    this.ownHydrationCleanup(this.engine.input.acquire(drag()));
+    const placement = this.#inactivePlacement;
+    this.#inactivePlacement = null;
+    if (placement && this.parent === placement.owner) {
+      placement.owner.itemOrderedList.splice(placement.index, 0, this);
+    }
+    this.ownHydrationCleanup(() => {
+      const owner = this.parent;
+      if (owner instanceof Item) {
+        const index = owner.itemOrderedList.indexOf(this);
+        if (index !== -1) {
+          this.#inactivePlacement = { owner, index };
+          owner.itemOrderedList.splice(index, 1);
+        }
+      }
+      getDragSessionController(this.rootContainer)?.releaseParticipant(this);
+      this.#programmaticMutationPending = false;
+    });
+  }
+
   /** Create a transient Item whose state is rendered by the root adapter. */
   createGhostItem(session: DragSession, placement: GhostStatePlacement): Item {
     const ghostItem = Item.#createGhostItem(
@@ -120,6 +145,7 @@ export class Item extends ElementObject {
   static #createGhostItem(engine: Engine, itemId: ItemId): Item {
     const ghostItem = new Item(engine, null, { itemId });
     ghostItem.#isGhost = true;
+    ghostItem.hydrate();
     return ghostItem;
   }
 
@@ -1107,10 +1133,10 @@ export class Item extends ElementObject {
   }
 
   /** Release sortable ownership before delegating DOM and engine teardown. */
-  destroy(removeElement: boolean = true) {
+  protected override destroyResources(removeElement: boolean): void {
     this.#ghostState = null;
     this.#programmaticMutationPending = false;
-    releaseItem(this);
-    super.destroy(removeElement);
+    if (this.engine.hydrated) releaseItem(this);
+    super.destroyResources(removeElement);
   }
 }

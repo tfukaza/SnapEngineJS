@@ -182,7 +182,7 @@
   .outline-title,
   summary {
     color: var(--color-background-dark);
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: 0.9rem;
     font-weight: 300;
     line-height: 1.2;

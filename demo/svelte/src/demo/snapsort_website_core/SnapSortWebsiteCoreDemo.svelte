@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { Engine } from "@snap-engine/core/svelte";
   import { Container, Ghost, Handle, Item } from "@snap-engine/snapsort/svelte";
   import {
     createRenderEntry,
@@ -421,7 +421,7 @@
   .core-demo-card h2 {
     margin: 0 0 28px;
     color: rgba(38, 42, 48, 0.7);
-    font-family: "Bitcount Grid Single", "IBM Plex Mono", monospace;
+    font-family: "Super Pixel", "IBM Plex Mono", monospace;
     font-size: 28px;
     font-weight: 420;
     line-height: 1.1;
@@ -515,7 +515,7 @@
     background: #ffffff;
     padding: 5px 10px 6px;
     color: #2e333a;
-    font-family: "Bitcount Grid Single", "IBM Plex Mono", monospace;
+    font-family: "Super Pixel", "IBM Plex Mono", monospace;
     font-size: 16px;
     font-weight: 440;
     line-height: 1.1;

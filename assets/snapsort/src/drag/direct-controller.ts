@@ -167,7 +167,7 @@ export class DirectDragController {
   /** @internal Current animated world-space border box for one participant. */
   visualRectFor(itemId: ItemId): Readonly<Rect> | null {
     const index = this.#participantIndexById.get(itemId);
-    return index === undefined ? null : this.#visualRects[index] ?? null;
+    return index === undefined ? null : (this.#visualRects[index] ?? null);
   }
 
   /** @internal Current animated bounding box for the complete drag visual. */
@@ -283,8 +283,9 @@ export class DirectDragController {
                   (targetPointer.y - sourcePointer.y) * $progress,
               },
             );
-          } catch {
+          } catch (error) {
             fail();
+            throw error;
           }
         },
         finish: () => {
@@ -292,9 +293,9 @@ export class DirectDragController {
 
           try {
             this.#writeVisualGeometry(targetRects, targetPointer);
-          } catch {
+          } catch (error) {
             fail();
-            return;
+            throw error;
           }
 
           this.#completeMove();

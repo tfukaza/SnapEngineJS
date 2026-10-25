@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { onMount } from "svelte";
-  import type { LineMirror, LineGeometrySnapshot } from "@snap-engine/snapline";
+  import { untrack } from "svelte";
+  import type { LineRenderEntry, LineGeometrySnapshot } from "@snap-engine/snapline";
   import {blur} from "svelte/transition";
 
-  let { line }: { line: LineMirror } = $props();
+  let { line }: { line: LineRenderEntry } = $props();
 
+  const initial = untrack(() => line.initialGeometry);
   const radius = 10;
   let svgDOM: SVGSVGElement;
   let pathDOM: SVGPathElement;
@@ -19,8 +20,10 @@
     return `M 0,0 h ${x1 - radius} ${arc_1} v ${dy - 2 * (dy > 0 ? radius : -radius)} ${arc_2} h ${dx > 0 ? dx / 2 - radius : dx - radius} `;
   }
 
-  onMount(() => {
-    return line.bindGeometryWriter((geometry) => {
+  $effect(() => {
+    return line.mirror?.bindGeometryWriter((geometry) => {
+      if (!line.mirror?.geometryReady) return;
+      svgDOM.style.visibility = "visible";
       svgDOM.style.transform = `translate3d(${geometry.start.x}px, ${geometry.start.y}px, 0)`;
       pathDOM.setAttribute("d", pathForGeometry(geometry));
       endRectDOM.setAttribute("x", String(geometry.delta.x - 16));
@@ -33,9 +36,10 @@
 
 <svg
   data-snapline-type="connector-line"
+  data-line-id={line.id}
   width="4"
   height="4"
-  style="position: absolute; overflow: visible; pointer-events: none; will-change: transform;"
+  style={`position:absolute;overflow:visible;pointer-events:none;will-change:transform;visibility:${initial ? "visible" : "hidden"};${initial ? `transform:translate3d(${initial.start.x}px, ${initial.start.y}px, 0)` : ""}`}
   bind:this={svgDOM}
   transition:blur|global={{ duration: 200 }}
 >
@@ -49,18 +53,18 @@
       <stop offset="100%" stop-color="#c34421" />
     </linearGradient>
   </defs>
-  <path bind:this={pathDOM} class="sl-connector-line" />
+  <path bind:this={pathDOM} class="sl-connector-line" d={initial ? pathForGeometry(initial) : undefined} />
   <rect x={-1} y={-1} width={16} height={3} fill="url(#line-start-gradient)" />
   <rect
     bind:this={endRectDOM}
-    x="-16"
-    y="-1.5"
+    x={initial ? initial.delta.x - 16 : -16}
+    y={initial ? initial.delta.y - 1.5 : -1.5}
     width={16}
     height={3}
     fill="url(#line-end-gradient)"
   />
   <circle cx={0} cy={0} r="6" />
-  <circle bind:this={endCircleDOM} cx="0" cy="0" r="6" />
+  <circle bind:this={endCircleDOM} cx={initial?.delta.x ?? 0} cy={initial?.delta.y ?? 0} r="6" />
 </svg>
 
 <!-- <svg

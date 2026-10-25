@@ -1,3 +1,4 @@
+"use client";
 import {
   forwardRef,
   useCallback,
@@ -59,6 +60,7 @@ export const Ghost = forwardRef<HTMLDivElement, GhostProps>(function Ghost(
       elementRef.current = element;
       if (element) {
         ghostItem.element = element;
+        ghostItem.hydrate();
       } else if (previousElement) {
         ghostItem.detachElement(previousElement);
       }

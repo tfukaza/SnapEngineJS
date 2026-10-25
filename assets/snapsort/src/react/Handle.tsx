@@ -1,3 +1,4 @@
+"use client";
 import {
   forwardRef,
   useCallback,
@@ -8,8 +9,10 @@ import {
 } from "react";
 import { ItemObjectContext } from "./Item";
 
-export interface HandleProps
-  extends Omit<HTMLAttributes<HTMLDivElement>, "children"> {
+export interface HandleProps extends Omit<
+  HTMLAttributes<HTMLDivElement>,
+  "children"
+> {
   children: ReactNode;
   className?: string;
 }

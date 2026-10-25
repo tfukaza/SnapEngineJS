@@ -2,6 +2,8 @@ import type { Engine } from "./engine";
 import type { Bounds, PointerPosition, Rect } from "./geometry";
 
 export interface CameraConfig {
+  /** Captured at construction; applied once at the first nonzero viewport size, subject to bounds. */
+  initialOrigin?: "center" | "top-left";
   enableZoom?: boolean;
   zoomBounds?: {
     min: number;
@@ -30,6 +32,15 @@ export interface CameraConfig {
     bottom: number;
   } | null;
   handleResize?: boolean; // Whether to handle resize events and update camera properties
+}
+
+/** Formats startup placement for a viewport-sized layer with transform-origin at 0 0. */
+function initialCameraTransform(
+  origin: CameraConfig["initialOrigin"],
+  zoom: number,
+): string {
+  const translation = origin === "center" ? "translate(50%, 50%) " : "";
+  return `${translation}scale(${zoom})`;
 }
 
 export interface CameraPinchUpdate {
@@ -61,6 +72,8 @@ export class Camera {
   #config: CameraConfig;
   #canvasStyle: string; // The CSS transform style that should be applied to the DOM element
   #engine: Engine;
+  #initialOrigin: "center" | "top-left";
+  #initialViewPending = true;
 
   /**
    * Creates a new Camera instance for panning and zooming a DOM element.
@@ -102,9 +115,18 @@ export class Camera {
       panBounds: { top: null, left: null, right: null, bottom: null },
     };
     this.#config = { ...defaultConfig, ...config };
+    this.#initialOrigin = config.initialOrigin ?? "top-left";
+    this.#clampZoom();
 
     this.#canvasStyle = "";
     this.updateCamera();
+  }
+
+  /** Returns a dimension-independent startup transform for a viewport-sized layer. */
+  static initialTransform(config: CameraConfig = {}): string {
+    const bounds = config.zoomBounds ?? { min: 0.2, max: 1 };
+    const zoom = Math.max(bounds.min, Math.min(bounds.max, 1));
+    return initialCameraTransform(config.initialOrigin, zoom);
   }
 
   /**
@@ -299,6 +321,14 @@ export class Camera {
     this.#containerOffsetY = rect.top;
     this.#cameraWidth = rect.width;
     this.#cameraHeight = rect.height;
+    if (this.#initialViewPending && rect.width > 0 && rect.height > 0) {
+      this.#initialViewPending = false;
+      if (this.#initialOrigin === "center") {
+        this.#cameraPositionX = -rect.width / (2 * this.#zoom);
+        this.#cameraPositionY = -rect.height / (2 * this.#zoom);
+      }
+      this.#clampCameraPosition();
+    }
   }
 
   /**
@@ -330,6 +360,13 @@ export class Camera {
    * to reflect the current camera view transformation.
    */
   updateCamera() {
+    if (this.#initialViewPending) {
+      this.#canvasStyle = initialCameraTransform(
+        this.#initialOrigin,
+        this.#zoom,
+      );
+      return;
+    }
     const matrix = this.worldToCameraMatrix(
       this.#cameraPositionX,
       this.#cameraPositionY,
@@ -358,6 +395,7 @@ export class Camera {
    * ```
    */
   setCameraPosition(x: number, y: number) {
+    this.#initialViewPending = false;
     this.#cameraPositionX = x;
     this.#cameraPositionY = y;
     this.updateCamera();
@@ -375,9 +413,9 @@ export class Camera {
    * ```
    */
   setCameraCenterPosition(x: number, y: number) {
-    // Set the camera position to the center of the camera view
-    this.#cameraPositionX = x - this.#cameraWidth / 2;
-    this.#cameraPositionY = y - this.#cameraHeight / 2;
+    this.#initialViewPending = false;
+    this.#cameraPositionX = x - this.#cameraWidth / (2 * this.#zoom);
+    this.#cameraPositionY = y - this.#cameraHeight / (2 * this.#zoom);
     this.updateCamera();
   }
 
@@ -395,8 +433,10 @@ export class Camera {
    * ```
    */
   getCameraCenterPosition(): { x: number; y: number } {
-    const centerX = this.#cameraPositionX + this.#cameraWidth / 2;
-    const centerY = this.#cameraPositionY + this.#cameraHeight / 2;
+    const centerX =
+      this.#cameraPositionX + this.#cameraWidth / (2 * this.#zoom);
+    const centerY =
+      this.#cameraPositionY + this.#cameraHeight / (2 * this.#zoom);
     return { x: centerX, y: centerY };
   }
 

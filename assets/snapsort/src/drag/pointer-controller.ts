@@ -1,9 +1,5 @@
 import { freezePoint } from "@snap-engine/core/geometry";
-import type {
-  dragEndProp,
-  dragProp,
-  dragStartProp,
-} from "@snap-engine/core";
+import type { dragEndProp, dragProp, dragStartProp } from "@snap-engine/core";
 import type { ResolvedDropTarget } from "../algorithm";
 import type { DragSessionController } from "./session";
 
@@ -18,10 +14,7 @@ export class PointerDragController {
   #applyingScheduledMove = false;
 
   /** Capture one pointer's immutable starting world coordinates for this session. */
-  constructor(
-    session: DragSessionController,
-    prop: dragStartProp,
-  ) {
+  constructor(session: DragSessionController, prop: dragStartProp) {
     this.#session = session;
     this.pointerId = prop.pointerId;
     this.start = freezePoint(prop.start);
@@ -95,8 +88,7 @@ export class PointerDragController {
           session.visualPointer = this.pointer;
           this.#applyingScheduledMove = true;
           try {
-            const target = session.strategy.lifecycle
-              .placementOccupiesFlowSlots
+            const target = session.strategy.lifecycle.placementOccupiesFlowSlots
               ? this.#preparedTarget
               : session.resolvePointerTarget();
             await session.applyTarget(target, true);

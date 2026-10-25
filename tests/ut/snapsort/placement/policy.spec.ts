@@ -471,7 +471,9 @@ test("swap collects every hovered container before applying priority", () => {
     children: BaseObject[] = [],
     container = false,
   ) => {
-    const item = new BaseObject(engine) as BaseObject & Record<string, any>;
+    const owner = new BaseObject(engine);
+    owner.hydrate();
+    const item = owner as BaseObject & Record<string, any>;
     const box = layoutBox(rect);
     item.itemId = itemId;
     item.metadata = {};

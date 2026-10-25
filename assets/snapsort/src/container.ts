@@ -4,10 +4,7 @@ import type {
   ContainerCallbacks,
   VisualGeometryInvalidationReason,
 } from "./events";
-import type {
-  LayoutMainAxisAlign,
-  LayoutWrap,
-} from "@snap-engine/core/layout";
+import type { LayoutMainAxisAlign, LayoutWrap } from "@snap-engine/core/layout";
 import type { SortMode } from "./drag/drop-strategy";
 import type { DragSession } from "./drag/session";
 import { getDragSession } from "./drag/session-store";
@@ -148,10 +145,10 @@ export class Container extends Item {
 
     let name = options?.name;
     if (!name) {
-      if (!this.global.data["dragAndDropContainerCounter"]) {
-        this.global.data["dragAndDropContainerCounter"] = 0;
+      if (!this.engine.data["dragAndDropContainerCounter"]) {
+        this.engine.data["dragAndDropContainerCounter"] = 0;
       }
-      name = `container-${this.global.data["dragAndDropContainerCounter"]++}`;
+      name = `container-${this.engine.data["dragAndDropContainerCounter"]++}`;
     }
 
     this.#config = {
@@ -170,11 +167,6 @@ export class Container extends Item {
     this.style = {
       position: "relative",
     };
-
-    if (!this.global.data["dragAndDropContainers"]) {
-      this.global.data["dragAndDropContainers"] = [];
-    }
-    this.global.data["dragAndDropContainers"].push(this);
   }
 
   get adapter(): SnapSortAdapter {
@@ -221,6 +213,11 @@ export class Container extends Item {
     for (const child of object.children) {
       this.#assertSubtreeOwnership(child, adapter);
     }
+  }
+
+  /** Whether this root is reconciling a synchronous framework representation. @internal */
+  get committingMutation(): boolean {
+    return this.rootContainer.#mutationDepth > 0;
   }
 
   /** @internal Run ordered representation work in this root's commit domain. */
@@ -393,13 +390,16 @@ export class Container extends Item {
     return this.#config;
   }
 
-  /** Remove the container from the shared registry before releasing its sortable subtree. */
-  destroy(removeElement: boolean = true) {
-    if (this.global.data["dragAndDropContainers"]) {
-      this.global.data["dragAndDropContainers"] = this.global.data[
-        "dragAndDropContainers"
-      ].filter((c: Container) => c !== this);
-    }
-    super.destroy(removeElement);
+  /** Publishes this container for its Engine's active sortable lifetime. */
+  protected override hydrateResources(): void {
+    super.hydrateResources();
+    const data = this.global.data;
+    data.dragAndDropContainers ??= [];
+    data.dragAndDropContainers.push(this);
+    this.ownHydrationCleanup(() => {
+      data.dragAndDropContainers = data.dragAndDropContainers.filter(
+        (container: Container) => container !== this,
+      );
+    });
   }
 }

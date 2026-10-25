@@ -1,3 +1,4 @@
+import { drag } from "@snap-engine/core/gestures";
 import {
   ElementObject,
   BaseObject,
@@ -267,6 +268,17 @@ class ConnectorMirror extends ElementObject<DomElement> {
   #dragLine: LineMirror | null = null;
   #edgePanPointerId: number | null = null;
   #localCenter: Point;
+  /** Whether endpoint anchors can be resolved without unmeasured DOM coordinates. */
+  get geometryReady(): boolean {
+    return (
+      this.#hasMeasuredCenter ||
+      (this.surfaceStrategies.some(
+        (strategy) => strategy.resolveAnchor != null,
+      ) &&
+        this.parent?.element != null)
+    );
+  }
+
   #hasMeasuredCenter = false;
   #armed: ArmedConnection | null = null;
   #gestureOrigin: "new" | "reconnect" | null = null;
@@ -295,7 +307,7 @@ class ConnectorMirror extends ElementObject<DomElement> {
     this.#config = { ...config };
     this.#rules = Object.freeze(resolveRules(this.#config));
     this.#name = config.name || this.id || "";
-    this.connectorId = config.id ?? mintDomainId("connector", this.global);
+    this.connectorId = config.id ?? mintDomainId("connector", this.engine);
     this.#callbacks = config.callbacks ?? {};
     this.#localCenter = { x: 0, y: 0 };
     this.transformMode = "none";
@@ -314,7 +326,6 @@ class ConnectorMirror extends ElementObject<DomElement> {
       this.#config.colliderRadius ?? 30,
     );
     this.addCollider(this.#hitCircle);
-    getGraphRegistry(this.engine).registerConnector(this);
 
     this.event.dom.onAssignDom = () => {
       this.schedule(
@@ -325,6 +336,28 @@ class ConnectorMirror extends ElementObject<DomElement> {
       );
       this.scheduleAllLineWrites();
     };
+  }
+
+  /** Publishes the connector and acquires its runtime resources during activation. */
+  protected override hydrateResources(): void {
+    super.hydrateResources();
+    this.parent.attachConnector(this);
+    this.ownHydrationCleanup(() => {
+      this.#resetGesture();
+      for (const line of [...this.#outgoingLines, ...this.#incomingLines])
+        line.dehydrate();
+      this.parent.detachConnector(this);
+      if (this.#edgePanPointerId != null)
+        this.engine.edgePanController?.stopEdgePan(this.#edgePanPointerId);
+      this.#edgePanPointerId = null;
+    });
+    const registry = getGraphRegistry(this.engine);
+    registry.registerConnector(this);
+    this.ownHydrationCleanup(() => registry.unregisterConnector(this));
+    this.ownHydrationCleanup(this.engine.input.acquire(drag()));
+    for (const line of [...this.#outgoingLines, ...this.#incomingLines]) {
+      if (line.start.hydrated || line.start === this) line.hydrate();
+    }
   }
 
   get name(): string {
@@ -632,19 +665,14 @@ class ConnectorMirror extends ElementObject<DomElement> {
   /** Attaches this connector to its node and initializes its local line ownership lists. */
   assignToNode(parent: NodeMirror): void {
     this.parent = parent;
-    const parentRef = this.parent;
-    parentRef.attachConnector(this);
-    this.#outgoingLines = [];
-    this.#incomingLines = [];
-    if (parentRef.global && this.global == null) {
-      this.global = parentRef.global;
-    }
+    if (this.hydrated) parent.attachConnector(this);
   }
 
   /** Gesture/reconciler-only: lines exist because canonical
    * records (or in-flight gestures) say so. */
   #createLine(config: { id?: string } = {}): LineMirror {
     const line = new LineMirror(this.engine, this, config);
+    line.hydrate();
     line.setSourceSurfaceContext(this.#defaultAnchorStrategy(), null);
     return line;
   }
@@ -1020,17 +1048,16 @@ class ConnectorMirror extends ElementObject<DomElement> {
   }
 
   /** Stops gesture ownership, removes represented lines, and unregisters the connector before DOM teardown. */
-  destroy(removeElement: boolean = true): void {
+  protected override destroyResources(removeElement: boolean): void {
     if (this.#edgePanPointerId != null) {
       this.engine.edgePanController?.stopEdgePan(this.#edgePanPointerId);
       this.#edgePanPointerId = null;
     }
     this.#resetGesture();
     this.deleteAllLines("teardown");
-    getGraphRegistry(this.engine).unregisterConnector(this);
     this.parent?.detachConnector(this);
     this.event.global.pointerUp = null;
-    super.destroy(removeElement);
+    super.destroyResources(removeElement);
   }
 
   /** Ranks same-engine collider hits after structural admission and surface hit testing. */

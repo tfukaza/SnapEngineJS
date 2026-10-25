@@ -37,15 +37,11 @@
     "@snap-engine/core": "^0.4.1"
   },
   "peerDependencies": {
-    "@snap-engine/asset-base": "^0.5.0",
     "react": "^18.0.0 || ^19.0.0",
     "react-dom": "^18.0.0 || ^19.0.0",
     "svelte": "^5.0.0"
   },
   "peerDependenciesMeta": {
-    "@snap-engine/asset-base": {
-      "optional": true
-    },
     "react": {
       "optional": true
     },

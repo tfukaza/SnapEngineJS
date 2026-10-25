@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { Engine } from "@snap-engine/core/svelte";
   import { Group, ResizeRegion } from "@snap-engine/snapline/svelte";
   import SimpleNode from "../node_ui_demo/SimpleNode.svelte";
 

@@ -7,17 +7,17 @@ framework: svelte
 frameworkKey: overview
 ---
 
-Wrap components in `Engine` from `@snap-engine/asset-base/svelte`.
+Wrap components in `Engine` from `@snap-engine/snapzap/svelte`.
 
 | Component   | Important props                                                                                        |
 | ----------- | ------------------------------------------------------------------------------------------------------ |
-| [`Node`](/docs/snapline/reference/svelte/node)      | `id`, `nodeObject`, `x`, `y`, `width`, `height`, resize configuration, callbacks, `onGeometryCommit`, `onSizeChange`, `edgePan`, `metadata`, `LineSvelteComponent`, `className`, `elementProps` |
+| [`Node`](/docs/snapline/reference/svelte/node)      | `id`, `nodeObject`, `x`, `y`, `width`, `height`, resize configuration, callbacks, `onGeometryCommit`, `onSizeChange`, `edgePan`, `metadata`, `className`, `elementProps` |
 | [`Connector`](/docs/snapline/reference/svelte/connector) | `id`, `name`, `rules`, custom-root snippet, `surfaceStrategies`, `colliderRadius`, metadata, callbacks |
 | [`Line`](/docs/snapline/reference/svelte/line)      | `line`, SVG presentation                                                                               |
 | [`Select`](/docs/snapline/reference/svelte/select)    | `callbacks`, `className`                                                                               |
 | [`Group`](/docs/snapline/reference/svelte/group)     | Node geometry plus `title`, `headerContent`, `canContain`, membership callbacks                        |
 | [`Placement`](/docs/snapline/reference/svelte/placement) | `controller`, cancellation options, `preview` snippet                                                  |
-| [`ControlledGraph`](/docs/snapline/reference/svelte/controlled-graph) | `onLineChangeRequest` (returns the next `LineRecord[]`), `onDiagnosticsChanged`                  |
+| [`ControlledGraph`](/docs/snapline/reference/svelte/controlled-graph) | `initialGraph`, `initialLineGeometry`, `lineComponent`, `resolveLineComponent`, `onLineChangeRequest`, `onDiagnosticsChanged`                  |
 
 `getNodeObject()` exposes the underlying object from `Node` and `Group`;
 `Connector.object()` exposes its connector; `Select.getSelectObject()`
@@ -28,7 +28,7 @@ Give `Connector` a child snippet to use a custom HTML or SVG input root. Apply
 the supplied action to one element; an SVG path with
 `pointer-events="stroke"` can make a whole node border draggable without a
 headless input route. `LineRecord.payload` stays opaque to the adapter and is
-available to custom `LineSvelteComponent` renderers through `LineMirror`.
+available to graph-level graph-level custom `lineComponent` renderers through `LineRenderEntry`.
 Custom renderers register `line.bindGeometryWriter(...)` on mount and mutate
 retained SVG, Canvas, or graphics refs directly.
 
@@ -39,3 +39,6 @@ construction-time identities.
 Changed geometry props resynchronize the object deliberately. During a live
 pointer gesture core writes retained element geometry directly; the batched
 `onGeometryCommit` reports final values for application persistence.
+
+Runtime object refs are null before browser attachment. `ControlledGraph` wraps
+the graph content and owns its line layer; optional saved geometry seeds SSR.

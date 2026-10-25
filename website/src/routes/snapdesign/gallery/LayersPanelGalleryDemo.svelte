@@ -385,7 +385,7 @@
     padding: 0 20px;
     box-sizing: border-box;
     color: #2c2c2c;
-    font-family: "Bitcount Grid Single", var(--font-code), monospace;
+    font-family: "Super Pixel", var(--font-code), monospace;
     font-size: 16px;
     font-weight: 500;
     line-height: 1;

@@ -1,22 +1,13 @@
 # Project roadmap
 
-Reconciled against the working tree on 2026-10-23. This is the canonical list
+Reconciled against the working tree on 2026-10-25. This is the canonical list
 of open work. Design documents explain contracts and proposals; they do not
 maintain parallel task lists or authorize deferred implementation.
 
-## Feature freeze
-
-**Active until explicitly lifted.** Prioritize polishing existing behavior,
-documentation, website improvements, adoption, and release communication.
-Critical fixes, cleanup, and supporting tooling/tests are in scope. New engine
-features and assets remain deferred, including proposals listed below.
+**Feature freeze: lifted.**
 
 ## Maintenance and documentation
 
-- [ ] Make [SNAPZEN.md](SNAPZEN.md) the single source of design principles.
-      Move the canonical text into published docs before linking user-facing
-      pages to it; update the SnapSort introduction and agent guidance to refer
-      to that copy instead of duplicating principles.
 - [ ] Review SnapLine's CSS minimum-size behavior. Its configured minimums
       default to zero; stylesheet minimums can make north/west resize anchors
       drift. Decide between computed CSS defaults and post-gesture geometry
@@ -41,25 +32,20 @@ features and assets remain deferred, including proposals listed below.
       Deprecating old packages is a separate registry operation after release
       verification, not an automatic consequence of this cleanup.
 
-## Deferred engine work
+## Engine backlog
 
-- [ ] Design SSR/hydration activation for Core and asset adapters. The
-      [SSR proposal](docs/snapengine/design/ssr-hydration-plan.md) is unimplemented;
-      website SvelteKit SSR is a separate, existing capability.
-- [ ] Evaluate collision labels and whether specific layout operations benefit
-      from collision queries. Do not force SnapSort's pure layout geometry
-      through the collision engine without a demonstrated need.
-- [ ] Evaluate additional gestures and screen/world virtual-pointer behavior.
-- [ ] Revisit global failure isolation and an application-visible crashed-engine
-      state. Existing per-callback error isolation is not a complete policy for
-      terminal engine failures.
+- [ ] Evaluate collision labels/query filtering when a concrete asset operation
+      establishes the required behavior. Shared geometry does not require
+      routing layout calculations through registered colliders.
+- [ ] Evaluate screen/world virtual-pointer behavior. Native basic input and
+      optional drag, pinch, and swipe recognition are implemented; virtual
+      pointer sources remain deferred.
 - [ ] Reconsider Engine/Object composition only with a concrete simplification
       and an explicit public-contract decision.
 - [ ] Consider a queued element(s)FromPoint helper in the READ stage when an
       actual asset needs it.
-- [ ] Resume SnapZap only after lifting the feature freeze.
 
-## Deferred SnapSort work
+## SnapSort backlog
 
 - [ ] Design mixed candidate-selection algorithms within one tree: nested
       priorities, algorithm boundaries, and ghost placement need explicit rules.
@@ -75,13 +61,15 @@ features and assets remain deferred, including proposals listed below.
       navigation, selection UX, and announcement ownership. The shipped
       [direct-drag/keyboard contract](docs/snapsort/design/direct-drag-accessibility.md)
       remains linear and supports application-authored controllers.
+- [ ] "Widget" mode to simulate a smartphone home screen with widgets
 
-## Deferred SnapLine work
+## SnapLine backlog
 
 - [ ] Resolve and schedule the [NodeGraph composition proposal](docs/snapline/design/nodegraph-composition.md):
-      explicit line rendering, graph containers, named topology commands,
-      history, and eventual SSR. Keep its unresolved interfaces unimplemented
-      until their decisions are complete and the freeze is lifted.
+      graph containers, named topology commands, history, and graph-scoped
+      composition. Keep its unresolved interfaces unimplemented until their
+      decisions are complete. SSR presentation and graph-owned line rendering
+      are implemented through ControlledGraph.
 - [ ] Consider direction-neutral connector interactions where callbacks choose
       create/reconnect/no-op semantics instead of inferred connector roles.
 - [ ] Add a maintained worked example and browser coverage for spawning a node
@@ -97,6 +85,30 @@ features and assets remain deferred, including proposals listed below.
 
 Completed phase histories and stale file-review checklists have been removed.
 Current behavior and continuing decisions live in:
+
+- [Universal assets and SnapZap](docs/snapengine/design/ssr-hydration-plan.md):
+  shared explicit asset hydration/dehydration, actual-object framework contexts,
+  Core Engine bindings, client-only Engine option, and optional SnapZap camera
+  controls. Asset Base and product Engine aliases are retired.
+
+- [SSR and hydration](docs/snapengine/design/ssr-hydration-plan.md): inert Core
+  construction, automatic/manual client activation, server-rendered SnapZap
+  and SnapSort content, positioned SnapLine nodes, and optional saved line
+  geometry. ControlledGraph owns the retained line layer in both frameworks.
+  [Camera startup](docs/snapengine/reference/camera.mdx) supports stable centered
+  and top-left world origins through activation.
+
+- [Engine failure isolation](docs/snapengine/reference/engine.mdx#runtime-failure-isolation):
+  terminal per-engine runtime boundaries, application-visible failure state,
+  framework-owned canvas fallbacks, and centralized idempotent object disposal.
+  Retirement releases pending task waits; diagnostic failures cannot interrupt
+  cleanup, and fallbacks preserve padded, content-sized canvas dimensions.
+
+- [Shared geometry evaluation](docs/snapengine/reference/layout.mdx#geometry-ownership):
+  objects, collision, and layout already share geometry types and pure
+  calculations. DOM measurements, current collider bounds, and simulated layout
+  results retain distinct ownership and lifetimes; no additional interface or
+  layout-to-collision integration was justified.
 
 - [SnapSort architecture](docs/snapsort/design/current-architecture.md).
 - [SnapSort direct-drag and keyboard contracts](docs/snapsort/design/direct-drag-accessibility.md).

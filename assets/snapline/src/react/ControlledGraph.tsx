@@ -1,62 +1,101 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+"use client";
 import {
-  attachControlledGraph,
-  type ControlledGraphHandle,
-  type LineChangeRequest,
-  type LineRecord,
-  type ReconciliationError,
+  forwardRef,
+  useImperativeHandle,
+  useRef,
+  useSyncExternalStore,
+  type ComponentType,
+  type ReactNode,
+} from "react";
+import {
+  useRuntimeParent,
+  useClientLayoutEffect,
+} from "@snap-engine/core/internal/react";
+import type {
+  CanonicalGraphSnapshot,
+  ControlledGraphHandle,
+  ControlledGraphCallbacks,
+  LineRenderEntry,
+  SavedLineGeometry,
 } from "@snap-engine/snapline";
-import { useSnapLineEngine } from "./Engine";
+import { observeActivation } from "@snap-engine/core/internal";
+import { LinePresentation } from "../internal/line-presentation";
+import { useSnapEngine } from "@snap-engine/core/react";
+import { Line } from "./Line";
 
-export interface ControlledGraphProps {
-  /** One atomic proposal per gesture. Return the list that should now be
-   * canonical — adopting a proposed id settles the line in place; returning
-   * the list unchanged rejects. Must be synchronous. */
-  onLineChangeRequest: (request: LineChangeRequest) => readonly LineRecord[];
-  onDiagnosticsChanged?: (diagnostics: readonly ReconciliationError[]) => void;
+export interface ControlledGraphProps extends ControlledGraphCallbacks {
+  children?: ReactNode;
+  initialGraph?: CanonicalGraphSnapshot;
+  initialLineGeometry?: readonly SavedLineGeometry[];
+  lineComponent?: ComponentType<{ line: LineRenderEntry }>;
+  resolveLineComponent?: (
+    line: LineRenderEntry,
+  ) => ComponentType<{ line: LineRenderEntry }> | null | undefined;
 }
 
-/**
- * The app↔SnapLine bridge. Renders nothing.
- *
- * Gesture-driven changes flow through `onLineChangeRequest`'s return value.
- * For records no request asked for — hydration/load, undo/redo, a
- * collaborator's edit — take a ref and call `setCanonicalGraph`.
- */
+/** Owns the graph's retained line layer and attaches its controlled topology bridge in the browser. */
 export const ControlledGraph = forwardRef<
   ControlledGraphHandle,
   ControlledGraphProps
->(function ControlledGraph({ onLineChangeRequest, onDiagnosticsChanged }, ref) {
-  const engine = useSnapLineEngine();
-  // Written during render so the bridge's closures always read fresh props.
-  const propsRef = useRef({ onLineChangeRequest, onDiagnosticsChanged });
-  propsRef.current = { onLineChangeRequest, onDiagnosticsChanged };
-  const handleRef = useRef<ControlledGraphHandle | null>(null);
-
-  useEffect(() => {
-    const handle = attachControlledGraph(engine, {
-      onLineChangeRequest: (request) =>
-        propsRef.current.onLineChangeRequest(request),
-      onDiagnosticsChanged: (diagnostics) =>
-        propsRef.current.onDiagnosticsChanged?.(diagnostics),
-    });
-    handleRef.current = handle;
+>(function ControlledGraph(
+  {
+    children,
+    initialGraph = { lines: [] },
+    initialLineGeometry = [],
+    lineComponent: DefaultLine = Line,
+    resolveLineComponent,
+    onLineChangeRequest,
+    onDiagnosticsChanged,
+  },
+  ref,
+) {
+  const engine = useSnapEngine();
+  const parent = useRuntimeParent();
+  const projectionRef = useRef<LinePresentation | null>(null);
+  if (!projectionRef.current)
+    projectionRef.current = new LinePresentation(
+      initialGraph,
+      initialLineGeometry,
+    );
+  const presentation = projectionRef.current;
+  const latest = useRef({ onLineChangeRequest, onDiagnosticsChanged });
+  latest.current = { onLineChangeRequest, onDiagnosticsChanged };
+  const release = useRef<(() => void) | null>(null);
+  useClientLayoutEffect(() => {
+    release.current = observeActivation(parent, () =>
+      presentation.attach(engine, {
+        onLineChangeRequest: (request) =>
+          latest.current.onLineChangeRequest(request),
+        onDiagnosticsChanged: (diagnostics) =>
+          latest.current.onDiagnosticsChanged?.(diagnostics),
+      }),
+    );
     return () => {
-      handle.dispose();
-      handleRef.current = null;
+      release.current?.();
+      release.current = null;
     };
-  }, [engine]);
-
+  }, [engine, parent, presentation]);
+  const entries = useSyncExternalStore(
+    presentation.subscribe,
+    () => presentation.entries,
+    () => presentation.entries,
+  );
   useImperativeHandle(
     ref,
     () => ({
-      setCanonicalGraph: (snapshot) =>
-        handleRef.current?.setCanonicalGraph(snapshot),
-      flush: () => handleRef.current?.flush(),
-      dispose: () => handleRef.current?.dispose(),
+      setCanonicalGraph: (snapshot) => presentation.setCanonicalGraph(snapshot),
+      flush: () => presentation.flush(),
+      dispose: () => release.current?.(),
     }),
-    [],
+    [presentation],
   );
-
-  return null;
+  return (
+    <>
+      {entries.map((line) => {
+        const Renderer = resolveLineComponent?.(line) ?? DefaultLine;
+        return <Renderer key={line.id} line={line} />;
+      })}
+      {children}
+    </>
+  );
 });

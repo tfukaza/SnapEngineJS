@@ -1,9 +1,17 @@
+"use client";
+import { mountObject } from "@snap-engine/core/internal";
+import { flushDetachedObjects } from "@snap-engine/core/internal";
+import {
+  RuntimeParentContext,
+  useRuntimeParent,
+  useObject,
+  useClientLayoutEffect,
+} from "@snap-engine/core/internal/react";
 import {
   createContext,
   forwardRef,
   useCallback,
   useContext,
-  useEffect,
   useImperativeHandle,
   useRef,
   type HTMLAttributes,
@@ -17,7 +25,7 @@ import {
   type SnapSortAdapter,
 } from "@snap-engine/snapsort";
 import { flushSync } from "react-dom";
-import { useSnapSortEngine } from "./Engine";
+import { useSnapEngine } from "@snap-engine/core/react";
 import { useFlushSnapSortAttachments } from "./useFlushSnapSortAttachments";
 
 export const ContainerObjectContext = createContext<ContainerObject | null>(
@@ -25,8 +33,10 @@ export const ContainerObjectContext = createContext<ContainerObject | null>(
 );
 const AdapterContext = createContext<SnapSortAdapter | null>(null);
 
-export interface ContainerProps
-  extends Omit<HTMLAttributes<HTMLDivElement>, "children"> {
+export interface ContainerProps extends Omit<
+  HTMLAttributes<HTMLDivElement>,
+  "children"
+> {
   children?: ReactNode;
   className?: string;
   config?: ContainerConfig;
@@ -55,8 +65,9 @@ export const Container = forwardRef<ContainerObject, ContainerProps>(
     },
     ref,
   ) {
-    const engine = useSnapSortEngine();
+    const engine = useSnapEngine();
     const parentContainer = useContext(ContainerObjectContext);
+    const runtimeParent = useRuntimeParent();
     const parentAdapter = useContext(AdapterContext);
     const containerDomRef = useRef<HTMLDivElement>(null);
     const initial = useRef({
@@ -65,7 +76,6 @@ export const Container = forwardRef<ContainerObject, ContainerProps>(
       ownsContainer: containerObject == null,
       callbacks: containerObject?.callbacks,
     }).current;
-    const containerRef = useRef<ContainerObject | null>(containerObject);
     if (containerObject !== initial.containerObject) {
       throw new Error(
         "SnapSort Container: the `containerObject` prop cannot change after mount.",
@@ -88,6 +98,7 @@ export const Container = forwardRef<ContainerObject, ContainerProps>(
     const commitFrameworkMutation = useCallback(
       (mutation: () => void) => {
         flushSync(mutation);
+        flushDetachedObjects();
         // Newly mounted attachment effects must finish in this pre-paint commit
         // before core reads layout.
         flushSnapSortAttachments();
@@ -134,77 +145,85 @@ export const Container = forwardRef<ContainerObject, ContainerProps>(
         "SnapSort Container: `metadata.itemId` was removed. Pass `itemId` as its own prop instead.",
       );
     }
-    if (!containerRef.current) {
-      containerRef.current = new ContainerObject(engine, parentContainer, {
-        ...config,
-        itemId: initial.itemId,
-        adapter,
-        callbacks,
-      });
-    }
-    const container = containerRef.current;
+
+    const container = useObject(
+      () =>
+        containerObject ??
+        new ContainerObject(engine, parentContainer ?? null, {
+          ...config,
+          itemId: initial.itemId,
+          adapter,
+          callbacks,
+        }),
+    );
     const direction = config.direction ?? "column";
     const mainAxisAlign = config.mainAxisAlign ?? "start";
-    container.locked = locked;
-    container.selected = selected;
-    container.metadata = metadata;
-    container.mode = config.mode ?? container.mode;
-    container.config.name = config.name ?? container.config.name;
-    container.config.animation = config.animation;
-    container.callbacks = callbacks;
-    container.direction = direction;
-    container.mainAxisAlign = mainAxisAlign;
-    container.wrap = config.wrap ?? "auto";
-    container.stretchItems = config.stretchItems ?? false;
-    container.dropPriority = config.dropPriority ?? 0;
-
-    useImperativeHandle(ref, () => container, [container]);
-
-    const setContainerElement = useCallback(
-      (element: HTMLDivElement | null) => {
-        const previousElement = containerDomRef.current;
-        containerDomRef.current = element;
-        if (element) {
-          container.element = element;
-        } else if (previousElement) {
-          container.detachElement(previousElement);
-        }
-      },
-      [container],
+    useClientLayoutEffect(() => {
+      if (!container) return;
+      container.locked = locked;
+      container.selected = selected;
+      container.metadata = metadata;
+      container.mode = config.mode ?? container.mode;
+      container.config.name = config.name ?? container.config.name;
+      container.config.animation = config.animation;
+      container.callbacks = callbacks;
+      container.direction = direction;
+      container.mainAxisAlign = mainAxisAlign;
+      container.wrap = config.wrap ?? "auto";
+      container.stretchItems = config.stretchItems ?? false;
+      container.dropPriority = config.dropPriority ?? 0;
+    });
+    useClientLayoutEffect(
+      () =>
+        mountObject(
+          container,
+          runtimeParent,
+          () => {
+            if (container.engine !== engine)
+              throw new Error(
+                "The supplied Container belongs to another Engine.",
+              );
+            container.element = containerDomRef.current!;
+            container.hydrate();
+            if (
+              parentContainer &&
+              !parentContainer.itemOrderedList.includes(container)
+            )
+              parentContainer.attachItem(container);
+            return () => {
+              container.detachElement();
+            };
+          },
+          initial.ownsContainer,
+          containerDomRef.current,
+        ),
+      [container, runtimeParent],
     );
-
-    useEffect(() => {
-      if (parentContainer && container.parent !== parentContainer) {
-        parentContainer.attachItem(container);
-      }
-      return () => {
-        if (initial.ownsContainer) {
-          container.destroy(false);
-        }
-      };
-    }, [container, parentContainer, initial]);
+    useImperativeHandle(ref, () => container!, [container]);
 
     return (
       <AdapterContext.Provider value={adapter}>
-        <ContainerObjectContext.Provider value={container}>
-          <div
-            {...divProps}
-            ref={setContainerElement}
-            className={`snapsort-container snapsort-mode-${container.mode} ${className}`.trim()}
-            style={{
-              alignItems: "flex-start",
-              display: "flex",
-              flexDirection: direction,
-              flexWrap: "wrap",
-              justifyContent:
-                mainAxisAlign === "center" ? "center" : "flex-start",
-              position: "relative",
-              ...style,
-            }}
-          >
-            {children}
-          </div>
-        </ContainerObjectContext.Provider>
+        <RuntimeParentContext.Provider value={container}>
+          <ContainerObjectContext.Provider value={container}>
+            <div
+              {...divProps}
+              ref={containerDomRef}
+              className={`snapsort-container snapsort-mode-${resolvedMode} ${className}`.trim()}
+              style={{
+                alignItems: "flex-start",
+                display: "flex",
+                flexDirection: direction,
+                flexWrap: "wrap",
+                justifyContent:
+                  mainAxisAlign === "center" ? "center" : "flex-start",
+                position: "relative",
+                ...style,
+              }}
+            >
+              {children}
+            </div>
+          </ContainerObjectContext.Provider>
+        </RuntimeParentContext.Provider>
       </AdapterContext.Provider>
     );
   },

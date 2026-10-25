@@ -1,17 +1,16 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { Container, ContainerCallbacks } from "@snap-engine/snapsort";
 import { waitForAnimations } from "../../shared/frames";
 import { coreImportPath } from "../../shared/servers";
 
+/** Returns the rendered bounds of a visible drag target. */
 async function rect(locator: Locator) {
   const box = await locator.boundingBox();
-  if (!box) throw new Error("Expected locator to have a bounding box.");
+  if (!box) throw new Error("Expected a visible drag target.");
   return box;
 }
 
-function center(box: { x: number; y: number; width: number; height: number }) {
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-}
-
+/** Finds the list whose framework callbacks this fixture exercises. */
 async function verticalColumn(page: Page): Promise<Locator> {
   const cell = page.locator(".demo-cell", {
     has: page.getByRole("heading", { name: "Vertical Column" }),
@@ -20,243 +19,139 @@ async function verticalColumn(page: Page): Promise<Locator> {
   return cell.locator(".snapsort-container").first();
 }
 
-async function setGhostRemoveAvailable(page: Page, available: boolean) {
+type FailureKind = "missing-ghost-remove" | "scheduled-move";
+
+/** Injects a callback fault without changing framework-owned DOM or collection state. */
+async function injectFailure(page: Page, kind: FailureKind): Promise<void> {
   await page.evaluate(
-    async ({ coreImportPath, available }) => {
-      const { GlobalManager } = await import(coreImportPath);
+    async ({ coreImportPath, kind }) => {
+      const { GlobalManager } = (await import(
+        coreImportPath
+      )) as typeof import("@snap-engine/core");
       const cell = [...document.querySelectorAll(".demo-cell")].find(
         (element) =>
           element.querySelector("h2")?.textContent?.trim() ===
           "Vertical Column",
       );
       const element = cell?.querySelector(".snapsort-container");
-      const containers =
-        GlobalManager.getInstance().data.dragAndDropContainers ?? [];
-      const container = containers.find(
-        (candidate: any) => candidate.element === element,
+      const data = GlobalManager.getInstance().data as {
+        dragAndDropContainers?: Container[];
+      };
+      const container = data.dragAndDropContainers?.find(
+        (candidate) => candidate.element === element,
       );
       if (!container) throw new Error("Could not find the Vertical Column.");
-
-      const testState = globalThis as typeof globalThis & {
-        __snapsortGhostRemoveCallbacks?: Record<string, any>;
-      };
-      if (!available) {
-        testState.__snapsortGhostRemoveCallbacks = container.callbacks;
+      if (kind === "missing-ghost-remove") {
         container.callbacks = {
           ...container.callbacks,
           onGhostRemove: undefined,
         };
-      } else {
-        const callbacks = testState.__snapsortGhostRemoveCallbacks;
-        if (!callbacks) {
-          throw new Error("No Vertical Column callbacks were saved.");
-        }
-        container.callbacks = callbacks;
+        return;
       }
-    },
-    { coreImportPath, available },
-  );
-}
-
-async function setItemMoveFailure(page: Page, enabled: boolean) {
-  await page.evaluate(
-    async ({ coreImportPath, enabled }) => {
-      const { GlobalManager } = await import(coreImportPath);
-      const cell = [...document.querySelectorAll(".demo-cell")].find(
-        (element) =>
-          element.querySelector("h2")?.textContent?.trim() ===
-          "Vertical Column",
+      const descriptor = Object.getOwnPropertyDescriptor(
+        Object.getPrototypeOf(container),
+        "callbacks",
       );
-      const element = cell?.querySelector(".snapsort-container");
-      const containers =
-        GlobalManager.getInstance().data.dragAndDropContainers ?? [];
-      const container = containers.find(
-        (candidate: any) => candidate.element === element,
-      );
-      if (!container) throw new Error("Could not find the Vertical Column.");
-
-      const testState = globalThis as typeof globalThis & {
-        __snapsortItemMoveFailure?: {
-          container: { callbacks: Record<string, any> };
-          descriptor: PropertyDescriptor;
-          callbacks: Record<string, any>;
-        };
-      };
-      if (enabled) {
-        const callbacks = container.callbacks as Record<string, any>;
-        const descriptor = Object.getOwnPropertyDescriptor(
-          Object.getPrototypeOf(container),
-          "callbacks",
-        );
-        if (!descriptor?.get || !descriptor.set) {
-          throw new Error("Container has no controlled callbacks property.");
-        }
-        if (!callbacks.onItemMove) {
-          throw new Error("Vertical Column has no onItemMove.");
-        }
-        const state = {
-          container,
-          descriptor,
-          callbacks,
-        };
-        const wrap = (next: Record<string, any>) => {
-          const original = next.onItemMove as
-            | ((...args: any[]) => void)
-            | undefined;
-          if (!original) {
-            throw new Error("Vertical Column has no onItemMove.");
-          }
-          state.callbacks = next;
+      const read = descriptor?.get;
+      const write = descriptor?.set;
+      if (!read || !write)
+        throw new Error("Container has no callbacks accessor.");
+      // Framework commits may replace callbacks while ghosts mount; intercept the
+      // latest callback rather than changing how the framework commits state.
+      Object.defineProperty(container, "callbacks", {
+        configurable: true,
+        get() {
+          const callbacks = read.call(container) as ContainerCallbacks;
           return {
-            ...next,
-            onItemMove: (...args: any[]) => {
-              original(...args);
+            ...callbacks,
+            onItemMove(
+              event: Parameters<
+                NonNullable<ContainerCallbacks["onItemMove"]>
+              >[0],
+            ) {
+              callbacks.onItemMove?.(event);
               throw new Error("intentional scheduled onItemMove failure");
             },
           };
-        };
-        descriptor.set.call(container, wrap(callbacks));
-        Object.defineProperty(container, "callbacks", {
-          configurable: true,
-          enumerable: descriptor.enumerable,
-          get: () => descriptor.get?.call(container),
-          set: (next: Record<string, any>) => {
-            descriptor.set?.call(container, wrap(next));
-          },
-        });
-        testState.__snapsortItemMoveFailure = state;
-      } else {
-        const state = testState.__snapsortItemMoveFailure;
-        if (!state) return;
-        Reflect.deleteProperty(state.container, "callbacks");
-        state.descriptor.set?.call(state.container, state.callbacks);
-        delete testState.__snapsortItemMoveFailure;
-      }
+        },
+        set(callbacks: ContainerCallbacks) {
+          write.call(container, callbacks);
+        },
+      });
     },
-    { coreImportPath, enabled },
+    { coreImportPath, kind },
   );
 }
 
-async function verticalColumnSessionStatus(page: Page): Promise<string | null> {
-  return page.evaluate(
-    async ({ coreImportPath }) => {
-      const { GlobalManager } = await import(coreImportPath);
-      const cell = [...document.querySelectorAll(".demo-cell")].find(
-        (element) =>
-          element.querySelector("h2")?.textContent?.trim() ===
-          "Vertical Column",
-      );
-      const element = cell?.querySelector(".snapsort-container");
-      const containers =
-        GlobalManager.getInstance().data.dragAndDropContainers ?? [];
-      const container = containers.find(
-        (candidate: any) => candidate.element === element,
-      );
-      return container?.rootContainer?.dragSession?.status ?? null;
-    },
-    { coreImportPath },
-  );
+/** Starts and releases a small native drag, which activates the faulty callback. */
+async function activateDrag(page: Page, item: Locator): Promise<void> {
+  const box = await rect(item);
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(x + 8, y + 8);
+    await waitForAnimations(page);
+  } finally {
+    await page.mouse.up();
+  }
 }
 
-test("bad framework callbacks fail before activation without stopping the next drag", async ({
-  page,
-}) => {
-  const pageErrors: Error[] = [];
-  page.on("pageerror", (error) => pageErrors.push(error));
-  await page.goto("/?demo=drop_snap_nested", { waitUntil: "networkidle" });
-
+/** Proves recovery uses a new Engine and ordinary framework-owned drag reconciliation. */
+async function expectFreshSceneReorders(page: Page): Promise<void> {
+  await page.reload();
   const column = await verticalColumn(page);
-  const first = column.locator(".snapsort-item").first();
-  const start = center(await rect(first));
-
-  await setGhostRemoveAvailable(page, false);
-  await page.mouse.move(start.x, start.y);
+  const first = await rect(column.locator(".snapsort-item").first());
+  const last = await rect(column.locator(".snapsort-item").last());
+  const x = first.x + first.width / 2;
+  const y = first.y + first.height / 2;
+  await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(start.x + 8, start.y + 8);
-  await waitForAnimations(page);
-  await page.mouse.up();
-
-  expect(
-    pageErrors.some((error) =>
-      error.message.includes("callbacks.onGhostRemove"),
-    ),
-  ).toBe(true);
-  await expect(column.locator('[data-snapsort-dragging="true"]')).toHaveCount(
-    0,
-  );
-  await expect(column.locator("[data-snapsort-ghost-entry]")).toHaveCount(0);
-
-  await setGhostRemoveAvailable(page, true);
-  const last = column.locator(".snapsort-item").last();
-  const retryStart = center(await rect(first));
-  const retryTarget = center(await rect(last));
-  await page.mouse.move(retryStart.x, retryStart.y);
-  await page.mouse.down();
-  await page.mouse.move(retryStart.x + 8, retryStart.y + 8);
-  await waitForAnimations(page);
-  await page.mouse.move(retryTarget.x, retryTarget.y + 20, { steps: 12 });
-  await waitForAnimations(page);
-  await page.mouse.up();
-  await waitForAnimations(page);
-
-  await expect(column.locator("[data-snapsort-ghost-entry]")).toHaveCount(0);
-  const order = await column
-    .locator(".snapsort-item")
-    .evaluateAll((elements) =>
-      elements.map((element) => element.textContent?.trim()),
+  try {
+    await page.mouse.move(x + 8, y + 8);
+    await waitForAnimations(page);
+    await page.mouse.move(
+      last.x + last.width / 2,
+      last.y + last.height / 2 + 20,
+      { steps: 12 },
     );
-  expect(order).toEqual(["Item 2", "Item 3", "Item 4", "Item 1"]);
-});
-
-test("a throwing scheduled mutation is reported and cleanup keeps the frame loop alive", async ({
-  page,
-}) => {
-  const pageErrors: Error[] = [];
-  page.on("pageerror", (error) => pageErrors.push(error));
-  await page.goto("/?demo=drop_snap_nested", { waitUntil: "networkidle" });
-
-  const column = await verticalColumn(page);
-  const first = column.locator(".snapsort-item").first();
-  const start = center(await rect(first));
-
-  await setItemMoveFailure(page, true);
-  await page.mouse.move(start.x, start.y);
-  await page.mouse.down();
-  await page.mouse.move(start.x + 8, start.y + 8);
-  await waitForAnimations(page);
-  await page.mouse.up();
-  await waitForAnimations(page);
-
-  expect(
-    pageErrors.some((error) =>
-      error.message.includes("intentional scheduled onItemMove failure"),
-    ),
-  ).toBe(true);
-  await expect(column.locator('[data-snapsort-dragging="true"]')).toHaveCount(
-    0,
-  );
+    await waitForAnimations(page);
+  } finally {
+    await page.mouse.up();
+  }
   await expect(column.locator("[data-snapsort-ghost-entry]")).toHaveCount(0);
-  expect(await verticalColumnSessionStatus(page)).toBeNull();
+  await expect(column.locator(".snapsort-item")).toHaveText([
+    "Item 2",
+    "Item 3",
+    "Item 4",
+    "Item 1",
+  ]);
+}
 
-  await setItemMoveFailure(page, false);
-  const retryFirst = column.locator(".snapsort-item").first();
-  const retryLast = column.locator(".snapsort-item").last();
-  const retryStart = center(await rect(retryFirst));
-  const retryTarget = center(await rect(retryLast));
-  await page.mouse.move(retryStart.x, retryStart.y);
-  await page.mouse.down();
-  await page.mouse.move(retryStart.x + 8, retryStart.y + 8);
-  await waitForAnimations(page);
-  await page.mouse.move(retryTarget.x, retryTarget.y + 20, { steps: 12 });
-  await waitForAnimations(page);
-  await page.mouse.up();
-  await waitForAnimations(page);
-
-  await expect(column.locator("[data-snapsort-ghost-entry]")).toHaveCount(0);
-  const order = await column
-    .locator(".snapsort-item")
-    .evaluateAll((elements) =>
-      elements.map((element) => element.textContent?.trim()),
-    );
-  expect(order).toEqual(["Item 2", "Item 3", "Item 4", "Item 1"]);
-});
+for (const { kind, message } of [
+  { kind: "missing-ghost-remove", message: "callbacks.onGhostRemove" },
+  {
+    kind: "scheduled-move",
+    message: "intentional scheduled onItemMove failure",
+  },
+] as const) {
+  test(`${kind} retires its engine; a fresh scene can reorder normally`, async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto("/?demo=drop_snap_nested");
+    const column = await verticalColumn(page);
+    await injectFailure(page, kind);
+    await activateDrag(page, column.locator(".snapsort-item").first());
+    const canvas = page.locator("#snapsort-combined-demo-canvas");
+    await expect(canvas.getByRole("alert")).toHaveText("Aw, Snap (Engine)");
+    await expect(canvas.locator(".snapsort-container")).toHaveCount(0);
+    await expect(canvas.locator("[data-snapsort-ghost-entry]")).toHaveCount(0);
+    await expect.poll(() => errors.length).toBe(1);
+    expect(errors[0]).toContain(message);
+    await expectFreshSceneReorders(page);
+    expect(errors).toHaveLength(1);
+  });
+}

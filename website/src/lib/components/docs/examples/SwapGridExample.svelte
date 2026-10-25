@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { createSingleDragEngine } from "./single-drag-engine";
+  import { Engine } from "@snap-engine/core/svelte";
   import type { Engine as SnapEngine } from "@snap-engine/core";
   import {
     createRenderEntries,
@@ -18,7 +19,7 @@
     color: string;
   };
 
-  let engine: SnapEngine | null = $state(null);
+  let engine: SnapEngine | null = $state(createSingleDragEngine());
   let hoveredId: string | null = $state(null);
   let tiles = $state.raw(
     createRenderTree(
@@ -38,10 +39,6 @@
       ),
     ),
   );
-
-  $effect(() => {
-    if (engine) engine.input.config.maxSimultaneousDrags = 1;
-  });
 
   function handleSwap(event: ItemSwapEvent) {
     tiles = reduceRenderTree(tiles, event);
@@ -167,7 +164,7 @@
     background: var(--card-color);
     color: #20262b;
     cursor: grab;
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: clamp(1.35rem, 3vw, 2rem);
     font-weight: 300;
     touch-action: none;

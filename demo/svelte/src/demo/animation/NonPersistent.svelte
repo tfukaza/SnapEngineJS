@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { observeActivation } from "@snap-engine/core/internal";
+  import { getRuntimeParent } from "@snap-engine/core/internal/svelte";
+  const runtimeParent = getRuntimeParent();
+
   import type { Engine } from "@snap-engine/core";
   import { getContext, onDestroy, onMount } from "svelte";
   import { ElementObject } from "@snap-engine/core";
@@ -11,7 +15,9 @@
   let props: ExhibitProps = {};
   let animation: AnimationObject | null = null;
 
-  onMount(() => {
+  onMount(() => observeActivation(runtimeParent, () => {
+object.hydrate();
+
     animation = new AnimationObject(
       null,
       {
@@ -44,11 +50,11 @@
     props.pause = () => animation?.pause();
     props.reverse = () => animation?.reverse();
     props.cancel = () => animation?.cancel();
-  });
+  }));
 
   onDestroy(() => {
     animation?.cancel();
-    object.destroy();
+    object.destroy(false);
   });
 </script>
 

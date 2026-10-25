@@ -92,6 +92,7 @@ test("logical routing rejects unknown IDs and entries without child trees", () =
     const unknown = new Container(harness.engine, harness.root, {
       itemId: "missing",
     });
+    unknown.hydrate();
     expect(() =>
       reduceRenderTree(
         board.tree,
@@ -104,6 +105,7 @@ test("logical routing rejects unknown IDs and entries without child trees", () =
     ).toThrow(/not represented within this RenderTree/);
 
     const leaf = new Container(harness.engine, harness.root, { itemId: "a" });
+    leaf.hydrate();
     expect(() =>
       reduceRenderTree(
         board.tree,
@@ -127,9 +129,11 @@ test("events reject mixed Container and Item roots", () => {
     const foreignRoot = new Container(harness.engine, null, {
       itemId: "foreign-root",
     });
+    foreignRoot.hydrate();
     const foreignDestination = new Container(harness.engine, foreignRoot, {
       itemId: "destination",
     });
+    foreignDestination.hydrate();
     expect(() =>
       reduceRenderTree(
         board.tree,
@@ -144,6 +148,7 @@ test("events reject mixed Container and Item roots", () => {
     const foreignSource = new Container(harness.engine, foreignRoot, {
       itemId: "source",
     });
+    foreignSource.hydrate();
     expect(() =>
       reduceRenderTree(
         board.tree,
@@ -156,6 +161,7 @@ test("events reject mixed Container and Item roots", () => {
     ).toThrow(/Item "source" belongs to a different independent root/);
 
     const foreignA = new Item(harness.engine, foreignRoot, { itemId: "a" });
+    foreignA.hydrate();
     expect(() =>
       reduceRenderTree(
         board.tree,
@@ -187,15 +193,19 @@ test("logical routing trusts a self-consistent callback root", () => {
     const callbackRoot = new Container(harness.engine, null, {
       itemId: "callback-root",
     });
+    callbackRoot.hydrate();
     const callbackSource = new Container(harness.engine, callbackRoot, {
       itemId: "source",
     });
+    callbackSource.hydrate();
     const callbackDestination = new Container(harness.engine, callbackRoot, {
       itemId: "destination",
     });
+    callbackDestination.hydrate();
     const callbackItem = new Item(harness.engine, callbackSource, {
       itemId: "a",
     });
+    callbackItem.hydrate();
 
     const next = reduceRenderTree(
       board.tree,

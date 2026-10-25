@@ -253,12 +253,14 @@ interface CallbackInterface extends Record<KeyType, CallbackFunction | null> {}
  * @param dict - The callback dictionary to proxy.
  * Each read returns a dispatcher that invokes the primary callback followed by
  * the optional secondary callback. The secondary is invoked even when the
- * primary exists, and callback return values are not forwarded.
+ * primary exists, and callback return values are not forwarded. An optional
+ * dispatcher supplies the owning engine's runtime error boundary.
  */
 function EventProxyFactory<BindObject, Callback extends object>(
   object: BindObject,
   dict: Callback,
   secondary: Callback | null = null,
+  dispatch?: (callback: () => unknown) => void,
 ): Callback {
   return new Proxy(dict, {
     set: (
@@ -278,8 +280,15 @@ function EventProxyFactory<BindObject, Callback extends object>(
       prop: keyof Callback & KeyType,
     ) => {
       return (...args: any[]) => {
-        target[prop]?.(...args);
-        (secondary as Callback & CallbackInterface)?.[prop]?.(...args);
+        if (dispatch) {
+          dispatch(() => target[prop]?.(...args));
+          dispatch(() =>
+            (secondary as Callback & CallbackInterface)?.[prop]?.(...args),
+          );
+        } else {
+          target[prop]?.(...args);
+          (secondary as Callback & CallbackInterface)?.[prop]?.(...args);
+        }
       };
     },
   });

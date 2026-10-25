@@ -4,10 +4,9 @@
   "description": "Interactivity engine for the web",
   "type": "module",
   "workspaces": [
-    "assets/asset-base",
     "assets/snapsort",
     "assets/snapline",
-    "assets/snapzap/*",
+    "assets/snapzap",
     "website"
   ],
   "sideEffects": false,
@@ -17,6 +16,10 @@
     ".": {
       "types": "./src/index.ts",
       "import": "./src/index.ts"
+    },
+    "./gestures": {
+      "types": "./src/gestures.ts",
+      "import": "./src/gestures.ts"
     },
     "./debug": {
       "types": "./src/debug.ts",
@@ -37,6 +40,26 @@
     "./layout": {
       "types": "./src/layout.ts",
       "import": "./src/layout.ts"
+    },
+    "./svelte": {
+      "types": "./src/svelte/index.ts",
+      "import": "./src/svelte/index.ts"
+    },
+    "./react": {
+      "types": "./src/react/index.ts",
+      "import": "./src/react/index.ts"
+    },
+    "./internal": {
+      "types": "./src/internal/index.ts",
+      "import": "./src/internal/index.ts"
+    },
+    "./internal/react": {
+      "types": "./src/react/internal.ts",
+      "import": "./src/react/internal.ts"
+    },
+    "./internal/svelte": {
+      "types": "./src/svelte/internal.ts",
+      "import": "./src/svelte/internal.ts"
     }
   },
   "files": [
@@ -57,10 +80,10 @@
     "test:e2e": "playwright test --config tests/playwright.config.ts",
     "test:core": "E2E_SUITE=core playwright test --config tests/playwright.config.ts",
     "test:core-zoom": "E2E_SUITE=core playwright test --config tests/playwright.config.ts measure/",
-    "test:asset-base": "E2E_SUITE=asset-base playwright test --config tests/playwright.config.ts",
-    "test:camera-control": "E2E_SUITE=asset-base playwright test --config tests/playwright.config.ts --project=asset-base-svelte-chromium camera-control/",
-    "test:camera-control-react": "E2E_SUITE=asset-base playwright test --config tests/playwright.config.ts --project=asset-base-react-chromium camera-control/",
-    "test:asset-base-react": "E2E_SUITE=asset-base playwright test --config tests/playwright.config.ts --project=asset-base-react-chromium react-context/",
+    "test:snapzap": "E2E_SUITE=snapzap playwright test --config tests/playwright.config.ts",
+    "test:camera-control": "E2E_SUITE=snapzap playwright test --config tests/playwright.config.ts --project=snapzap-svelte-chromium camera-control/",
+    "test:camera-control-react": "E2E_SUITE=snapzap playwright test --config tests/playwright.config.ts --project=snapzap-react-chromium camera-control/",
+    "test:snapzap-react": "E2E_SUITE=snapzap playwright test --config tests/playwright.config.ts --project=snapzap-react-chromium react-context/",
     "test:snapline": "E2E_SUITE=snapline playwright test --config tests/playwright.config.ts",
     "test:snapline-nodes": "E2E_SUITE=snapline playwright test --config tests/playwright.config.ts --project=snapline-svelte-chromium nodes/",
     "test:snapline-camera": "E2E_SUITE=snapline playwright test --config tests/playwright.config.ts --project=snapline-svelte-chromium camera/",
@@ -81,7 +104,7 @@
     "check:snapsort-api": "tsc -p tests/types/tsconfig.snapsort-api.json",
     "validate:packages": "bun scripts/validate-packages.mjs",
     "check:website": "bun run --cwd website --bun check",
-    "check:adapters": "svelte-check --tsconfig assets/asset-base/tsconfig.json && svelte-check --tsconfig assets/snapsort/tsconfig.json && svelte-check --tsconfig assets/snapline/tsconfig.json",
+    "check:adapters": "svelte-check --tsconfig tsconfig.adapters.json && svelte-check --tsconfig assets/snapzap/tsconfig.json && svelte-check --tsconfig assets/snapsort/tsconfig.json && svelte-check --tsconfig assets/snapline/tsconfig.json",
     "typecheck": "tsc --noEmit",
     "ci": "bun run validate:packages && bun run check:snapsort-api && bun test && bun run typecheck && bun run lint && bun run check:adapters && bun run check:website && bun run build && bun run build:website",
     "prepublishOnly": "bun run lint"
@@ -128,5 +151,17 @@
     "typescript": "^5.5.3",
     "vite": "^6.0.0"
   },
-  "packageManager": "bun@1.4.4-canary.20261023.1"
+  "packageManager": "bun@1.4.4-canary.20261023.1",
+  "peerDependencies": {
+    "react": "^18.0.0 || ^19.0.0",
+    "svelte": "^5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "svelte": {
+      "optional": true
+    }
+  }
 }

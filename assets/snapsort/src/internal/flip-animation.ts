@@ -647,19 +647,7 @@ export function withMoveAnimation(
   const commitBatch = () => {
     const mutations = batch.mutations.splice(0);
     moveAnimationBatches.delete(container);
-    let didFail = false;
-    let firstError: unknown;
-    for (const mutation of mutations) {
-      try {
-        mutation();
-      } catch (error) {
-        if (!didFail) {
-          didFail = true;
-          firstError = error;
-        }
-      }
-    }
-    if (didFail) throw firstError;
+    for (const mutation of mutations) mutation();
   };
   try {
     withConfiguredAnimation(container, container, null, "move", commitBatch);

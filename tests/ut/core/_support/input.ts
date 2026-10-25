@@ -11,12 +11,14 @@ export function pointerEvent(
     buttons,
     pointerId,
     timestamp,
+    pointerType = "mouse",
   }: {
     x: number;
     y: number;
     buttons: number;
     pointerId: number;
     timestamp?: number;
+    pointerType?: string;
   },
 ): Event {
   const event = new window.MouseEvent(type, {
@@ -27,16 +29,14 @@ export function pointerEvent(
     buttons,
   });
   Object.defineProperty(event, "pointerId", { value: pointerId });
+  Object.defineProperty(event, "pointerType", { value: pointerType });
   if (timestamp !== undefined) {
     Object.defineProperty(event, "timeStamp", { value: timestamp });
   }
   return event;
 }
 
-export function createInputHarness(
-  markup: string,
-  config: { maxSimultaneousDrags?: number } = {},
-) {
+export function createInputHarness(markup: string) {
   const environment = createEngineEnvironment(
     `<div id="engine">${markup}</div>`,
   );
@@ -44,7 +44,7 @@ export function createInputHarness(
   const container = dom.window.document.querySelector<HTMLElement>("#engine")!;
   const engine = environment.createEngine();
   engine.input.destroy();
-  const input = new InputControl(global, engine, config);
+  const input = new InputControl(global, engine);
   engine.input = input;
   input.bindContainer(container);
   return { dom, container, engine, input, cleanup: environment.cleanup };

@@ -56,7 +56,7 @@ export function applyLineChange<T extends LineRecord>(
  * adapter) pushes canonical snapshots through.
  */
 export function attachControlledGraph(
-  engine: { global: { data: any } | null },
+  engine: { data: Record<string, any> },
   callbacks: ControlledGraphCallbacks,
 ): ControlledGraphHandle {
   const registry = getGraphRegistry(engine);

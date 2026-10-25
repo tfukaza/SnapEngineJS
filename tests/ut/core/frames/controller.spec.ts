@@ -13,7 +13,9 @@ test("frame controllers run before every engine READ_1 with the shared rAF times
     const firstEngine = harness.createEngine();
     const secondEngine = harness.createEngine();
     const firstObject = new BaseObject(firstEngine);
+    firstObject.hydrate();
     const secondObject = new BaseObject(secondEngine);
+    secondObject.hydrate();
     const order: string[] = [];
     const timestamps: number[] = [];
     const frames: FrameInfo[] = [];
@@ -61,19 +63,8 @@ test("frame controllers run before every engine READ_1 with the shared rAF times
   }
 });
 
-test("frame subscriptions are ordered, snapshotted, abortable, and error-isolated", async () => {
+test("frame subscriptions are ordered, snapshotted, and abortable", async () => {
   const harness = createFrameHarness();
-  const reported: unknown[] = [];
-  const previousReportError = Object.getOwnPropertyDescriptor(
-    globalThis,
-    "reportError",
-  );
-  Object.defineProperty(globalThis, "reportError", {
-    configurable: true,
-    writable: true,
-    value: (error: unknown) => reported.push(error),
-  });
-
   try {
     const engine = harness.createEngine();
     const frameController: FrameController = engine.frameController;
@@ -88,52 +79,34 @@ test("frame subscriptions are ordered, snapshotted, abortable, and error-isolate
         frameController.subscribe(({ timestamp }) => {
           calls.push(`late:${timestamp}`);
         });
-        throw new Error("frame callback failed");
       }
     };
     frameController.subscribe(first);
-    frameController.subscribe(async ({ timestamp }) => {
-      calls.push(`async:${timestamp}`);
-      if (timestamp === 10) throw new Error("async frame callback failed");
-    });
-
-    const abortedSubscription = new AbortController();
+    const aborted = new AbortController();
     frameController.subscribe(
-      ({ timestamp }) => calls.push(`aborted:${timestamp}`),
-      { signal: abortedSubscription.signal },
+      () => {
+        calls.push("aborted");
+      },
+      { signal: aborted.signal },
     );
-    abortedSubscription.abort();
-
+    aborted.abort();
     frameController.subscribe(({ timestamp }) => {
       calls.push(`second:${timestamp}`);
     });
-    unsubscribeRemovedSubscriber = frameController.subscribe(
-      ({ timestamp }) => {
-        calls.push(`removed:${timestamp}`);
-      },
-    );
-
+    unsubscribeRemovedSubscriber = frameController.subscribe(() => {
+      calls.push("removed");
+    });
     await harness.runFrame(10);
-    await Promise.resolve();
-    expect(reported.length).toBe(2);
-    expect(calls).toEqual(["first:10", "async:10", "second:10"]);
-
+    expect(calls).toEqual(["first:10", "second:10"]);
     await harness.runFrame(26);
     expect(calls).toEqual([
       "first:10",
-      "async:10",
       "second:10",
       "first:26",
-      "async:26",
       "second:26",
       "late:26",
     ]);
   } finally {
-    if (previousReportError) {
-      Object.defineProperty(globalThis, "reportError", previousReportError);
-    } else {
-      delete (globalThis as Record<string, unknown>).reportError;
-    }
     harness.cleanup();
   }
 });

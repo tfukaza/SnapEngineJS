@@ -1,5 +1,3 @@
-import { reportConsumerError } from "./errors";
-
 export interface FrameInfo {
   /** The timestamp supplied by the shared requestAnimationFrame callback. */
   readonly timestamp: number;
@@ -17,16 +15,6 @@ type FrameSubscription = {
   signal: AbortSignal | null;
   unsubscribe: () => void;
 };
-
-/** Detects returned thenables so rejection reporting does not delay a frame. */
-function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
-  return (
-    ((typeof value === "object" && value !== null) ||
-      typeof value === "function") &&
-    "then" in value &&
-    typeof value.then === "function"
-  );
-}
 
 /**
  * Engine-owned subscription point for work that must run at the beginning of
@@ -49,7 +37,12 @@ export interface FrameController {
 /** @internal Engine owns this concrete implementation and its lifecycle. */
 export class EngineFrameController implements FrameController {
   #controller = new AbortController();
+  #invoke: (callback: () => unknown) => void;
   #subscriptions = new Set<FrameSubscription>();
+
+  constructor(invoke: (callback: () => unknown) => void) {
+    this.#invoke = invoke;
+  }
 
   get signal(): AbortSignal {
     return this.#controller.signal;
@@ -79,7 +72,7 @@ export class EngineFrameController implements FrameController {
     return subscription.unsubscribe;
   }
 
-  /** Delivers a subscription snapshot synchronously, isolating each consumer's errors. */
+  /** Delivers a subscription snapshot synchronously, retiring the owner on callback failure. */
   processFrame(frame: FrameInfo): void {
     if (this.#controller.signal.aborted) return;
 
@@ -90,14 +83,7 @@ export class EngineFrameController implements FrameController {
       ) {
         continue;
       }
-      try {
-        const result: unknown = subscription.callback(frame);
-        if (isPromiseLike(result)) {
-          void Promise.resolve(result).catch(reportConsumerError);
-        }
-      } catch (error) {
-        reportConsumerError(error);
-      }
+      this.#invoke(() => subscription.callback(frame));
       if (this.#controller.signal.aborted) break;
     }
   }

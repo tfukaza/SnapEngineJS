@@ -11,23 +11,23 @@ sectionOrder: 1
 ## Install
 
 SnapSort is published on npm and supports npm, pnpm, Yarn, and Bun. This
-quickstart uses Asset Base's `Engine`, so install both packages with your
+quickstart uses SnapZap's `Engine`, so install both packages with your
 package manager:
 
 ```bash title="npm"
-npm install @snap-engine/snapsort @snap-engine/asset-base
+npm install @snap-engine/snapsort @snap-engine/snapzap
 ```
 
 ```bash title="pnpm"
-pnpm add @snap-engine/snapsort @snap-engine/asset-base
+pnpm add @snap-engine/snapsort @snap-engine/snapzap
 ```
 
 ```bash title="Yarn"
-yarn add @snap-engine/snapsort @snap-engine/asset-base
+yarn add @snap-engine/snapsort @snap-engine/snapzap
 ```
 
 ```bash title="Bun"
-bun add @snap-engine/snapsort @snap-engine/asset-base
+bun add @snap-engine/snapsort @snap-engine/snapzap
 ```
 
 ## Your First Sortable List
@@ -38,7 +38,8 @@ and render one `Item` per entry. This creates a working drag-and-drop list:
 ```svelte framework=Svelte
 <script lang="ts">
   // Import SnapEngine which SnapSort is built on top of.
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { Engine } from "@snap-engine/core/svelte";
+
   // Import the components.
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
   // Import types and helpers to manage the items being dragged.
@@ -104,7 +105,8 @@ and render one `Item` per entry. This creates a working drag-and-drop list:
 ```tsx framework=React
 import { useCallback, useState } from "react";
 // Import the components.
-import { Container, Engine, Ghost, Item } from "@snap-engine/snapsort/react";
+import { Engine } from "@snap-engine/core/react";
+import { Container, Ghost, Item } from "@snap-engine/snapsort/react";
 // Import types and helpers to manage the items being dragged.
 import {
   createRenderEntries,
@@ -181,14 +183,17 @@ const engine = new Engine();
 
 engine.setCollisionEngine(new CollisionEngine());
 engine.assignDom(root);
+engine.hydrate();
 
 const container = new Container(engine, null, { itemId: "quick-start-root" });
 container.element = list;
+container.hydrate();
 
 // Assume metadata for each item is defined in the data attributes.
 for (const element of list.querySelectorAll("[data-item-id]")) {
   const itemId = element.dataset.itemId;
   const item = new Item(engine, container, { itemId });
   item.element = element;
+  item.hydrate();
 }
 ```

@@ -1,6 +1,6 @@
 <script lang="ts">
   import ClientDemoFrame from "$lib/components/ClientDemoFrame.svelte";
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { Engine } from "@snap-engine/core/svelte";
   import {
     createRenderEntries,
     createRenderEntry,
@@ -380,7 +380,7 @@
   :global(.flow-list header) {
     padding: 0 var(--size-4) var(--size-4);
     color: var(--color-foreground-muted);
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: 0.75rem;
     letter-spacing: 0.04em;
     text-transform: uppercase;
@@ -415,7 +415,7 @@
     border: 2px dashed currentColor;
     border-radius: var(--size-4);
     box-sizing: border-box;
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: 0.65rem;
     letter-spacing: 0.025em;
     opacity: 1;
@@ -439,7 +439,7 @@
     background: color-mix(in srgb, var(--color-primary) 14%, var(--color-background));
     box-shadow: 0 10px 24px color-mix(in srgb, var(--color-foreground) 18%, transparent);
     color: var(--color-primary);
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: 0.7rem;
   }
 
@@ -456,7 +456,7 @@
     border-radius: 999px;
     background: var(--color-primary);
     color: var(--color-background);
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: 0.6rem;
     white-space: nowrap;
   }
@@ -483,7 +483,7 @@
   .instrument-panel h3 {
     margin: 0 0 var(--size-8);
     color: var(--color-foreground);
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: 0.76rem;
     font-weight: 500;
     letter-spacing: 0.04em;
@@ -576,7 +576,7 @@
 
   .event-locations dt {
     color: var(--color-foreground-muted);
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
   }
 
   .event-locations dd {

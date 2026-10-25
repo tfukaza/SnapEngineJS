@@ -171,12 +171,15 @@ export function driveGestureDrop(
 /** Source/target pair with stable ids for controlled-graph tests. */
 export function mountConnectedPair(engine: any) {
   const sourceNode = new NodeMirror(engine, null, { id: "n-src" });
+  sourceNode.hydrate();
   const targetNode = new NodeMirror(engine, null, { id: "n-tgt" });
+  targetNode.hydrate();
   const source = new ConnectorMirror(engine, sourceNode, {
     id: "out-1",
     name: "out",
     rules: { maxIncoming: 0 },
   });
+  source.hydrate();
   const target = new ConnectorMirror(engine, targetNode, {
     id: "in-1",
     name: "in",
@@ -185,5 +188,6 @@ export function mountConnectedPair(engine: any) {
     colliderRadius: 500,
     surfaceStrategies: [nearTargetStrategy],
   });
+  target.hydrate();
   return { sourceNode, targetNode, source, target };
 }

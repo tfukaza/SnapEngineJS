@@ -12,7 +12,7 @@
   import ToucanLessonDemo from "./ToucanLessonDemo.svelte";
   import GalleryVirtualPointer from "./GalleryVirtualPointer.svelte";
   import { VirtualPointerController } from "./virtual-pointer";
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { Engine } from "@snap-engine/core/svelte";
   import type { Engine as SnapEngine } from "@snap-engine/core";
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
   import {

@@ -966,7 +966,7 @@ function insertionGapSegment(
   const nextLine = insertionVisualLine(next, lineBySnapshot);
   const wrapsToNextLine =
     previousLine !== null && nextLine !== null && previousLine !== nextLine;
-  const visualLine = wrapsToNextLine ? nextLine : previousLine ?? nextLine;
+  const visualLine = wrapsToNextLine ? nextLine : (previousLine ?? nextLine);
 
   let main: number;
   if (previousMainEnd === null) {

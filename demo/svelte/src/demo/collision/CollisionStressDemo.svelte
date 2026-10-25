@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { Engine } from "@snap-engine/core/svelte";
   import { BaseObject } from "@snap-engine/core";
   import type { Engine as EngineType } from "@snap-engine/core";
   import { CircleCollider } from "@snap-engine/core/collision";
@@ -124,12 +124,14 @@
 
     initializedEngine = currentEngine;
     targetObject = new BaseObject(currentEngine);
+    targetObject.hydrate();
     targetObject.worldTransform = { x: targetX, y: targetY };
     targetCollider = new CircleCollider(currentEngine, targetObject, 0, 0, TARGET_RADIUS);
     targetObject.addCollider(targetCollider);
 
     for (const dot of dots) {
       const dotObject = new BaseObject(currentEngine);
+    dotObject.hydrate();
       dotObject.worldTransform = { x: dot.x, y: dot.y };
       const collider = new CircleCollider(currentEngine, dotObject, 0, 0, dot.radius);
       dotObject.addCollider(collider);

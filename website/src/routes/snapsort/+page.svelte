@@ -22,7 +22,6 @@
 
   function configureInput(engine: SnapEngine | null) {
     if (engine) {
-      engine.input.config.maxSimultaneousDrags = 1;
     }
   }
 

@@ -7,7 +7,7 @@ import {
   sharedUse,
 } from "./e2e/shared/servers";
 
-const suites = ["core", "asset-base", "snapline", "snapsort"] as const;
+const suites = ["core", "snapzap", "snapline", "snapsort"] as const;
 type Suite = (typeof suites)[number];
 const requestedSuite = process.env.E2E_SUITE;
 if (requestedSuite && !suites.some((suite) => suite === requestedSuite)) {
@@ -33,9 +33,9 @@ function projectsFor(suite: Suite): PlaywrightTestProject[] {
   }
   let viewport = { width: 1280, height: 900 };
   if (suite === "snapsort") viewport = { width: 1400, height: 950 };
-  if (suite === "asset-base") viewport = { width: 1280, height: 820 };
+  if (suite === "snapzap") viewport = { width: 1280, height: 820 };
   const ports = {
-    "asset-base": [PORTS.assetBaseSvelte, PORTS.assetBaseReact],
+    snapzap: [PORTS.snapzapSvelte, PORTS.snapzapReact],
     snapline: [PORTS.snaplineSvelte, PORTS.snaplineReact],
     snapsort: [PORTS.snapsortSvelte, PORTS.snapsortReact],
   }[suite];
@@ -74,10 +74,10 @@ function serversFor(suite: Suite) {
   switch (suite) {
     case "core":
       return [demoServer("svelte", PORTS.core)];
-    case "asset-base":
+    case "snapzap":
       return [
-        demoServer("svelte", PORTS.assetBaseSvelte),
-        demoServer("react", PORTS.assetBaseReact),
+        demoServer("svelte", PORTS.snapzapSvelte),
+        demoServer("react", PORTS.snapzapReact),
       ];
     case "snapline":
       return [

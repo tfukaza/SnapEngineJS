@@ -7,6 +7,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await page.evaluate(async (moduleUrl) => {
     const { Engine, ElementObject } = await import(moduleUrl);
+    const { drag } = await import(moduleUrl.replace(/index\.ts$/, "gestures.ts"));
     const host = document.createElement("section");
     host.style.cssText =
       "all:initial;position:fixed;inset:0;margin:0;max-width:none;z-index:99999;background:white";
@@ -15,8 +16,12 @@ test.beforeEach(async ({ page }) => {
     document.body.append(host);
     const engine = new Engine();
     engine.assignDom(host);
+    engine.hydrate();
+    engine.input.use(drag());
     const source = new ElementObject(engine);
     const destination = new ElementObject(engine);
+    source.hydrate();
+    destination.hydrate();
     const sourceElement = host.querySelector<HTMLElement>("#source")!;
     const destinationElement = host.querySelector<HTMLElement>("#destination")!;
     engine.input.registerObjectElement(source, sourceElement);

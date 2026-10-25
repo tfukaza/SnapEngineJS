@@ -1,5 +1,8 @@
 <script lang="ts">
-    import { Engine as EngineComponent } from "@snap-engine/asset-base/svelte";
+
+    import { drag as recognizeDrag, pinch as recognizePinch } from "@snap-engine/core/gestures";
+    let releaseGestures: (() => void) | undefined;
+    import { Engine as EngineComponent } from "@snap-engine/core/svelte";
     import type {Engine} from "@snap-engine/core";
     import {ElementObject, BaseObject} from "@snap-engine/core";
     import type {
@@ -298,6 +301,8 @@
     let listenerId: string | null = null;
 
     onMount(() => {
+
+
         // window.requestAnimationFrame(renderFrame); // Disabled for debug API test
 
         const currentEngine = engine;
@@ -306,6 +311,7 @@
             return;
         }
 
+        releaseGestures = currentEngine.input.use(recognizeDrag(), recognizePinch());
         const inputControl = currentEngine.input;
         if (inputControl) {
             listenerId = currentEngine.global!.createId();
@@ -345,6 +351,7 @@
             if (!area.element) continue;
             area.object = new ElementObject(engine, null);
             area.object.element = area.element;
+  area.object.hydrate();
             attachEvents(area);
         }
 
@@ -352,12 +359,14 @@
              const centerArea = areas.find(a => a.name === "Center");
              nestedArea.object = new ElementObject(engine, centerArea?.object || null);
              nestedArea.object.element = nestedArea.element;
+  nestedArea.object.hydrate();
              attachEvents(nestedArea);
         }
     
     });
 
     onDestroy(() => {
+        releaseGestures?.();
         if (engine && listenerId) {
             const inputControl = engine.input;
             if (inputControl) {

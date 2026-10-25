@@ -12,8 +12,24 @@ sectionOrder: 2
 
 ```ts
 import { Camera } from "@snap-engine/core";
-import { CameraControl } from "@snap-engine/asset-base";
+import { CameraControl } from "@snap-engine/snapzap";
 ```
+
+## Initial origin and hydration
+
+`CameraConfig.initialOrigin` accepts `"center"` or `"top-left"` (the default).
+The initial origin is consumed once the viewport has a nonzero width and height.
+Centered startup places the visible world's top-left at
+`(-width / (2 * zoom), -height / (2 * zoom))`. Starting zoom is `1`, clamped to
+`zoomBounds`; configured pan and content bounds can constrain the resulting view.
+
+Svelte and React `<Camera cameraConfig={{ initialOrigin: "center" }}>` render
+this view directly in server HTML, then attach interactivity without shifting
+its position. Hidden canvases retain the initial CSS transform until measured.
+Later resizes and configuration updates do not reapply the origin.
+
+For a custom renderer, `Camera.initialTransform(config)` returns the initial
+CSS transform for a viewport-sized layer with `transform-origin: 0 0`.
 
 ## Coordinate Conversion
 
@@ -36,6 +52,8 @@ The engine creates a stationary camera when a container is assigned. You can als
 import { Engine, Camera } from "@snap-engine/core";
 
 const engine = new Engine();
+engine.assignDom(document.getElementById("engine-container")!);
+engine.hydrate();
 const camera = new Camera(engine);
 
 engine.camera = camera;
@@ -114,7 +132,7 @@ const worldRect = worldRectFromScreenRect(
 
 ```ts
 import { Engine } from "@snap-engine/core";
-import { CameraControl } from "@snap-engine/asset-base";
+import { CameraControl } from "@snap-engine/snapzap";
 
 const engine = new Engine();
 const container = document.getElementById("container");
@@ -122,6 +140,7 @@ const wrapper = document.getElementById("camera-wrapper");
 
 if (container && wrapper) {
   engine.element = container;
+  engine.hydrate();
 
   const cameraControl = new CameraControl(engine, {
     zoomLock: false,
@@ -129,6 +148,7 @@ if (container && wrapper) {
   });
 
   cameraControl.element = wrapper;
+  cameraControl.hydrate();
   cameraControl.setCameraCenterPosition(0, 0);
 }
 ```

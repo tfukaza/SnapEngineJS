@@ -30,6 +30,8 @@
 
   let generatedItem = $state<SnapSortItem | null>(null);
   let adoptedBinding = $state<SnapSortItem | null>(adoptedItem);
+  let retainedGenerated: SnapSortItem | null = null;
+  $effect(() => { if (generatedItem) retainedGenerated = generatedItem; });
   let report = $state("ready");
   let generatedMetadata = $state({ version: 1 });
   let nativeClicks = $state(0);
@@ -43,8 +45,8 @@
       adoptedParent: adoptedItem.parent === container,
       adoptedSelected: adoptedItem.selected,
       generatedBound: generatedItem !== null && generatedItem.element !== null,
-      generatedDestroyed: generatedItem?.isDeleteRequested ?? false,
-      generatedMetadata: generatedItem?.metadata.version ?? null,
+      generatedDestroyed: retainedGenerated?.isDeleteRequested ?? false,
+      generatedMetadata: retainedGenerated?.metadata.version ?? null,
       generatedParent: generatedItem?.parent === container,
       nativeClicks,
     });

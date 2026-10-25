@@ -59,7 +59,12 @@ class EventCallback {
       onBeginContact: null,
       onEndContact: null,
     };
-    this.collider = EventProxyFactory(object, this.#collider);
+    this.collider = EventProxyFactory(
+      object,
+      this.#collider,
+      null,
+      (callback) => object.engine.runCallback(callback, "collision"),
+    );
   }
 }
 
@@ -89,6 +94,7 @@ function iterationCollisionsFor(collider: Collider): Set<Collider> {
 /** Reports a contact and records whether it first appeared during this sweep. */
 function handleColliderCollision(thisObject: Collider, otherObject: Collider) {
   thisObject.event.collider.onCollide?.(thisObject, otherObject);
+  if (!thisObject.parent.engine.hydrated) return;
   const currentCollisions = currentCollisionsFor(thisObject);
   if (!currentCollisions.has(otherObject)) {
     thisObject.event.collider.onBeginContact?.(thisObject, otherObject);
@@ -167,8 +173,8 @@ class Collider extends CoreObject {
   }
 
   set parent(parent: BaseObject) {
-    this.#parent = parent;
     this.setTransformParent(parent, false);
+    this.#parent = parent;
   }
 
   get event(): EventCallback {
@@ -327,12 +333,16 @@ class Collider extends CoreObject {
     );
   }
 
-  /** Unregisters collision participation and detaches the shape's transform parent. */
-  destroy() {
-    this.engine.collisionEngine?.removeObject(this.id);
-    this.detachTransformParent(false);
-    currentCollisionMap.delete(this);
-    iterationCollisionMap.delete(this);
+  /** Registers this shape only for its owner's active runtime lifetime. */
+  protected override hydrateResources(): void {
+    super.hydrateResources();
+    const collision = this.engine.collisionEngine;
+    collision?.addObject(this);
+    this.ownHydrationCleanup(() => {
+      collision?.removeObject(this.id);
+      currentCollisionMap.delete(this);
+      iterationCollisionMap.delete(this);
+    });
   }
 
   protected get localRadius(): number {
@@ -520,7 +530,9 @@ class CollisionEngine {
         for (const collider of localCollisions) {
           if (this.isIntersecting(entry.collider, collider)) {
             handleColliderCollision(entry.collider, collider);
+            if (!entry.collider.parent.engine.hydrated) return;
             handleColliderCollision(collider, entry.collider);
+            if (!collider.parent.engine.hydrated) return;
 
             // Debug: draw line between colliding collider centers
             const centerA = entry.collider.getWorldBoundsSnapshot().center;

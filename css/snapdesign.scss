@@ -1,4 +1,5 @@
 @import url("https://fonts.googleapis.com/css2?family=Doto:wght@100..900&family=Geist+Mono:ital,wght@0,100..900;1,100..900&family=Geist:wght@100..900&family=Lato&family=Lekton:ital,wght@0,400;0,700;1,400&display=swap");
+@import "./super-pixel.css";
 
 @font-face {
   font-family: "Geist Pixel Circle";
@@ -32,7 +33,7 @@ body {
 
   --font-body: "Geist", sans-serif;
   --font-display: "Geist Pixel Circle", sans-serif;
-  --font-label: "Bitcount Grid Single", monospace;
+  --font-label: "Super Pixel", monospace;
   --font-code: "Geist Mono", monospace;
 
   --type-page-title: clamp(2.75rem, 6vw, 5rem);

@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { drag } from "@snap-engine/core/gestures";
   import CardDocsLink from "./CardDocsLink.svelte";
   import type { Action } from "svelte/action";
   import ClientDemoFrame from "$lib/components/ClientDemoFrame.svelte";
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { Engine } from "@snap-engine/core/svelte";
   import { CircleCollider, RectCollider } from "@snap-engine/core/collision";
   import type { Collider } from "@snap-engine/core/collision";
   import { ElementObject } from "@snap-engine/core";
@@ -563,6 +564,7 @@
       shape: "rect" | "circle";
     }
   > = (node, params) => {
+    let releaseGestures: (() => void) | undefined;
     let object: ElementObject | null = null;
     let collider: RectCollider | CircleCollider | null = null;
     let handle: TargetHandle | null = null;
@@ -717,6 +719,7 @@
           node.style.color = "";
         }
       };
+      releaseGestures = currentEngine.input.acquire(drag());
       object.event.input.dragStart = (prop) => {
         if (!object) {
           return;
@@ -758,6 +761,7 @@
           engine?.collisionEngine?.removeObject(handle.knobCollider.id);
         }
         object?.destroy();
+        releaseGestures?.();
         handle = null;
         collider = null;
         object = null;

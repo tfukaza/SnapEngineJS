@@ -10,6 +10,22 @@ statements. Favor cohesive responsibilities, explicit data flow, and accurate
 names. Apply this guidance to the requested work and the code it touches.
 Respect local project instructions, package boundaries, and runtime constraints.
 
+## Simplicity and fixes at the source
+
+- Choose the simplest design that satisfies the intended contract. Minimize
+  special cases, mutable state, branching, and indirection. Add complexity only
+  when a concrete requirement justifies it; fewer lines alone do not mean simpler.
+- Before fixing a failure, trace it to the responsible contract, ownership
+  boundary, or design. Prefer correcting that source over adding compensating
+  patches across callers. Look for other affected consumers of the same rule.
+- Passing tests is necessary evidence, not proof that the design is sound.
+  Do not weaken supported assertions, hard-code failing examples, or add
+  exceptions merely to obtain a passing run.
+- Keep fundamental fixes within the authorized scope. A local correction is
+  appropriate when it addresses the cause; explain why. If the underlying fix
+  requires work outside scope, report that boundary rather than silently
+  expanding the assignment or presenting a workaround as a complete fix.
+
 ## Contracts and documentation
 
 - Document named functions and methods, including internal helpers, with
@@ -138,19 +154,40 @@ support its specified contract without extending it to other historical paths.
 
 ## Working procedure
 
+For every code change, including small edits, require both independent subagent
+reviews below. New tests are not mandatory when existing coverage is sufficient
+or the change does not warrant tests. Self-review does not replace either
+independent review. If delegation is unavailable, disclose the unmet requirement
+and do not claim the required reviews are complete.
+
 1. Read the relevant project instructions, implementation, callers, and tests.
-   Identify the readability problem, intended contract, ownership, and any
-   explicit compatibility requirements.
-2. Make a cohesive change within scope. Use real conceptual boundaries, keep
+   Identify the intended contract, cause of any failure, ownership, and explicit
+   compatibility requirements. Choose the simplest coherent correction.
+2. Assess existing coverage and write or update tests for meaningful gaps or
+   changed contracts. Preserve relevant behavioral and performance coverage;
+   avoid tests that mirror implementation details.
+3. Before implementing production code, spawn an independent test reviewer.
+   Provide the requirements, relevant contracts, and existing or proposed tests
+   without prescribing the conclusions or desired implementation. Require review
+   of observable behavior, independently derived expectations, meaningful failure
+   coverage, and whether assertions could accept an incorrect implementation.
+   Have the reviewer assess whether new tests are warranted even for small edits.
+   Resolve material findings before implementation.
+4. Make a cohesive change within scope. Use real conceptual boundaries, keep
    numerical or lifecycle invariants visible, and complete any intended cutover
-   across the affected consumers and public exports.
-3. Review the result as a new reader. Check that names match their concepts,
-   documentation explains contracts, comments stay brief, and abstractions
-   reduce the amount of context needed to understand the code. Search for
-   obsolete names and compatibility paths when replacing a design.
-4. Run checks appropriate to the change using existing project tooling. Preserve
-   relevant behavioral and performance coverage; add tests for meaningful gaps
-   or changed contracts, not to mirror implementation details. Do not install
-   new tools or rewrite unrelated code merely to apply this skill.
-5. Report what became clearer, any intentional contract changes, removed legacy
-   paths, validation results, and material limitations.
+   across affected consumers and public exports. Run checks appropriate to the
+   change using existing project tooling. Do not install new tools or rewrite
+   unrelated code merely to apply this skill.
+5. Spawn a separate independent implementation reviewer. Provide the requirements,
+   final diff, relevant surrounding code, and validation evidence without steering
+   the findings. Require review of simplicity, correct ownership, fixes at the
+   source, scattered workarounds, unnecessary abstractions, and scope discipline.
+   Also check names, contract documentation, brief comments, and obsolete names
+   or compatibility paths when replacing a design.
+6. Resolve material review findings before completion. Obtain follow-up review
+   of affected areas when corrections materially change reviewed code or tests,
+   and run the checks appropriate to those corrections. Submit material test
+   changes to the test reviewer as well as implementation changes to the
+   implementation reviewer.
+7. Report what became clearer, any intentional contract changes, removed legacy
+   paths, validation results, both review outcomes, and unresolved limitations.

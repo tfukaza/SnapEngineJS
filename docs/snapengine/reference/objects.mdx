@@ -20,6 +20,8 @@ import { BaseObject, ElementObject } from "@snap-engine/core";
 import { Engine, BaseObject } from "@snap-engine/core";
 
 const engine = new Engine();
+engine.assignDom(document.getElementById("engine-container")!);
+engine.hydrate();
 const object = new BaseObject(engine);
 ```
 
@@ -31,19 +33,30 @@ Objects receive a globally unique `id` when they are created.
 import { Engine, ElementObject } from "@snap-engine/core";
 
 const engine = new Engine();
+engine.assignDom(document.getElementById("engine-container")!);
+engine.hydrate();
 const object = new ElementObject(engine);
 const element = document.getElementById("box");
 
 if (element) {
   object.element = element;
+  object.hydrate();
 }
 ```
+
+Construction and DOM assignment are inert, including under an active Engine.
+Call `hydrate()` after the Engine and parent are active. `dehydrate()` cancels
+runtime work and releases registrations while preserving authored state and
+DOM references; call `hydrate()` again to reconnect. `destroy()` is terminal.
+Framework bindings manage these transitions through their mount lifecycle.
 
 ## Parent and Child Objects
 
 ```ts
 const parent = new BaseObject(engine);
 const child = new BaseObject(engine, parent);
+parent.hydrate();
+child.hydrate();
 
 parent.appendChild(child);
 parent.removeChild(child);
@@ -67,6 +80,8 @@ When a parent moves, child world transforms update from the preserved local offs
 ```ts
 const parent = new BaseObject(engine);
 const child = new BaseObject(engine, parent);
+parent.hydrate();
+child.hydrate();
 
 child.localTransform = { x: 50, y: 50 };
 parent.worldTransform = { x: 100, y: 100 };
@@ -128,13 +143,16 @@ its untransformed layout box; `screen` still reports what is rendered.
 | `new ElementObject(engine, parent?)` | Creates an object backed by a DOM element. |
 | `object.id` | Unique object id. |
 | `object.parent` | Parent object or null. |
-| `object.children` | Child objects. |
+| `object.children` | Active child objects. |
 | `object.worldTransform` | World transform state. |
 | `object.localTransform` | Local transform state. |
 | `object.cameraPosition` | Position converted through the engine camera. |
 | `object.screenPosition` | Position converted to viewport coordinates. |
 | `object.schedule(callback, config)` | Queues frame work. |
-| `object.destroy()` | Removes engine registrations and related resources. |
+| `object.hydrate()` | Activates resources after the Engine and parent are active. |
+| `object.dehydrate()` | Releases runtime resources and preserves state for reactivation. |
+| `object.hydrated` | Whether the object is currently active. |
+| `object.destroy()` | Permanently releases resources; the object cannot reactivate. |
 | `elementObject.element` | DOM element assigned to an element object. |
 | `elementObject.readDom(config?, stage?)` | Measures the element and returns a new frozen `ElementBox`. |
 | `elementObject.box` | The most recent measured `ElementBox`. |
@@ -143,3 +161,17 @@ its untransformed layout box; `screen` still reports what is rendered.
 | `elementObject.saveWorldPosition(stage?)` | Copies a stage box's position into the object's world transform. |
 | `elementObject.writeDom()` | Applies style, class, and data attribute state. |
 | `elementObject.writeTransform()` | Applies transform state to the DOM element. |
+
+## Subclass resource cleanup
+
+`BaseObject.destroy(removeElement?)` owns disposal ordering and idempotence.
+Subclass resource cleanup belongs in a protected `destroyResources(removeElement)`
+override, which calls `super.destroyResources(removeElement)`. The public method
+marks the object as retiring before the hook and always disconnects Core DOM
+observers, releases colliders/animations, cancels queued tasks, and unregisters
+the object in `finally`, even if the hook throws. Repeated and reentrant disposal
+calls do not run the hook again.
+
+`removeElement === false` preserves renderer-owned DOM. React and Svelte use
+this path and reconcile their own elements. Cleanup should release runtime
+representation without mutating application-owned collections.

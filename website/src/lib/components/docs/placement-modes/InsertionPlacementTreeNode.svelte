@@ -235,7 +235,7 @@
     min-width: 0;
     overflow: hidden;
     color: inherit;
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: 0.76rem;
     font-weight: 350;
     line-height: 1;

@@ -1,14 +1,7 @@
-import {
-  Connector,
-  ControlledGraph,
-  Group,
-  Node,
-  ResizeRegion,
-  Select,
-} from "@snap-engine/snapline/react";
+import { Connector, ControlledGraph, Group, Node, ResizeRegion, Select } from "@snap-engine/snapline/react";
 import { applyLineChange, RESIZE_HANDLES } from "@snap-engine/snapline";
 import { useCallback, useRef, useState } from "react";
-import { Engine as SnapEngine } from "@snap-engine/asset-base/react";
+import { Engine as SnapEngine } from "@snap-engine/core/react";
 import {
   DropSnapNestedDemo,
   SnapSortComponentsDemo,
@@ -17,11 +10,11 @@ import {
   SnapSortWebsiteCoreDemo,
 } from "./snapsort/SnapSortFixtures";
 import "../demo.css";
-import AssetBaseReactDemo from "./AssetBaseReactDemo";
+import SnapZapReactDemo from "./SnapZapReactDemo";
 
 // The demo's canonical line document: topology is always controlled, so
 // even a sandbox owns its lines and accepts every atomic proposal.
-function DemoGraph() {
+function DemoGraph({ children }) {
   // The handler must return the next list synchronously, so the document lives
   // in a ref: a functional setState would not have produced it in time. Nothing
   // here renders the records, so no component state is needed at all.
@@ -31,7 +24,7 @@ function DemoGraph() {
       (linesRef.current = applyLineChange(linesRef.current, request)),
     [],
   );
-  return <ControlledGraph onLineChangeRequest={applyRequest} />;
+  return <ControlledGraph onLineChangeRequest={applyRequest}>{children}</ControlledGraph>;
 }
 
 function ResizableNode({ title, id = title, x, y }) {
@@ -132,9 +125,10 @@ function SnapLineResizeDemo() {
       <SnapEngine id="node-ui-resize-canvas" className="snapline-canvas">
         <div id="node-ui-demo">
           <div id="sl-background" />
-          <DemoGraph />
+          <DemoGraph>
           <ResizableNode title="Resizable A" x={120} y={140} />
           <SimpleNode title="Fixed B" x={560} y={200} />
+          </DemoGraph>
         </div>
       </SnapEngine>
     </main>
@@ -220,7 +214,7 @@ export default function App() {
   const demo = new URLSearchParams(window.location.search).get("demo");
 
   if (demo === "camera_control" || demo === "asset_base_react") {
-    return <AssetBaseReactDemo />;
+    return <SnapZapReactDemo />;
   }
 
   if (path === "/snapsort-insertion" || demo === "snapsort_insertion") {
@@ -390,7 +384,7 @@ function SnapLineEdgesDemo() {
         <div id="node-ui-demo">
           <div id="sl-background" />
           <Select />
-          <ControlledGraph ref={graphRef} onLineChangeRequest={handleRequest} />
+          <ControlledGraph ref={graphRef} onLineChangeRequest={handleRequest}>
           <GraphNode nodeId="a" title="Node A" x={120} y={120} />
           <GraphNode
             nodeId="b"
@@ -400,6 +394,7 @@ function SnapLineEdgesDemo() {
             maxIncoming={1}
           />
           <GraphNode nodeId="c" title="Node C" x={280} y={380} />
+        </ControlledGraph>
         </div>
       </SnapEngine>
     </main>
@@ -413,10 +408,11 @@ function SnapLineDemo() {
         <div id="node-ui-demo">
           <div id="sl-background" />
           <Select />
-          <DemoGraph />
+          <DemoGraph>
           <SimpleNode title="Node A" x={120} y={120} />
           <SimpleNode title="Node B" x={440} y={170} />
           <SimpleNode title="Node C" x={280} y={360} />
+          </DemoGraph>
         </div>
       </SnapEngine>
     </main>

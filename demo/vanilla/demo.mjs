@@ -64,8 +64,10 @@ document.addEventListener("DOMContentLoaded", () => {
   fileTreeCanvasElement = document.getElementById("vanilla-file-tree-canvas");
 
   engine.assignDom(canvasElement);
+engine.hydrate();
   engine.camera?.setCameraPosition(0, 0);
   fileTreeEngine.assignDom(fileTreeCanvasElement);
+fileTreeEngine.hydrate();
   fileTreeEngine.camera?.setCameraPosition(0, 0);
 
   document.getElementById("add-item-button").addEventListener("click", addItem);
@@ -217,6 +219,7 @@ function createContainer(element, parent, itemId, config, metadata) {
   container.locked = true;
   container.metadata = metadata;
   container.element = element;
+  container.hydrate();
   if (parent) {
     parent.attachItem(container);
   }
@@ -274,6 +277,7 @@ function createInsertionContainer(
   container.locked = locked;
   container.metadata = metadata;
   container.element = element;
+  container.hydrate();
   if (parent) {
     parent.attachItem(container);
   }
@@ -331,6 +335,7 @@ function createFileTreeFile(node, depth, parentContainer) {
   const itemObject = new Item(fileTreeEngine, null, { itemId: node.id });
   itemObject.metadata = { nodeId: node.id };
   itemObject.element = itemElement;
+  itemObject.hydrate();
   parentContainer.attachItem(itemObject);
 }
 
@@ -407,6 +412,7 @@ function createItem(item, container) {
   const itemObject = new Item(engine, null, { itemId: item.id });
   itemObject.metadata = { taskId: item.id };
   itemObject.element = itemElement;
+  itemObject.hydrate();
   container.attachItem(itemObject);
   itemObjects.set(item.id, itemObject);
 

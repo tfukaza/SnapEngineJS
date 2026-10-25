@@ -68,11 +68,19 @@ class LineMirror extends ElementObject {
     super(engine, parent);
     this.#start = parent as unknown as ConnectorMirror;
     this.transformMode = "direct";
-    this.lineId = config.id ?? mintDomainId("line", this.global);
-    getGraphRegistry(this.engine).registerLine(this);
+    this.lineId = config.id ?? mintDomainId("line", this.engine);
   }
 
   // Read-only outside the mirror's own lifecycle operations.
+  /** Publishes the line and acquires its runtime resources during activation. */
+  protected override hydrateResources(): void {
+    super.hydrateResources();
+    const registry = getGraphRegistry(this.engine);
+    registry.registerLine(this);
+    if (this.#phase === "connected" && this.#target) registry.settleLine(this);
+    this.ownHydrationCleanup(() => registry.unregisterLine(this));
+  }
+
   get start(): ConnectorMirror {
     return this.#start;
   }
@@ -133,9 +141,8 @@ class LineMirror extends ElementObject {
   }
 
   /** Unregisters this settled or preview mirror before object teardown. */
-  override destroy(removeElement: boolean = true): void {
-    getGraphRegistry(this.engine).unregisterLine(this);
-    super.destroy(removeElement);
+  protected override destroyResources(removeElement: boolean): void {
+    super.destroyResources(removeElement);
   }
 
   /** Replaces the single geometry painter, primes it immediately, and returns its conditional unbind function. */
@@ -210,6 +217,7 @@ class LineMirror extends ElementObject {
 
   /** Delivers one semantic snapshot to every current state subscriber. */
   #emitStateChange(): void {
+    getGraphRegistry(this.engine).notifyLines();
     const state = this.stateSnapshot();
     for (const callback of this.#stateCallbacks) callback(state);
   }
@@ -323,20 +331,16 @@ class LineMirror extends ElementObject {
    */
   invalidateGeometryNow(): void {
     this.#notifyGeometryInvalidated();
+    if (!this.engine.hydrated) return;
     this.updateAnchors();
     this.writeTransform();
   }
 
-  /** Notifies every geometry observer while isolating observer errors from painting. */
+  /** Notifies geometry observers until the owning engine retires. */
   #notifyGeometryInvalidated(): void {
     for (const observer of this.#geometryObservers) {
-      // A third-party observer must never be able to stop the line painting
-      // or starve its peers.
-      try {
-        observer(this);
-      } catch (error) {
-        console.error("SnapLine: a line geometry observer threw.", error);
-      }
+      if (!this.engine.hydrated) return;
+      this.engine.runCallback(() => observer(this), "snapline.geometry");
     }
   }
 
@@ -381,6 +385,13 @@ class LineMirror extends ElementObject {
     });
     this.setLineStartAnchor(sourceAnchor);
     this.setLineEndAnchor(targetAnchor);
+  }
+
+  /** True once both required endpoints have measurable geometry. */
+  get geometryReady(): boolean {
+    return (
+      this.start.geometryReady && (!this.target || this.target.geometryReady)
+    );
   }
 
   /** Paints an owned geometry snapshot through the currently bound writer. */

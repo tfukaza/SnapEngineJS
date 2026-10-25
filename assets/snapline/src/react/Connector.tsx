@@ -1,3 +1,10 @@
+"use client";
+import { mountObject } from "@snap-engine/core/internal";
+
+import {
+  useObject,
+  useClientLayoutEffect,
+} from "@snap-engine/core/internal/react";
 import {
   forwardRef,
   useCallback,
@@ -15,7 +22,7 @@ import {
   type ConnectorSurfaceStrategy,
   type SnapLineMetadata,
 } from "@snap-engine/snapline";
-import { useSnapLineEngine } from "./Engine";
+import { useSnapEngine } from "@snap-engine/core/react";
 import { NodeMirrorContext } from "./Node";
 
 export interface ConnectorProps {
@@ -42,7 +49,7 @@ export interface ConnectorProps {
 }
 
 export interface ConnectorRef {
-  object(): ConnectorMirror;
+  object(): ConnectorMirror | null;
 }
 
 /** Binds an owned or adopted connector mirror to one framework-rendered input root. */
@@ -65,34 +72,58 @@ export const Connector = forwardRef<ConnectorRef, ConnectorProps>(
     },
     ref,
   ) => {
-    const engine = useSnapLineEngine();
+    const engine = useSnapEngine();
     const nodeObject = useContext(NodeMirrorContext);
     if (!nodeObject) {
       throw new Error("<Connector> must be rendered inside <Node>.");
     }
 
     const ownsConnectorRef = useRef(connectorObject == null);
-    const connectorRef = useRef<ConnectorMirror | null>(connectorObject);
-    if (!connectorRef.current) {
-      connectorRef.current = new ConnectorMirror(engine, nodeObject, {
-        id,
-        name,
-        rules,
-        metadata,
-        callbacks,
-        edgePan,
-        surfaceStrategies,
-        colliderRadius,
-      });
-      nodeObject.addConnectorObject(connectorRef.current);
-    }
-    const connector = connectorRef.current;
+    const elementRef = useRef<HTMLElement | SVGElement | null>(null);
+    const parent = nodeObject;
+    const connector = useObject(
+      () =>
+        connectorObject ??
+        new ConnectorMirror(engine, parent, {
+          id,
+          name,
+          rules,
+          metadata,
+          callbacks,
+          edgePan,
+          surfaceStrategies,
+          colliderRadius,
+        }),
+    );
+    useClientLayoutEffect(
+      () =>
+        mountObject(
+          connector,
+          nodeObject,
+          () => {
+            if (connector.engine !== engine)
+              throw new Error(
+                "The supplied Connector belongs to another Engine.",
+              );
+            if (!connectorObject) parent.addConnectorObject(connector);
+            connector.bindElement(elementRef.current);
+            connector.hydrate();
+            return () => {
+              connector.bindElement(null);
+            };
+          },
+          ownsConnectorRef.current,
+          elementRef.current,
+        ),
+      [connector, nodeObject],
+    );
 
     useImperativeHandle(ref, () => ({
       object: () => connector,
     }));
 
     useEffect(() => {
+      if (!connector) return;
       connector.updateConfig({
         rules,
         metadata,
@@ -113,16 +144,11 @@ export const Connector = forwardRef<ConnectorRef, ConnectorProps>(
 
     const bindConnectorElement = useCallback(
       (element: HTMLElement | SVGElement | null) => {
+        elementRef.current = element;
         connector.bindElement(element);
       },
       [connector],
     );
-
-    useEffect(() => {
-      return () => {
-        if (ownsConnectorRef.current) connector.destroy(false);
-      };
-    }, [connector]);
 
     if (children) {
       return children({ ref: bindConnectorElement });

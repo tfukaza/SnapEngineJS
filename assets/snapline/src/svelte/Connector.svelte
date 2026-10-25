@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { mountObject } from "@snap-engine/core/internal";
+
   import {
     NodeMirror,
     ConnectorMirror,
@@ -8,11 +10,11 @@
     type SnapLineMetadata,
   } from "@snap-engine/snapline";
   import type { Engine } from "@snap-engine/core";
-  import { getContext, onDestroy, type Snippet } from "svelte";
+  import { getContext, untrack, type Snippet } from "svelte";
 
-  type ConnectorAction = (
-    element: HTMLElement | SVGElement,
-  ) => { destroy(): void };
+  type ConnectorAction = (element: HTMLElement | SVGElement) => {
+    destroy(): void;
+  };
 
   let {
     id = undefined,
@@ -43,39 +45,72 @@
   } = $props();
 
   let engine: Engine = getContext("engine");
-  let nodeObject: NodeMirror = getContext("nodeObject");
-  const ownsConnector = connectorObject == null;
-  let connector = connectorObject ?? new ConnectorMirror(engine, nodeObject, {
-    id,
-    name: name,
-    rules,
-    metadata,
-    callbacks,
-    edgePan,
-    surfaceStrategies,
-    colliderRadius,
-  });
+  const owner = getContext<NodeMirror>("nodeObject");
+  if (!owner)
+    throw new Error("Connector must be rendered inside a Node or Group.");
+  const suppliedConnector = untrack(() => connectorObject);
+  const ownsConnector = suppliedConnector == null;
+  let connector = $state.raw<ConnectorMirror | null>(null);
+  let inputElement: HTMLElement | SVGElement;
 
-  nodeObject.addConnectorObject(connector);
+  const node = owner;
+  const runtime = untrack(
+    () =>
+      connectorObject ??
+      new ConnectorMirror(engine, node, {
+        id,
+        name,
+        rules,
+        metadata,
+        callbacks,
+        edgePan,
+        surfaceStrategies,
+        colliderRadius,
+      }),
+  );
+  const runtimeParent = owner;
+  let releaseBinding: (() => void) | undefined;
+
+  /** Attaches the committed host once its runtime parent is active. */
+  function mountBinding() {
+    releaseBinding = mountObject(
+      runtime,
+      runtimeParent,
+      () => {
+        if (runtime.engine !== engine)
+          throw new Error("The supplied Connector belongs to another Engine.");
+
+        runtime.bindElement(inputElement);
+        runtime.hydrate();
+        connector = runtime;
+
+        return () => {
+          connector = null;
+          runtime.bindElement(null);
+        };
+      },
+      ownsConnector,
+      inputElement,
+    );
+    return () => {
+      releaseBinding?.();
+    };
+  }
 
   /** Returns the connector mirror used by this binding. */
-  export function object(): ConnectorMirror {
+  export function object(): ConnectorMirror | null {
     return connector;
   }
 
   /** Binds one input root and releases only that element when its action ends. */
   function bindConnectorElement(element: HTMLElement | SVGElement) {
-    connector.bindElement(element);
-    return {
-      /** Releases this action's element without destroying its logical connector. */
-      destroy() {
-        if (connector.element === element) connector.bindElement(null);
-      },
-    };
+    inputElement = element;
+    mountBinding();
+    return { destroy: () => releaseBinding?.() };
   }
 
   $effect(() => {
-    connector.updateConfig({
+    connector?.updateConfig({
       rules,
       metadata,
       callbacks,
@@ -83,10 +118,6 @@
       surfaceStrategies,
       colliderRadius,
     });
-  });
-
-  onDestroy(() => {
-    if (ownsConnector) connector.destroy(false);
   });
 </script>
 
@@ -97,7 +128,9 @@
     use:bindConnectorElement
     data-snapline-type="connector"
     data-snapline-name={name}
-    {...Object.fromEntries(Object.entries(data).map(([key, value]) => [`data-${key}`, value]))}
+    {...Object.fromEntries(
+      Object.entries(data).map(([key, value]) => [`data-${key}`, value]),
+    )}
     class={`connector ${(rules?.maxOutgoing ?? "unlimited") !== 0 ? "right" : "left"}`}
   ></div>
 {/if}

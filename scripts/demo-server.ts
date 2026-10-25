@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { createServer } from "vite";
+import { createServer, type Plugin } from "vite";
 import { svelte, vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import react from "@vitejs/plugin-react";
 import manifest from "../package.json";
@@ -26,20 +26,69 @@ if (framework === "svelte")
   plugins.push(svelte({ configFile: false, preprocess: vitePreprocess() }));
 if (framework === "react") plugins.push(react());
 
+// The fixed fixture endpoint exercises the same source in server and browser builds.
+if (framework !== "vanilla") {
+  const ssrFixture: Plugin = {
+    name: "ssr-acceptance-fixture",
+    configureServer(vite) {
+      vite.middlewares.use(async (request, response, next) => {
+        const pathname = request.url?.split("?")[0];
+        if (pathname === "/failure" || pathname === "/failure-vanilla") {
+          const entry =
+            pathname === "/failure-vanilla"
+              ? `/@fs${root}/demo/shared/failure-vanilla.ts`
+              : `/src/failure/client.${framework === "react" ? "tsx" : "ts"}`;
+          try {
+            const html = await vite.transformIndexHtml(
+              pathname,
+              `<!doctype html><html><head></head><body><div id="failure-root"></div><script type="module" src="${entry}"></script></body></html>`,
+            );
+            response.setHeader("Content-Type", "text/html");
+            response.end(html);
+          } catch (error) {
+            next(error);
+          }
+          return;
+        }
+        if (pathname !== "/ssr") return next();
+        try {
+          const extension = framework === "react" ? "tsx" : "ts";
+          const fixture = await vite.ssrLoadModule(
+            `/src/ssr/server.${extension}`,
+          );
+          const body = fixture.renderFixture(request.url);
+          const html = await vite.transformIndexHtml(
+            "/ssr",
+            `<!doctype html><html><head></head><body><div id="ssr-root">${body}</div><script type="module" src="/src/ssr/client.${extension}"></script></body></html>`,
+          );
+          response.setHeader("Content-Type", "text/html");
+          response.end(html);
+        } catch (error) {
+          next(error);
+        }
+      });
+    },
+  };
+  plugins.push(ssrFixture);
+}
+
 const server = await createServer({
   root: resolve(root, "demo", framework),
   configFile: false,
   plugins,
   resolve: {
     // The workspace root is published Core, rather than a child workspace link.
-    alias: Object.entries(manifest.exports).map(([subpath, entry]) => ({
-      find:
-        subpath === "."
-          ? /^@snap-engine\/core$/
-          : `@snap-engine/core/${subpath.slice(2)}`,
-      replacement: resolve(root, entry.import),
-    })),
+    alias: Object.entries(manifest.exports)
+      .sort(([a], [b]) => b.length - a.length)
+      .map(([subpath, entry]) => ({
+        find:
+          subpath === "."
+            ? /^@snap-engine\/core$/
+            : `@snap-engine/core/${subpath.slice(2)}`,
+        replacement: resolve(root, entry.import),
+      })),
   },
+  ssr: { noExternal: [/^@snap-engine\//] },
   publicDir: resolve(root, "website/static"),
   cacheDir: resolve(root, "node_modules/.vite", `${mode}-${framework}-${port}`),
   optimizeDeps: { force: acceptance },

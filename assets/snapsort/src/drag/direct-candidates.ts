@@ -65,9 +65,7 @@ export interface DirectCandidateGeometry {
 }
 
 export type DirectCandidate =
-  | DirectFlowCandidate
-  | DirectInsertionCandidate
-  | DirectSwapCandidate;
+  DirectFlowCandidate | DirectInsertionCandidate | DirectSwapCandidate;
 
 /** Require captured drag geometry and index it for direct destination lookup. */
 function createDirectLayoutSnapshot(root: Container): DirectLayoutSnapshot {
@@ -137,16 +135,14 @@ export function createDirectFlowCandidates(
   const snapshot = createDirectLayoutSnapshot(session.root);
   const targets = collectDirectSlotTargets(session, snapshot.root);
 
-  const candidates = targets.map(
-    (target): DirectFlowCandidate => ({
-      kind: "flow",
-      target: {
-        container: target.container,
-        index: target.index,
-      },
-      memberRects: projectDirectRects(session, snapshot, target),
-    }),
-  );
+  const candidates = targets.map((target): DirectFlowCandidate => ({
+    kind: "flow",
+    target: {
+      container: target.container,
+      index: target.index,
+    },
+    memberRects: projectDirectRects(session, snapshot, target),
+  }));
 
   return freezeDirectCandidates(candidates);
 }

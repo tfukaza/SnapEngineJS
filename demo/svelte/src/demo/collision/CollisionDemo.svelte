@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Engine } from "@snap-engine/asset-base/svelte";
+
+  import { Engine } from "@snap-engine/core/svelte";
   import { onMount, onDestroy } from "svelte";
   import CollisionBox from "./CollisionBox.svelte";
   import CollisionCircle from "./CollisionCircle.svelte";
@@ -20,6 +21,8 @@
   let boundaryTop = $state(0);
 
   onMount(() => {
+
+
     // Center the boundary on the screen
     boundaryLeft = (window.innerWidth - BOUNDARY_WIDTH) / 2;
     boundaryTop = (window.innerHeight - BOUNDARY_HEIGHT) / 2;
@@ -56,12 +59,13 @@
 
   onDestroy(() => {
     for (const obj of boundaryObjects) {
-      obj.destroy();
+      obj.destroy(false);
     }
   });
 </script>
 
 <Engine id="collision-demo-canvas" bind:engine={engine}>
+
   <div id="collision-demo">
     <CollisionCircle title="Circle E" initialX={boundaryLeft + 350} initialY={boundaryTop + 50} radius={40} />
     <CollisionBox title="Box A" initialX={boundaryLeft + 50} initialY={boundaryTop + 50} />
@@ -94,6 +98,7 @@
     
     <div class="slot boundary" style={`left: ${boundaryLeft}px; top: ${boundaryTop}px;`}></div>
   </div>
+
 </Engine>
 
 <style>

@@ -137,9 +137,11 @@ truth for which lines exist. Mount `ControlledGraph` with your `LineRecord`s
 and apply each gesture's atomic proposal:
 
 ```svelte
-<ControlledGraph
+<ControlledGraph initialGraph={{ lines: doc.lines }}
   onLineChangeRequest={(request) => (doc.lines = applyLineChange(doc.lines, request))}
-/>
+>
+  <!-- Render your graph nodes here. -->
+</ControlledGraph>
 ```
 
 The handler returns the list that should now be canonical; the bridge adopts
@@ -148,7 +150,7 @@ it directly.
 A gesture-created line carries a SnapLine-minted stable id in
 `request.add[0].id`; keeping that id in the record you store settles the
 dragged line in place — no flicker, same mirror. Records carry an optional
-`payload` that lands on `LineMirror.payload` for custom renderers, and
+`payload` available on `LineRenderEntry` for custom renderers, and
 admission rules can inspect the proposed line through
 `rules.isValidConnection({ line, source, target, phase })` on either
 endpoint.

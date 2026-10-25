@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
+  let { children }: { children?: Snippet } = $props();
   import { ControlledGraph } from "@snap-engine/snapline/svelte";
   import { applyLineChange } from "@snap-engine/snapline";
   import type { LineRecord } from "@snap-engine/snapline";
@@ -13,4 +15,6 @@
 
 <ControlledGraph
   onLineChangeRequest={(request) => (lines = applyLineChange(lines, request))}
-/>
+>
+  {@render children?.()}
+</ControlledGraph>

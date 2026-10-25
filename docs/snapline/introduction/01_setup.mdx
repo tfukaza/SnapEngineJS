@@ -9,11 +9,11 @@ SnapLine ships its framework-neutral core and framework bindings in one
 package. Install the shared Engine binding for your framework alongside it.
 
 ```bash framework=svelte
-npm install @snap-engine/snapline @snap-engine/asset-base
+npm install @snap-engine/snapline @snap-engine/snapzap
 ```
 
 ```bash framework=react
-npm install @snap-engine/snapline @snap-engine/asset-base react react-dom
+npm install @snap-engine/snapline @snap-engine/snapzap react react-dom
 ```
 
 ```bash framework=vanilla
@@ -24,7 +24,8 @@ npm install @snap-engine/snapline
 
 ```svelte framework=svelte
 <script lang="ts">
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { Engine } from "@snap-engine/core/svelte";
+
   import {
     Connector,
     ControlledGraph,
@@ -44,7 +45,7 @@ npm install @snap-engine/snapline
   <Select />
   <ControlledGraph
     onLineChangeRequest={(request) => (lines = applyLineChange(lines, request))}
-  />
+  >
   <Node id="source" x={80} y={90} className="node">
     <strong>Source</strong>
     <Connector id="source:value" name="value" rules={{ maxIncoming: 0 }} />
@@ -53,18 +54,14 @@ npm install @snap-engine/snapline
     <strong>Result</strong>
     <Connector id="result:value" name="value" rules={{ maxOutgoing: 0, maxIncoming: 1 }} />
   </Node>
+  </ControlledGraph>
 </Engine>
 ```
 
 ```tsx framework=react
 import { useCallback, useRef } from "react";
-import {
-  Connector,
-  ControlledGraph,
-  Engine,
-  Node,
-  Select,
-} from "@snap-engine/snapline/react";
+import { Engine } from "@snap-engine/core/react";
+import { Connector, ControlledGraph, Node, Select } from "@snap-engine/snapline/react";
 import { applyLineChange } from "@snap-engine/snapline";
 import type { LineChangeRequest, LineRecord } from "@snap-engine/snapline";
 
@@ -82,7 +79,7 @@ export function Graph() {
   return (
     <Engine>
       <Select />
-      <ControlledGraph onLineChangeRequest={applyRequest} />
+      <ControlledGraph onLineChangeRequest={applyRequest}>
       <Node id="source" x={80} y={90} className="node">
         <strong>Source</strong>
         <Connector id="source:value" name="value" rules={{ maxIncoming: 0 }} />
@@ -91,6 +88,7 @@ export function Graph() {
         <strong>Result</strong>
         <Connector id="result:value" name="value" rules={{ maxOutgoing: 0, maxIncoming: 1 }} />
       </Node>
+      </ControlledGraph>
     </Engine>
   );
 }
@@ -110,6 +108,7 @@ import {
 const engine = new Engine();
 engine.setCollisionEngine(new CollisionEngine());
 engine.assignDom(document.querySelector("#graph")!);
+engine.hydrate();
 
 // A vanilla app owns the graph with a plain module: hold the records and
 // return the next list from each atomic proposal.
@@ -125,6 +124,7 @@ handle.setCanonicalGraph({ lines });
 const source = new NodeMirror(engine, null, { id: "source" });
 source.element = document.querySelector("#source")!;
 source.worldTransform = { x: 80, y: 90 };
+source.hydrate();
 source.remeasureDomGeometry();
 
 const output = new ConnectorMirror(engine, source, {
@@ -132,12 +132,12 @@ const output = new ConnectorMirror(engine, source, {
   name: "value",
   rules: { maxIncoming: 0 },
 });
-source.addConnectorObject(output);
+output.hydrate();
 ```
 
 Adapters create and destroy core objects automatically unless you supply an
 existing object. Topology is always controlled: your line records are the
 single source of truth, gestures arrive as one atomic `LineChangeRequest`
 each, and adopting a proposed line's id settles the dragged line in place.
-Vanilla integrations assign committed DOM elements and call
-`remeasureDomGeometry()` after layout.
+Vanilla integrations assign committed DOM elements, explicitly call `hydrate()`
+on parents before their children, and call `remeasureDomGeometry()` after layout.

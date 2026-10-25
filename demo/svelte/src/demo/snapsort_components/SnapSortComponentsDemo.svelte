@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { Engine } from "@snap-engine/core/svelte";
   import SnapSortDuolingoDemo from "../snapsort_duolingo/SnapSortDuolingoDemo.svelte";
   import ItemApiFixture from "./ItemApiFixture.svelte";
   import { Container, Ghost, Handle, Item } from "@snap-engine/snapsort/svelte";

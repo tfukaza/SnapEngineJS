@@ -1,7 +1,7 @@
 <script lang="ts">
   import { NodeMirror } from "@snap-engine/snapline";
   import { Connector, Node } from "@snap-engine/snapline/svelte";
-  import DemoLine from "./Line.svelte";
+
   import { onMount } from "svelte";
 
   let node: any = $state(null);
@@ -16,7 +16,7 @@
   });
 </script>
 
-<Node bind:this={node} className="node card" LineSvelteComponent={DemoLine} nodeObject={nodeObject}>
+<Node bind:this={node} className="node card" nodeObject={nodeObject}>
   <div class="row-container">
     <Connector name="text" rules={{ maxOutgoing: 0, maxIncoming: 1, onFull: "replace-oldest" }} />
     <p>Text</p>

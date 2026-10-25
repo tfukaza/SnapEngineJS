@@ -193,7 +193,7 @@
 
   .demo-code-tabs-label {
     color: var(--color-background-dark);
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: 0.82rem;
     font-weight: 350;
   }

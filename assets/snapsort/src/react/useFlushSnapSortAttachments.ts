@@ -1,3 +1,4 @@
+"use client";
 import { useCallback, useReducer } from "react";
 import { flushSync } from "react-dom";
 

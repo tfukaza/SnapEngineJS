@@ -2,8 +2,9 @@
   import CardDocsLink from "./CardDocsLink.svelte";
   import { onMount } from "svelte";
   import ClientDemoFrame from "$lib/components/ClientDemoFrame.svelte";
-  import { Engine, Camera as CameraControlComponent } from "@snap-engine/asset-base/svelte";
-  import type { CameraControl as CameraControlApi } from "@snap-engine/asset-base";
+  import { Engine } from "@snap-engine/core/svelte";
+import { Camera as CameraControlComponent } from "@snap-engine/snapzap/svelte";
+  import type { CameraControl as CameraControlApi } from "@snap-engine/snapzap";
   import { debugState } from "$lib/landing/debugState.svelte";
 
   const topoColumns = 148;

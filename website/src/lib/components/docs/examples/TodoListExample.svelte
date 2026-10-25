@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { createSingleDragEngine } from "./single-drag-engine";
+  import { Engine } from "@snap-engine/core/svelte";
   import type { Engine as SnapEngine } from "@snap-engine/core";
   import {
     createRenderEntries,
@@ -34,14 +35,10 @@
     { id: "t-8", text: "Water balcony plants", due: "Due in 4h", checked: false },
   ];
 
-  let engine: SnapEngine | null = $state(null);
+  let engine: SnapEngine | null = $state(createSingleDragEngine());
   let items = $state.raw(
     createRenderTree(createRenderEntries(initialItems, (item) => item.id)),
   );
-
-  $effect(() => {
-    if (engine) engine.input.config.maxSimultaneousDrags = 1;
-  });
 
   function handleRenderEvent(event: RenderTreeEvent) {
     items = reduceRenderTree(items, event);

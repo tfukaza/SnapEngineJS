@@ -63,8 +63,7 @@
   const hintRunnerGlyph = "*";
   const hintInnerWidth = Math.max(...hintLines.map((line) => line.length));
 
-  // Plain ASCII rather than Unicode box-drawing: Bitcount has no ┌─┐ glyphs, so those
-  // silently fall back to another font at a wider advance and the box stops lining up.
+  // Use ASCII borders so missing box-drawing glyphs cannot introduce fallback font metrics.
   const hintGrid = hintLines
     .map((line) => ["|", " ", ...line.padEnd(hintInnerWidth, " "), " ", "|"])
     .reduce(
@@ -538,7 +537,7 @@
     width: 10px;
     justify-self: center;
     overflow: hidden;
-    font-family: "Bitcount Grid Single", monospace !important;
+    font-family: "Super Pixel", monospace !important;
     font-size: 10px;
     line-height: 13px;
     color: #4b4b4b;
@@ -556,7 +555,7 @@
   .display-value {
     min-width: 0;
     overflow: visible;
-    font-family: "Bitcount Grid Single", monospace !important;
+    font-family: "Super Pixel", monospace !important;
     font-optical-sizing: auto;
     font-style: normal;
     font-size: 12px;
@@ -572,7 +571,7 @@
   .display-arrow {
     min-width: 20px;
     overflow: hidden;
-    font-family: "Bitcount Grid Single", monospace !important;
+    font-family: "Super Pixel", monospace !important;
     font-size: 12px;
     line-height: 13px;
     color: inherit;
@@ -585,7 +584,7 @@
     display: inline-block;
     justify-self: end;
     overflow: hidden;
-    font-family: "Bitcount Grid Single", monospace !important;
+    font-family: "Super Pixel", monospace !important;
     font-size: 12px;
     line-height: 13px;
     color: inherit;
@@ -621,7 +620,7 @@
     border: 0;
     padding: 0;
     color: var(--color-primary);
-    font-family: "Bitcount Single", "Geist Mono", monospace;
+    font-family: "Super Pixel", "Geist Mono", monospace;
     font-size: clamp(0.62rem, 1.5cqw, 0.82rem);
     font-weight: 500;
     line-height: 1.15;
@@ -643,7 +642,7 @@
     overflow: hidden;
     pointer-events: none;
     color: rgba(0, 0, 0, 0.08);
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: 10px;
     font-weight: 300;
     line-height: 1;

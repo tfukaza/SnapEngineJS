@@ -738,7 +738,7 @@ document, structured diagnostics, and engine scoping are all shipped:
 | Diagnostics                         | Conforms       | Derived `ReconciliationError`s via `onDiagnosticsChanged` / `query().diagnostics()` |
 | Geometry authority                  | Decided        | SnapLine-owned visual cue; one batched `onGeometryCommit` observation, no controlled-geometry mode |
 | Request carries its own answer      | Conforms       | `onLineChangeRequest` returns the next `LineRecord[]`; adopted synchronously, one decisive pass per request |
-| Non-request canonical pushes        | Conforms       | Imperative handle on both adapters (`setLines` / ref) plus vanilla `setCanonicalGraph` |
+| Non-request canonical pushes        | Conforms       | Imperative handle on both adapters (`setCanonicalGraph` / ref) plus vanilla `setCanonicalGraph` |
 | Observation vs painting             | Conforms       | Single-owner `bindGeometryWriter`; multicast `onGeometryInvalidated` fired pre-queue, carrying no geometry |
 | Node existence                      | Conforms       | Framework-mount-led; no node-change channel — `onDragEnd`'s `outcome` reports the empty-space drop and the app mounts |
 | Explicit authority model            | Conforms       | Exactly one model: always controlled; no imperative public topology surface       |

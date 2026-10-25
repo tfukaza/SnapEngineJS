@@ -10,10 +10,9 @@ SnapEngine is an interactivity engine for the web, structured as a Bun workspace
 SnapEngineJS/
 ├── src/                    # Core engine source (snap-engine package)
 ├── assets/                 # Asset packages (Bun workspaces)
-│   ├── asset-base/
+│   ├── snapzap/
 │   ├── snapsort/
-│   ├── snapline/
-│   └── snapzap/
+│   └── snapline/
 ├── demo/                   # Demo applications
 │   ├── svelte/
 │   ├── react/
@@ -42,18 +41,19 @@ See `src/AGENTS.md` for module details.
 - `@snap-engine/core/geometry` - Shared geometry types and pure helpers
 - `@snap-engine/core/layout` - Layout simulation over measured box trees
 - `@snap-engine/core/debug` - Debug utilities
+- `@snap-engine/core/svelte`, `/react` - Engine component and context
 
 ## Asset Packages (`assets/`)
 
-Asset Base, SnapSort, and SnapLine use the unified-package layout: core,
+SnapZap, SnapSort, and SnapLine use the unified-package layout: core,
 Svelte, and React
 source live in one workspace and are exposed through package subpaths.
 
-### 1. SnapEngine Asset Base
-- **Packages:** `@snap-engine/asset-base`, `@snap-engine/asset-base/svelte`, `@snap-engine/asset-base/react`
-- **Purpose:** Common components (Engine, Camera, Background)
+### 1. SnapZap
+- **Packages:** `@snap-engine/snapzap`, `@snap-engine/snapzap/svelte`, `@snap-engine/snapzap/react`
+- **Purpose:** Optional zoom, pan, edge-pan, Camera, and Background
 - **Status:** Active
-- See `assets/asset-base/AGENTS.md`
+- See `assets/snapzap/AGENTS.md`
 
 ### 2. SnapSort
 - **Package:** `@snap-engine/snapsort`
@@ -69,17 +69,12 @@ source live in one workspace and are exposed through package subpaths.
 - **Status:** Experimental public package
 - See `assets/snapline/AGENTS.md`
 
-### 4. SnapZap
-- **Packages:** `@snap-engine/snapzap-*` (placeholders)
-- **Purpose:** Future enhancements
-- **Status:** Placeholder
-
 ## Package Naming
 
 All packages use the `@snap-engine` organization:
 
 - **Core engine:** `@snap-engine/core`
-- **Asset base:** `@snap-engine/asset-base`, `@snap-engine/asset-base/svelte`, `@snap-engine/asset-base/react`
+- **Camera interaction:** `@snap-engine/snapzap`, `@snap-engine/snapzap/svelte`, `@snap-engine/snapzap/react`
 - **Split products:** `@snap-engine/{product}`, `@snap-engine/{product}-svelte`, `@snap-engine/{product}-react`
 - **Unified products:** `@snap-engine/{product}` with `/{framework}` subpath exports
 
@@ -90,7 +85,7 @@ Asset packages must import from published package names:
 ```typescript
 // ✅ Correct
 import { Engine } from "@snap-engine/core";
-import { CameraControl } from "@snap-engine/asset-base";
+import { CameraControl } from "@snap-engine/snapzap";
 
 // ❌ Wrong - no relative imports to src/
 import { Engine } from "../../../src/index";
@@ -102,10 +97,9 @@ import { Engine } from "../../../src/index";
 ```json
 {
   "workspaces": [
-    "assets/asset-base",
+    "assets/snapzap",
     "assets/snapsort",
     "assets/snapline",
-    "assets/snapzap/*",
     "website"
   ]
 }
@@ -128,7 +122,7 @@ import { Engine } from "../../../src/index";
         └── *.svelte
 ```
 
-**Unified asset structure (Asset Base, SnapSort, and SnapLine):**
+**Unified asset structure (SnapZap, SnapSort, and SnapLine):**
 ```
 {product-name}/
 ├── package.json              # @snap-engine/{product}
@@ -175,7 +169,7 @@ bun run dev:react     # React demo
 ```bash
 bun test                  # every unit suite (tests/ut)
 bun run test:e2e          # full focused browser/framework acceptance matrix
-bun run test:snapsort     # one project: core, asset-base, snapline,
+bun run test:snapsort     # one project: core, snapzap, snapline,
                           # snapsort, or layout
 ```
 
@@ -202,10 +196,10 @@ git push origin core-v{version}
 
 **Asset package tags:**
 ```bash
-git tag asset-base-v{version}
+git tag snapzap-v{version}
 git tag snapsort-v{version}
 git tag snapline-v{version}
-git push origin asset-base-v{version}
+git push origin snapzap-v{version}
 git push origin snapsort-v{version}
 git push origin snapline-v{version}
 ```
@@ -214,11 +208,9 @@ Push release tags one at a time and verify each publish workflow before sending 
 
 Tag versions must match each package's `package.json` version. The publish workflows live in `.github/workflows/publish.yml` and `.github/workflows/publish-assets.yml`.
 
-Asset Base 0.5 and later publishes the root plus both bindings from
-`@snap-engine/asset-base`; do not create framework-specific Asset Base tags.
-After verifying the unified release, deprecate the old
-`@snap-engine/asset-base-svelte` and `@snap-engine/asset-base-react` packages
-with messages pointing to the new subpaths.
+SnapZap publishes one unified package with root, `/svelte`, and `/react` exports.
+Engine bindings ship from Core. Asset Base is retired in this source tree; npm
+deprecation is a separate release operation after the replacement is published.
 
 SnapSort 0.5 and later publish core plus both bindings from
 `@snap-engine/snapsort`; do not create `snapsort-svelte-v*` or
@@ -291,8 +283,8 @@ Repository skills are agent-independent files in `.agents/skills`:
 - [Maintain tests](.agents/skills/maintain-tests/SKILL.md): use for test authoring,
   runner migrations, and coverage maintenance.
 
-[TODO.md](TODO.md) is the canonical open-work roadmap and records the active
-feature freeze. Focused design docs retain contracts and deferred proposals;
+[TODO.md](TODO.md) is the canonical open-work roadmap and records the current
+feature-freeze status. Focused design docs retain contracts and deferred proposals;
 do not duplicate task lists or treat a deferred proposal as implementation approval.
 Generated reports, recordings, bundles, and scratch work are disposable.
 

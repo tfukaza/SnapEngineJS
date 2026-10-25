@@ -44,9 +44,9 @@ A single `Container`/`Item` class pair (per framework) whose drag/drop behavior 
 
 **Location:** `src/react/`
 **Language:** React (TSX)
-**Dependencies:** the package root plus optional `react`, `react-dom`, and `@snap-engine/asset-base` peers
+**Dependencies:** the package root plus optional `react` and `react-dom` peers
 
-**Exports:** `Engine`/`SnapSortEngine`, `Container`, `Item`, `Ghost`, `Handle`, `useSnapSortEngine`, `ContainerObjectContext`, `ItemObjectContext`.
+**Exports:** `Container`, `Item`, `Ghost`, `Handle`, `ContainerObjectContext`, `ItemObjectContext`.
 
 ## File Structure
 
@@ -86,7 +86,6 @@ snapsort/
     │   └── Handle.svelte
     └── react/
         ├── index.ts
-        ├── Engine.tsx
         ├── Container.tsx
         ├── Item.tsx
         ├── Ghost.tsx

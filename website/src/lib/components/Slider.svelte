@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import type { HTMLInputAttributes } from "svelte/elements";
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { Engine } from "@snap-engine/core/svelte";
   import {
     ElementObject,
     type Engine as CoreEngine,
@@ -901,7 +901,7 @@
       var(--color-background-dark) 78%,
       transparent
     );
-    font-family: "Bitcount Grid Single", var(--font-label), monospace;
+    font-family: "Super Pixel", var(--font-label), monospace;
     font-size: 0.95rem;
     font-weight: 400;
     line-height: 1;

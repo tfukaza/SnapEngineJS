@@ -1,0 +1,49 @@
+{
+  "name": "@snap-engine/snapzap",
+  "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tfukaza/SnapEngineJS.git",
+    "directory": "assets/snapzap"
+  },
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./svelte": "./src/svelte/index.ts",
+    "./react": "./src/react/index.ts"
+  },
+  "dependencies": {
+    "@snap-engine/core": "^0.4.1"
+  },
+  "peerDependencies": {
+    "react": "^18.0.0 || ^19.0.0",
+    "svelte": "^5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "svelte": {
+      "optional": true
+    }
+  },
+  "description": "Zoom, pan, and camera backgrounds with Svelte and React bindings",
+  "types": "./src/index.ts",
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "ui",
+    "camera",
+    "background",
+    "react",
+    "svelte"
+  ],
+  "author": "Tomoki Fukazawa",
+  "license": "MIT"
+}

@@ -163,6 +163,7 @@
   async function startBench() {
     disposeAnimation();
     resetStats();
+    object.hydrate();
     busy = true;
     running = false;
     status = `Building ${variableCount.toLocaleString()} variables`;

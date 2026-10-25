@@ -14,60 +14,91 @@ sectionOrder: 2
 import { Engine } from "@snap-engine/core";
 ```
 
-## Basic Setup
+## Universal construction and browser activation
+
+`new Engine()` is inert and safe on the server. It stores configuration and
+subscriptions without creating input listeners, observers, a global manager,
+or a frame loop. Asset constructors are also inert and server-safe.
 
 ```ts
-import { Engine } from "@snap-engine/core";
+import { Engine, ElementObject } from "@snap-engine/core";
 
-const container = document.getElementById("engine-container");
 const engine = new Engine();
-
-if (container) {
-  engine.element = container;
-}
+engine.assignDom(document.getElementById("engine-container")!);
+engine.hydrate();
+const object = new ElementObject(engine);
+object.assignDom(document.getElementById("item")!);
+object.hydrate();
 ```
 
-The `element` setter calls `assignDom()` internally.
+`hydrate()` requires a browser and an assigned container. Repeated calls are
+idempotent. A failed activation releases acquired resources and can be retried.
+`destroy()` works before or after activation, is idempotent, and is terminal.
+The `element` setter records the container just like `assignDom()`; neither
+activates an inert Engine. `engine.hydrated` reports completed activation.
 
-```ts
-engine.assignDom(container);
-```
+## Svelte and React
 
-## Svelte Setup
+Use `Engine` from `@snap-engine/core/svelte` or
+`@snap-engine/core/react`. Both render ordinary children on the server
+and automatically activate after mounting. Contexts expose actual inert objects; native framework hooks activate them in
+parent order. Asset refs can expose an instance before it is hydrated.
 
-```svelte
-<script lang="ts">
-  import { Engine } from "@snap-engine/core";
+Set `autoHydrate={false}` to postpone interactivity. After mounting, call
+`engine.hydrate()` through the Engine binding/ref. Server DOM remains visible
+while activation waits. For an explicitly client-only subtree, set `ssr={false}`:
+the server and initial client render contain only the shell, and children appear
+after Engine activation. Changing `ssr` requires remounting.
 
-  const engine = new Engine();
-</script>
+All assets support explicit `hydrate()`, reversible `dehydrate()`, and terminal
+`destroy()`. Assigning DOM alone does not activate an object. Deactivation releases
+runtime resources while retaining authored state and DOM. Engine activation does
+not automatically activate public assets; framework hooks handle their lifetimes.
+Camera and Background are optional components from `@snap-engine/snapzap`.
 
-<div bind:this={engine.element} class="engine-container"></div>
-```
+The Engine belongs to its component unless supplied through the `engine` prop.
+An injected Engine remains caller-owned and must outlive the mounted binding.
+Create one Engine per rendered instance, rather than caching Engines by ID
+across server requests.
 
-## React Setup
+## Runtime failure isolation
 
-```tsx
-import { useEffect, useRef } from "react";
-import { Engine } from "@snap-engine/core";
+An exception in engine-owned runtime work retires that Engine. This includes
+scheduled tasks, frame callbacks, input and DOM callbacks, container events,
+collisions, animation callbacks, and debug rendering. Returned callback promise
+rejections follow the same policy. The shared frame loop continues for other
+Engines, including the rest of the current frame. Retirement releases scheduler
+waits for outstanding tasks without waiting for those tasks to settle. It does
+not cancel arbitrary authored async work; use `engine.frameController.signal`
+when an operation needs cancellation.
 
-export function EngineComponent() {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const engineRef = useRef<Engine | null>(null);
+`engine.failure` retains the first `{ error, source }` record. `error` is the
+original thrown value; `source` identifies the runtime boundary. The error is
+reported through `reportError` (or `console.error` when unavailable). Cleanup
+errors are reported separately and cannot replace the original failure.
 
-  useEffect(() => {
-    engineRef.current = new Engine();
+A failed Engine reports `hydrated === false`, aborts its frame-controller
+signal, releases input capture/listeners, observers, animations, and runtime
+objects, and removes its queued work and global registration. `destroy()` and
+later object disposal remain safe. Failure is terminal: create a fresh Engine
+and remount its scene to recover.
 
-    if (containerRef.current) {
-      engineRef.current.element = containerRef.current;
-    }
+The default Vanilla presentation replaces the canvas contents with an alert
+reading **Aw, Snap (Engine)**. React and Svelte bindings instead update their
+own state and reconcile their children into that alert. They preserve the
+canvas host and render the fallback outside any camera transform.
 
-    return () => engineRef.current?.destroy();
-  }, []);
+Custom integrations can own presentation through
+`engine.assignDom(element, { renderFailure })`. This callback runs once after
+cleanup, at `IDLE`, and receives `(failure, contentHeight)`. Core captures the
+canvas's content-box height in CSS pixels before teardown, excluding padding
+and borders. Framework integrations
+must use it to update state rather than mutate framework-owned DOM. Core does
+not replace the host's children when this callback is supplied.
 
-  return <div ref={containerRef} className="engine-container" />;
-}
-```
+Lifecycle validation errors and failed browser activation keep their existing
+throw/rollback behavior. Unrelated application exceptions and promises not
+returned to an engine callback are outside this boundary.
 
 ## Engine Events
 
@@ -85,7 +116,7 @@ holds the latest one.
 
 | Event               | Description                                                     |
 | ------------------- | --------------------------------------------------------------- |
-| `containerAssigned` | Fired after the container element is assigned.                  |
+| `containerAssigned` | Fired after activation, and after subsequent active container assignments.                  |
 | `containerResized`  | Fired when the container or document body is resized.           |
 | `containerMoved`    | Fired when scrolling changes the container's viewport position. |
 
@@ -118,9 +149,9 @@ aborted before its turn is skipped.
 
 Frame callbacks are synchronous and are not awaited. Keep frame-critical state
 changes inside the callback, and use `object.schedule()` for staged DOM reads
-and writes. A thrown error or a returned thenable rejection is reported without
-preventing later subscribers from running; a promise continuation cannot join
-the current frame.
+and writes. A thrown error or a returned thenable rejection retires the owning
+Engine and skips its remaining work; other Engines continue. A promise
+continuation cannot join the current frame.
 
 The controller's `signal` represents the Engine lifetime. `engine.destroy()`
 aborts it and removes all frame subscriptions before input listeners are torn
@@ -142,9 +173,12 @@ engine.disableDebug();
 
 | API                                                    | Description                                                                      |
 | ------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| `new Engine(config?)`                                  | Creates an engine instance.                                                      |
+| `new Engine(config?)`                                  | Creates an inert engine instance.                                                      |
 | `engine.element = element`                             | Assigns the engine container.                                                    |
-| `engine.assignDom(element)`                            | Assigns the engine container explicitly.                                         |
+| `engine.assignDom(element, options?)`                            | Assigns the engine container explicitly.                                         |
+| `engine.hydrate()` | Activates browser resources after container assignment. |
+| `engine.hydrated` | Whether the Engine is active and has not failed. |
+| `engine.failure` | The first terminal runtime failure, or null. |
 | `engine.destroy()`                                     | Cleans up input, debug, resize observation, and global registration.             |
 | `engine.getObject(id)`                                 | Returns a registered object by id.                                               |
 | `engine.subscribeEvent(event, id, callback)`           | Adds an engine event callback.                                                   |

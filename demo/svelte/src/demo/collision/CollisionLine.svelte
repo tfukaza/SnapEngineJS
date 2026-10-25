@@ -1,4 +1,10 @@
 <script lang="ts">
+  import { observeActivation } from "@snap-engine/core/internal";
+  import { getRuntimeParent } from "@snap-engine/core/internal/svelte";
+  const runtimeParent = getRuntimeParent();
+
+  import { drag } from "@snap-engine/core/gestures";
+  let releaseGestures: (() => void) | undefined;
   import { getContext, onMount, onDestroy } from "svelte";
   import { ElementObject } from "@snap-engine/core";
   import { PointCollider } from "@snap-engine/core/collision";
@@ -30,7 +36,10 @@
     logs = [message, ...logs].slice(0, 5);
   }
 
-  onMount(() => {
+  onMount(() => observeActivation(runtimeParent, () => {
+
+
+    releaseGestures = engine.input.acquire(drag());
     // Ensure global select array exists
     if (!engine.global.data.select) {
         engine.global.data.select = [];
@@ -39,11 +48,13 @@
     // Create point 1 object with element for dragging
     point1Object = new ElementObject(engine, null);
     point1Object.element = point1Element;
+    point1Object.hydrate();
     point1Object.worldTransform = { x: x1, y: y1 };
 
     // Create point 2 object with element for dragging
     point2Object = new ElementObject(engine, null);
     point2Object.element = point2Element;
+    point2Object.hydrate();
     point2Object.worldTransform = { x: x2, y: y2 };
 
     // Add point colliders
@@ -104,11 +115,12 @@
     point2Object.event.input.dragEnd = (_: dragEndProp) => {
         isDraggingPoint2 = false;
     };
-  });
+  }));
 
   onDestroy(() => {
-    if (point1Object) point1Object.destroy();
-    if (point2Object) point2Object.destroy();
+    releaseGestures?.();
+    if (point1Object) point1Object.destroy(false);
+    if (point2Object) point2Object.destroy(false);
   });
 
   // Calculate line properties

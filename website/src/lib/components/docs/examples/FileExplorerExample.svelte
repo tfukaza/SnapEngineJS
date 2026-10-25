@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { createSingleDragEngine } from "./single-drag-engine";
+  import { Engine } from "@snap-engine/core/svelte";
   import type { Engine as SnapEngine } from "@snap-engine/core";
   import { Container, Ghost } from "@snap-engine/snapsort/svelte";
   import {
@@ -74,13 +75,9 @@
   }
 
   let tree = $state.raw(createFileTree(initialTree));
-  let engine: SnapEngine | null = $state(null);
+  let engine: SnapEngine | null = $state(createSingleDragEngine());
   let selectedIds = $state<Set<string>>(new Set());
   let lastClickedId: string | null = null;
-
-  $effect(() => {
-    if (engine) engine.input.config.maxSimultaneousDrags = 1;
-  });
 
   function findEntry(
     current: RenderTree<FileExplorerNodeData>,

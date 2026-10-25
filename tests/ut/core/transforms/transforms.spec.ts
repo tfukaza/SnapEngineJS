@@ -107,9 +107,11 @@ describe("BaseObject transforms", () => {
   test("composes child transforms through parent position and scale", () => {
     const engine = createEngine();
     const parent = new BaseObject(engine);
+    parent.hydrate();
     parent.worldTransform = { x: 100, y: 200, scaleX: 2, scaleY: 4 };
 
     const child = new BaseObject(engine, parent);
+    child.hydrate();
     child.localTransform = { x: 10, y: 20, scaleX: 3, scaleY: 5 };
 
     expect(positionOf(child.worldTransform)).toEqual([120, 280]);
@@ -120,9 +122,11 @@ describe("BaseObject transforms", () => {
   test("sets child local transform through world transform writes", () => {
     const engine = createEngine();
     const parent = new BaseObject(engine);
+    parent.hydrate();
     parent.worldTransform = { x: 100, y: 200, scaleX: 2, scaleY: 4 };
 
     const child = new BaseObject(engine, parent);
+    child.hydrate();
     child.worldTransform = { x: 140, y: 260, scaleX: 10, scaleY: 12 };
 
     expect(positionOf(child.localTransform)).toEqual([20, 15]);
@@ -133,12 +137,15 @@ describe("BaseObject transforms", () => {
   test("preserves world transform on reparent", () => {
     const engine = createEngine();
     const parentA = new BaseObject(engine);
+    parentA.hydrate();
     parentA.worldTransform = { x: 100, y: 100, scaleX: 2, scaleY: 2 };
 
     const parentB = new BaseObject(engine);
+    parentB.hydrate();
     parentB.worldTransform = { x: -10, y: 20, scaleX: 5, scaleY: 10 };
 
     const child = new BaseObject(engine, parentA);
+    child.hydrate();
     child.localTransform = { x: 10, y: 20, scaleX: 3, scaleY: 4 };
 
     const worldBefore = positionOf(child.worldTransform);
@@ -159,7 +166,9 @@ describe("BaseObject transforms", () => {
   test("rejects cyclic parent relationships and duplicate appends", () => {
     const engine = createEngine();
     const parent = new BaseObject(engine);
+    parent.hydrate();
     const child = new BaseObject(engine, parent);
+    child.hydrate();
 
     parent.appendChild(child);
     parent.appendChild(child);
@@ -173,9 +182,11 @@ describe("BaseObject transforms", () => {
   test("throws when world writes require a zero-scale inverse", () => {
     const engine = createEngine();
     const parent = new BaseObject(engine);
+    parent.hydrate();
     parent.worldTransform = { scaleX: 0 };
 
     const child = new BaseObject(engine, parent);
+    child.hydrate();
 
     expect(() => {
       child.worldTransform = { x: 10 };
@@ -185,8 +196,11 @@ describe("BaseObject transforms", () => {
   test("updates descendant world transforms lazily when an ancestor moves", () => {
     const engine = createEngine();
     const grandparent = new BaseObject(engine);
+    grandparent.hydrate();
     const parent = new BaseObject(engine, grandparent);
+    parent.hydrate();
     const child = new BaseObject(engine, parent);
+    child.hydrate();
 
     grandparent.worldTransform = { x: 10, y: 20, scaleX: 2, scaleY: 3 };
     parent.localTransform = { x: 5, y: 7, scaleX: 4, scaleY: 5 };
@@ -220,9 +234,11 @@ describe("Collider transforms", () => {
   test("uses the shared transform graph without entering public children", () => {
     const engine = createEngine();
     const parent = new BaseObject(engine);
+    parent.hydrate();
     parent.worldTransform = { x: 100, y: 200, scaleX: 2, scaleY: 3 };
 
     const collider = new RectCollider(engine, parent, 10, 20, 30, 40);
+    collider.hydrate();
     parent.addCollider(collider);
 
     expect(parent.children).toEqual([]);
@@ -239,9 +255,11 @@ describe("Collider transforms", () => {
   test("keeps local collider mutations and world position writes compatible", () => {
     const engine = createEngine();
     const parent = new BaseObject(engine);
+    parent.hydrate();
     parent.worldTransform = { x: 100, y: 200, scaleX: 2, scaleY: 4 };
 
     const collider = new RectCollider(engine, parent, 10, 20, 30, 40);
+    collider.hydrate();
 
     collider.localTransform = { x: 15, y: 25 };
 
@@ -256,12 +274,15 @@ describe("Collider transforms", () => {
   test("reparenting colliders preserves local offsets", () => {
     const engine = createEngine();
     const parentA = new BaseObject(engine);
+    parentA.hydrate();
     parentA.worldTransform = { x: 100, y: 100, scaleX: 2, scaleY: 2 };
 
     const parentB = new BaseObject(engine);
+    parentB.hydrate();
     parentB.worldTransform = { x: -10, y: 20, scaleX: 5, scaleY: 10 };
 
     const collider = new RectCollider(engine, parentA, 10, 20, 30, 40);
+    collider.hydrate();
 
     collider.parent = parentB;
 
@@ -276,16 +297,22 @@ describe("Collider transforms", () => {
     const engine = createEngine();
     const collisionEngine = new CollisionEngine();
     const rectParent = new BaseObject(engine);
+    rectParent.hydrate();
     const circleParent = new BaseObject(engine);
+    circleParent.hydrate();
     const pointParent = new BaseObject(engine);
+    pointParent.hydrate();
 
     rectParent.worldTransform = { x: 10, y: 10 };
     circleParent.worldTransform = { x: 40, y: 40 };
     pointParent.worldTransform = { x: 20, y: 20 };
 
     const rect = new RectCollider(engine, rectParent, 0, 0, 40, 40);
+    rect.hydrate();
     const circle = new CircleCollider(engine, circleParent, 0, 0, 15);
+    circle.hydrate();
     const point = new PointCollider(engine, pointParent, 0, 0);
+    point.hydrate();
 
     expect(collisionEngine.isIntersecting(rect, circle)).toBe(true);
     expect(collisionEngine.isIntersecting(rect, point)).toBe(true);
@@ -297,11 +324,17 @@ describe("Collider transforms", () => {
     const engine = createEngine();
     const collisionEngine = new CollisionEngine();
     const rectParent = new BaseObject(engine);
+    rectParent.hydrate();
     const circleParent = new BaseObject(engine);
+    circleParent.hydrate();
     const pointParent = new BaseObject(engine);
+    pointParent.hydrate();
     const rect = new RectCollider(engine, rectParent, 0, 0, 20, 20);
+    rect.hydrate();
     const circle = new CircleCollider(engine, circleParent, 10, 10, 8);
+    circle.hydrate();
     const point = new PointCollider(engine, pointParent, 10, 10);
+    point.hydrate();
 
     collisionEngine.addObject(rect);
     collisionEngine.addObject(circle);
@@ -323,9 +356,13 @@ describe("Collider transforms", () => {
     const engine = createEngine();
     const collisionEngine = new CollisionEngine();
     const parentA = new BaseObject(engine);
+    parentA.hydrate();
     const parentB = new BaseObject(engine);
+    parentB.hydrate();
     const rectA = new RectCollider(engine, parentA, 0, 0, 50, 50);
+    rectA.hydrate();
     const rectB = new RectCollider(engine, parentB, 25, 25, 50, 50);
+    rectB.hydrate();
     let beginCount = 0;
     let collideCount = 0;
     let endCount = 0;
@@ -357,7 +394,9 @@ describe("Collider transforms", () => {
   test("updates collider bounds after parent and local transform changes", () => {
     const engine = createEngine();
     const parent = new BaseObject(engine);
+    parent.hydrate();
     const collider = new RectCollider(engine, parent, 10, 20, 30, 40);
+    collider.hydrate();
 
     parent.worldTransform = { x: 100, y: 200, scaleX: 2, scaleY: 3 };
 
@@ -380,7 +419,9 @@ describe("Collider transforms", () => {
   test("updates circle radius bounds after radius and parent scale changes", () => {
     const engine = createEngine();
     const parent = new BaseObject(engine);
+    parent.hydrate();
     const collider = new CircleCollider(engine, parent, 10, 20, 15);
+    collider.hydrate();
 
     parent.worldTransform = { x: 100, y: 200, scaleX: 2, scaleY: 3 };
 
@@ -401,8 +442,11 @@ describe("Collider transforms", () => {
   test("world bounds anchor x/y at the top-left corner for every shape", () => {
     const engine = createEngine();
     const parent = new BaseObject(engine);
+    parent.hydrate();
     const circle = new CircleCollider(engine, parent, 10, 20, 15);
+    circle.hydrate();
     const mirrored = new RectCollider(engine, parent, 0, 0, 30, 40);
+    mirrored.hydrate();
     parent.worldTransform = { x: 100, y: 200, scaleX: -1, scaleY: 1 };
 
     expect(circle.getWorldBoundsSnapshot()).toEqual({
@@ -438,16 +482,22 @@ describe("ElementObject writeTransformRecursive", () => {
   test("cascades the write to direct-mode children, skipping none-mode and colliders", () => {
     const engine = createEngine();
     const parent = new WriteSpyObject(engine);
+    parent.hydrate();
     const directChild = new WriteSpyObject(engine);
+    directChild.hydrate();
     const directGrandchild = new WriteSpyObject(engine);
+    directGrandchild.hydrate();
     const noneChild = new WriteSpyObject(engine);
+    noneChild.hydrate();
     const noneGrandchild = new WriteSpyObject(engine);
+    noneGrandchild.hydrate();
     parent.appendChild(directChild);
     directChild.appendChild(directGrandchild);
     parent.appendChild(noneChild);
     noneChild.appendChild(noneGrandchild);
     noneChild.transformMode = "none";
     const collider = new RectCollider(engine, parent, 0, 0, 10, 10);
+    collider.hydrate();
     parent.addCollider(collider);
 
     expect(parent.transformChildren).toContain(directChild);
@@ -468,6 +518,7 @@ describe("ElementObject writeTransformRecursive", () => {
   test("throws when invoked during a read stage", () => {
     const engine = createEngine();
     const parent = new WriteSpyObject(engine);
+    parent.hydrate();
     engine.global.currentStage = "READ_1";
     expect(() => parent.writeTransformRecursive()).toThrow(/prohibited/);
   });
@@ -478,7 +529,9 @@ describe("ElementObject writeTransformRecursive", () => {
   test("permits a synchronous write at IDLE, matching writeTransform", () => {
     const engine = createEngine();
     const parent = new WriteSpyObject(engine);
+    parent.hydrate();
     const child = new WriteSpyObject(engine);
+    child.hydrate();
     parent.appendChild(child);
 
     engine.global.currentStage = "IDLE";
@@ -492,8 +545,10 @@ describe("Collider.containsWorldPoint", () => {
   test("circle: tests distance to the world center, and follows its parent", () => {
     const engine = createEngine();
     const parent = new BaseObject(engine);
+    parent.hydrate();
     parent.worldTransform = { x: 100, y: 200 };
     const circle = new CircleCollider(engine, parent, 0, 0, 15);
+    circle.hydrate();
     parent.addCollider(circle);
 
     expect(circle.containsWorldPoint(100, 200)).toBe(true); // center
@@ -510,8 +565,10 @@ describe("Collider.containsWorldPoint", () => {
   test("rect: tests the world bounds box", () => {
     const engine = createEngine();
     const parent = new BaseObject(engine);
+    parent.hydrate();
     parent.worldTransform = { x: 100, y: 200 };
     const rect = new RectCollider(engine, parent, 10, 20, 30, 40);
+    rect.hydrate();
     parent.addCollider(rect);
     // World box: left 110, top 220, right 140, bottom 260.
     expect(rect.containsWorldPoint(120, 240)).toBe(true);

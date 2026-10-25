@@ -93,14 +93,14 @@ onDragEnd: ({ outcome, position, connector }) => {
   if (outcome !== "empty-space") return;
   const nodeId = mint();
   nodes = [...nodes, { id: nodeId, x: position.x, y: position.y }];
-  graph.setLines([
+  graph.setCanonicalGraph({ lines: [
     ...lines,
     {
       id: mint(),
       fromConnectorId: connector.connectorId,
       toConnectorId: `${nodeId}:input`,
     },
-  ]);
+  ] });
 };
 ```
 

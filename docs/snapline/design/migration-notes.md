@@ -52,7 +52,9 @@ The `EdgeSync` component/controller, its `identity()` callback, and
 endpoint-pair edge matching are replaced by the controlled-graph protocol:
 
 ```svelte
-<ControlledGraph onLineChangeRequest={(r) => (lines = applyLineChange(lines, r))} />
+<ControlledGraph onLineChangeRequest={(r) => (lines = applyLineChange(lines, r))}>
+  <!-- Render your graph nodes here. -->
+</ControlledGraph>
 ```
 
 - `lines: readonly LineRecord[]` — your document's records, each
@@ -160,3 +162,26 @@ graph data drives the same controlled-line protocol. There is no uncontrolled
 topology mode. Geometry is SnapLine-owned; a batched `onGeometryCommit`
 observation replaces separate drag/resize commit signals. There is no
 controlled-geometry negotiation variant.
+
+## SSR and hydration
+
+Engine and asset construction are inert. Vanilla consumers can construct the
+whole object tree before assigning DOM, then call `engine.hydrate()` and each
+asset's `hydrate()` in parent-first order. Engine activation does not activate
+public assets. Framework bindings render markup on the server and activate
+objects from native mount hooks. Contexts hold the actual inert objects;
+committed refs expose them without requiring Engine activation.
+`autoHydrate={false}` defers activation; `ssr={false}` defers child rendering
+until activation. Import Engine from Core and Camera/Background from SnapZap.
+
+Wrap graph content in `ControlledGraph`. It owns the line layer and accepts
+`initialGraph`, optional `initialLineGeometry`, `lineComponent`, and
+`resolveLineComponent`. Renderer props are `LineRenderEntry` values: identity,
+endpoint IDs, payload, optional initial geometry, and a nullable live mirror.
+Move renderer selection off Node. Bind geometry writers when `entry.mirror`
+becomes available, and keep initial geometry stable across later rerenders.
+
+Both bindings expose `setCanonicalGraph({ lines })`, including before runtime
+attachment. Initial graph props are captured once; use the imperative method
+for later document replacement. The existing synchronous gesture-decision
+protocol is unchanged. Multiple graph scopes and history remain deferred.

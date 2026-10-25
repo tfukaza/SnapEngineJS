@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { Engine } from "@snap-engine/core/svelte";
   import { BaseObject } from "@snap-engine/core";
   import type { Engine as EngineType } from "@snap-engine/core";
   import { RectCollider } from "@snap-engine/core/collision";
@@ -114,11 +114,13 @@
     disposeScene();
 
     rootObject = new BaseObject(currentEngine);
+    rootObject.hydrate();
     rootObject.localTransform = { x: 20, y: 30, scaleX: 1.05, scaleY: 0.95 };
 
     parentObject = rootObject;
     for (let depthIndex = 1; depthIndex < hierarchyDepth; depthIndex++) {
       const parent = new BaseObject(currentEngine, parentObject);
+    parent.hydrate();
       parent.localTransform = {
         x: depthIndex * 3,
         y: depthIndex * 5,
@@ -130,6 +132,7 @@
 
     for (let index = 0; index < objectCount; index++) {
       const object = new BaseObject(currentEngine, parentObject);
+    object.hydrate();
       object.localTransform = {
         x: (index % 250) * 2,
         y: Math.floor(index / 250) * 3,

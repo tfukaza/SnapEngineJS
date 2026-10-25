@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import ClientDemoFrame from "$lib/components/ClientDemoFrame.svelte";
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { Engine } from "@snap-engine/core/svelte";
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
   import {
     createRenderEntries,

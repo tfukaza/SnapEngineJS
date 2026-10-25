@@ -29,7 +29,7 @@ them as split packages or as one package with framework subpath exports.
 
 ## Unified Package Structure
 
-Asset Base, SnapSort, and SnapLine ship all bindings from one package:
+SnapZap, SnapSort, and SnapLine ship all bindings from one package:
 
 ```
 {product-name}/
@@ -44,10 +44,10 @@ Asset Base, SnapSort, and SnapLine ship all bindings from one package:
 
 ## Available Packages
 
-### 1. asset-base/
-- **Packages:** `@snap-engine/asset-base`, `@snap-engine/asset-base/svelte`, `@snap-engine/asset-base/react`
-- **Purpose:** Common base components (Engine, Camera, Background)
-- **Components:** Engine.svelte, Camera.svelte, Background.svelte
+### 1. snapzap/
+- **Packages:** `@snap-engine/snapzap`, `@snap-engine/snapzap/svelte`, `@snap-engine/snapzap/react`
+- **Purpose:** Optional camera interaction (zoom, pan, edge pan, background)
+- **Components:** Camera and Background; Engine bindings belong to Core
 - **Classes:** CameraControl, Background
 - **Status:** ✅ Active
 
@@ -64,13 +64,8 @@ Asset Base, SnapSort, and SnapLine ship all bindings from one package:
 - **Bindings:** `@snap-engine/snapline/svelte`, `@snap-engine/snapline/react`
 - **Purpose:** Node-based graph UI
 - **Components:** Node, Connector, Line, Select
-- **Classes:** NodeComponent, ConnectorComponent, LineComponent, RectSelectComponent
+- **Classes:** NodeMirror, ConnectorMirror, LineMirror, RectSelectController
 - **Status:** 📋 Work In Progress
-
-### 4. snapzap/
-- **Packages:** `@snap-engine/snapzap-*`
-- **Purpose:** Reserved for future enhancements
-- **Status:** 📋 Placeholder
 
 ## Design Principles
 
@@ -92,7 +87,7 @@ adapter (Svelte renders ghosts internally; React consumers render `Ghost`).
 ## Package Dependencies
 
 ```
-@snap-engine/core (built)
+@snap-engine/core (raw source)
     ↓
 @snap-engine/{product}
     ↓

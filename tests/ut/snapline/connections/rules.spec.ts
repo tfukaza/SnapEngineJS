@@ -23,12 +23,15 @@ useEngineEnvironment();
 test("line geometry writers are imperative, replaceable, and separate from state", () => {
   const { engine } = createEngineHarness();
   const sourceNode = new NodeMirror(engine, null);
+  sourceNode.hydrate();
   const source = new ConnectorMirror(engine, sourceNode, {
     name: "source",
     rules: { maxIncoming: 0 },
   });
+  source.hydrate();
   sourceNode.addConnectorObject(source);
   const line = new LineMirror(engine, source);
+  line.hydrate();
   const firstWrites: number[] = [];
   const secondWrites: number[] = [];
   const states: string[] = [];
@@ -110,6 +113,7 @@ test("framework cleanup detaches elements without removing owned DOM", () => {
   const restoreObservers = installObserverStubs();
   const { engine } = createEngineHarness();
   const node = new NodeMirror(engine, null);
+  node.hydrate();
   let firstRemovals = 0;
   let secondRemovals = 0;
   const firstElement = {
@@ -125,7 +129,9 @@ test("framework cleanup detaches elements without removing owned DOM", () => {
 
   try {
     node.element = firstElement;
+    node.hydrate();
     node.element = secondElement;
+    node.hydrate();
 
     expect(node.detachElement(firstElement)).toBe(false);
     expect(node.element).toBe(secondElement);
@@ -142,8 +148,11 @@ test("framework cleanup detaches elements without removing owned DOM", () => {
 test("destroying an older same-name connector preserves its replacement", () => {
   const { engine } = createEngineHarness();
   const node = new NodeMirror(engine, null);
+  node.hydrate();
   const first = new ConnectorMirror(engine, node, { name: "shared" });
+  first.hydrate();
   const replacement = new ConnectorMirror(engine, node, { name: "shared" });
+  replacement.hydrate();
 
   node.addConnectorObject(first);
   expect(node.getConnector("shared")).toBe(first);
@@ -161,17 +170,21 @@ test("destroying an older same-name connector preserves its replacement", () => 
 test("connector config updates stay live without replacing topology", () => {
   const { engine, handle } = createControlledHarness();
   const sourceNode = new NodeMirror(engine, null);
+  sourceNode.hydrate();
   const targetNode = new NodeMirror(engine, null);
+  targetNode.hydrate();
   const source = new ConnectorMirror(engine, sourceNode, {
     id: "cfg-out",
     name: "source",
     rules: { maxIncoming: 0 },
   });
+  source.hydrate();
   const target = new ConnectorMirror(engine, targetNode, {
     id: "cfg-in",
     name: "target",
     rules: { maxOutgoing: 0, maxIncoming: "unlimited" },
   });
+  target.hydrate();
   sourceNode.addConnectorObject(source);
   targetNode.addConnectorObject(target);
 
@@ -264,17 +277,21 @@ test("visible port binding can toggle while preserving connector lines", () => {
   const restoreObservers = installObserverStubs();
   const { engine, handle } = createControlledHarness();
   const sourceNode = new NodeMirror(engine, null);
+  sourceNode.hydrate();
   const targetNode = new NodeMirror(engine, null);
+  targetNode.hydrate();
   const source = new ConnectorMirror(engine, sourceNode, {
     id: "bind-out",
     name: "source",
     rules: { maxIncoming: 0 },
   });
+  source.hydrate();
   const target = new ConnectorMirror(engine, targetNode, {
     id: "bind-in",
     name: "target",
     rules: { maxOutgoing: 0 },
   });
+  target.hydrate();
   sourceNode.addConnectorObject(source);
   targetNode.addConnectorObject(target);
   handle.setCanonicalGraph({
@@ -289,24 +306,28 @@ test("visible port binding can toggle while preserving connector lines", () => {
   handle.flush();
   const line = source.outgoingLines[0];
   expect(line.target).toBe(target);
-  const firstElement = {} as HTMLElement;
-  const secondElement = {} as HTMLElement;
+  const firstElement = document.createElement("div");
+  const secondElement = document.createElement("div");
 
   try {
     source.bindElement(firstElement);
+    source.hydrate();
     expect(source.element).toBe(firstElement);
 
     source.bindElement(null);
+    source.hydrate();
     expect(source.element).toBeNull();
     expect(source.outgoingLines).toEqual([line]);
     expect(line.target).toBe(target);
 
     source.bindElement(secondElement);
+    source.hydrate();
     expect(source.element).toBe(secondElement);
     expect(source.outgoingLines).toEqual([line]);
     expect(line.target).toBe(target);
   } finally {
     source.bindElement(null);
+    source.hydrate();
     source.destroy();
     target.destroy();
     sourceNode.destroy();
@@ -319,11 +340,14 @@ test("target discovery is narrowed by the collision point query", () => {
   const { engine } = createEngineHarness();
   engine.collisionEngine = new CollisionEngine();
   const sourceNode = new NodeMirror(engine, null);
+  sourceNode.hydrate();
   const targetNode = new NodeMirror(engine, null);
+  targetNode.hydrate();
   const source = new ConnectorMirror(engine, sourceNode, {
     name: "source",
     rules: { maxIncoming: 0 },
   });
+  source.hydrate();
   const target = new ConnectorMirror(engine, targetNode, {
     name: "target",
     rules: { maxOutgoing: 0 },
@@ -336,6 +360,7 @@ test("target discovery is narrowed by the collision point query", () => {
       },
     ],
   });
+  target.hydrate();
   sourceNode.addConnectorObject(source);
   targetNode.addConnectorObject(target);
   target.localTransform = { x: 100, y: 0 };
@@ -352,16 +377,20 @@ test("targetHitTest replaces the ordinary center fallback", () => {
   const restoreObservers = installObserverStubs();
   const { engine } = createEngineHarness();
   const sourceNode = new NodeMirror(engine, null);
+  sourceNode.hydrate();
   const targetNode = new NodeMirror(engine, null);
+  targetNode.hydrate();
   const source = new ConnectorMirror(engine, sourceNode, {
     name: "source",
     rules: { maxIncoming: 0 },
   });
+  source.hydrate();
   const target = new ConnectorMirror(engine, targetNode, {
     name: "target",
     rules: { maxOutgoing: 0 },
     surfaceStrategies: [{ targetHitTest: () => null }],
   });
+  target.hydrate();
   sourceNode.addConnectorObject(source);
   targetNode.addConnectorObject(target);
 
@@ -381,17 +410,21 @@ test("targetHitTest replaces the ordinary center fallback", () => {
 test("a pre-threshold reconnect release disarms the delegated source", () => {
   const { engine, handle } = createControlledHarness();
   const sourceNode = new NodeMirror(engine, null);
+  sourceNode.hydrate();
   const targetNode = new NodeMirror(engine, null);
+  targetNode.hydrate();
   const source = new ConnectorMirror(engine, sourceNode, {
     id: "reconnect-source",
     name: "source",
     rules: { maxIncoming: 0 },
   });
+  source.hydrate();
   const target = new ConnectorMirror(engine, targetNode, {
     id: "reconnect-target",
     name: "target",
     rules: { maxOutgoing: 0 },
   });
+  target.hydrate();
   sourceNode.addConnectorObject(source);
   targetNode.addConnectorObject(target);
   handle.setCanonicalGraph({

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { createSingleDragEngine } from "./single-drag-engine";
+  import { Engine } from "@snap-engine/core/svelte";
   import type { Engine as SnapEngine } from "@snap-engine/core";
   import {
     createRenderEntries,
@@ -38,7 +39,7 @@
     timing_function: "cubic-bezier(0.2, 0, 0, 1)",
   };
 
-  let engine: SnapEngine | null = $state(null);
+  let engine: SnapEngine | null = $state(createSingleDragEngine());
   let answerContainer: SortContainer | undefined = $state();
   let bankContainer: SortContainer | undefined = $state();
   let result = $state("");
@@ -54,10 +55,6 @@
       ),
     ]),
   );
-
-  $effect(() => {
-    if (engine) engine.input.config.maxSimultaneousDrags = 1;
-  });
 
   function ordinaryValues<T>(value: RenderTree<T>): T[] {
     return value.entries.flatMap((entry) => entry.isGhost ? [] : [entry.value]);
@@ -288,7 +285,7 @@
   .prompt-section {
     --card-color: #232526;
     --display-text-color: #e8e6dc;
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
   }
 
   .prompt-section span {

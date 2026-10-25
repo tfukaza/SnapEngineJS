@@ -79,9 +79,9 @@ under `src/internal/` are implementation detail — do not deep-import them.
 ### @snap-engine/snapline/react
 **Location:** `src/react/`
 **Language:** React/TypeScript
-**Dependencies:** the package root plus optional `react`, `react-dom`, and `@snap-engine/asset-base` peers
+**Dependencies:** the package root plus optional `react` and `react-dom` peers
 
-Exports `Engine`, `Node`, `Group`, `ResizeRegion`, `Connector`, `Line`, `Select`,
+Exports `Node`, `Group`, `ResizeRegion`, `Connector`, `Line`, `Select`,
 `Placement`, and `ControlledGraph`, with forwarded refs to core objects
 where applicable.
 
@@ -119,7 +119,6 @@ snapline/
     │   └── ControlledGraph.svelte
     └── react/
         ├── index.ts
-        ├── Engine.tsx
         ├── Node.tsx
         ├── Group.tsx
         ├── ResizeRegion.tsx
@@ -189,16 +188,12 @@ snapline/
 ### Node.svelte
 **Purpose:** Node wrapper component
 
-**Props** (React's `Node` mirrors these; the notable naming difference is
-Svelte's `LineSvelteComponent` vs React's `lineComponent`, forced by Svelte 5
-requiring PascalCase for dynamic components):
+**Props** (shared with React):
 
 - Identity/DOM: `id`, `className`, `elementProps`, `nodeObject` (bindable)
 - Geometry: `x`, `y`, `width`, `height`
 - Resize floor: `minWidth`, `minHeight`; opt in by rendering explicit
   `ResizeRegion` children
-- Rendering: `LineSvelteComponent` (one renderer for all this node's lines),
-  `resolveLineComponent(line)` (per-line override, resolved at render time)
 - Data: `metadata`
 - Callbacks: `callbacks` (the whole `NodeCallbacks` dictionary, including
   `resolveNewLine` for seeding payload onto newly dragged lines), plus the
@@ -322,22 +317,25 @@ Raw input/DOM plumbing stays on the `event.*` slots.
 
 `src/internal/graph-registry.ts` is the per-engine registry of every live SnapLine
 mirror, lazy-created by `getGraphRegistry(engine)` the first time any mirror
-registers (constructors register, `destroy()` unregisters — no adapter
-wiring). It holds the node/connector sets, the settled-line and preview-line
+registers (`hydrate()` registers; `dehydrate()` and `destroy()` unregister). It holds the node/connector sets, the settled-line and preview-line
 sets, and the domain-id indexes (`nodesById`/`connectorsById`/`linesById`,
 first-registration-wins with `"duplicate-id"` diagnostics), plus the
 engine-scoped interaction state (`selection`, `groups`, `resizingNode`,
 `parentGroups`, `membershipResolver`), the installed reconciler slot, and
 the coalescing batch-aware reconciliation scheduler
-(`scheduleReconciliation`/`flush`/`beginBatch`/`runBatch`). GlobalManager is
-application-wide, so the registries live in the
-`SnapLineSharedData.graphRegistries` WeakMap keyed by engine. `query(engine)`
+(`scheduleReconciliation`/`flush`/`beginBatch`/`runBatch`). Registries live in the local `engine.data` bag, which is available before activation. `query(engine)`
 is the public read-only facade over it: snapshot lists, `node(id)` /
 `connector(id)` / `line(id)` lookups, and `diagnostics()` — never registry
 sets or mutation methods; `query.ts` enumeration helpers delegate to the
 same registry.
 
 ### Controlled lines (ControlledGraph / LineReconciler)
+
+The framework ControlledGraph wraps its nodes and owns one keyed line layer.
+`initialGraph` and optional `initialLineGeometry` seed server presentation;
+`setCanonicalGraph` buffers later document replacement before activation.
+`lineComponent` and `resolveLineComponent` receive `LineRenderEntry`, whose
+`mirror` is null until browser attachment. Node components never render lines.
 
 Topology is ALWAYS controlled: the CONSUMER's document is the only line
 authority, and there is no imperative public topology API (creation and
@@ -370,15 +368,12 @@ path. Consumers should write their document synchronously inside the request
 handler; deferred stores degrade to a one-frame pending state, never an
 inconsistent one.
 
-### Shared global registries
+### Engine-local graph registry
 
-Everything SnapLine stores on the engine's shared `global.data` bag is declared
-in `src/internal/shared-data.ts` (`SnapLineSharedData`) and accessed through
-its typed helpers. It holds the `graphRegistries` WeakMap keying each engine to
-its `GraphRegistry`, plus the deprecated third-party camera-control flag.
-Selection, groups, and `resizingNode` are engine-scoped state on
-`GraphRegistry`, not global arrays. Connector source input is ordinary DOM
-targeting; SnapLine stores no headless source registry.
+`getGraphRegistry(engine)` stores one `GraphRegistry` in the inert-safe
+`engine.data` bag. Selection, groups, and `resizingNode` belong to this registry.
+Only hydrated mirrors appear in live queries. Connector source input uses
+ordinary DOM targeting; SnapLine stores no headless source registry.
 
 ### Pointer claims (camera blocking)
 
@@ -390,11 +385,11 @@ panned by the 3px drag-start threshold). While a pointer is claimed:
 
 - global `pointerDown`/`pointerMove`/`dragStart`/`drag` for that pointer are
   not delivered; owner dispatch is unaffected;
-- global pinches involving the claimed pointer are suppressed;
+- global gestures involving a late-claimed pointer are cancelled immediately;
 - global `mouseWheel` is suppressed while ANY claim is held (no camera
   wheel-pan mid-drag);
-- end events (`pointerUp`/`dragEnd`/`pinchEnd`) ALWAYS deliver, so a global
-  listener that engaged before a late claim can terminate cleanly.
+- raw `pointerUp` always delivers; active global derived gestures terminate
+  once with cancellation when a late claim excludes a member.
 
 Claims are anchored to the input layer's per-pointer records and **die with
 the gesture** (pointer up/cancel) — there is no release call to pair, and a
@@ -470,7 +465,7 @@ resize gestures intentionally do not edge-pan.
 ## Notes
 
 - Connectors must be children of Node components
-- Line component injected via `LineSvelteComponent` prop
+- ControlledGraph owns line rendering through `lineComponent` / `resolveLineComponent`; renderers receive `LineRenderEntry` with an optional live mirror.
 - Dataflow belongs to the application graph: derive values from the same
   records that drive `ControlledGraph` and render through framework state
 - All input handling automatic via SnapEngine

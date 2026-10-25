@@ -1,3 +1,4 @@
+import { drag } from "@snap-engine/core/gestures";
 import { expect, test } from "bun:test";
 import { InputControl } from "../../../../src/input";
 import { BaseObject, ElementObject } from "../../../../src/object";
@@ -10,6 +11,7 @@ import {
 
 test("ignores sub-threshold pointer jitter before starting a drag", () => {
   const harness = createInputHarness("<div id='owner'></div>");
+  harness.input.use(drag());
   const ownerElement =
     harness.dom.window.document.querySelector<HTMLElement>("#owner");
   if (!ownerElement) throw new Error("Missing owner element");
@@ -17,6 +19,7 @@ test("ignores sub-threshold pointer jitter before starting a drag", () => {
 
   try {
     const owner = new ElementObject(harness.engine);
+    owner.hydrate();
     harness.input.registerObjectElement(owner, ownerElement);
     const received: string[] = [];
     owner.event.input.dragStart = () => received.push("start");
@@ -121,9 +124,12 @@ test("dragStart handoff transfers capture and later delivery to a DOM-backed obj
     const input = new InputControl(global, engine);
     engine.input = input;
     input.bindContainer(container);
+    input.use(drag());
 
     const source = new ElementObject(engine);
+    source.hydrate();
     const destination = new ElementObject(engine);
+    destination.hydrate();
     input.registerObjectElement(source, sourceElement);
     input.registerObjectElement(destination, destinationElement);
 
@@ -270,6 +276,7 @@ test("untrusted NotFoundError uses logical capture through drag handoff", () => 
   const harness = createInputHarness(
     "<div id='source'></div><div id='destination'></div>",
   );
+  harness.input.use(drag());
   const sourceElement =
     harness.dom.window.document.querySelector<HTMLElement>("#source");
   const destinationElement =
@@ -313,7 +320,9 @@ test("untrusted NotFoundError uses logical capture through drag handoff", () => 
 
   try {
     const source = new ElementObject(harness.engine);
+    source.hydrate();
     const destination = new ElementObject(harness.engine);
+    destination.hydrate();
     harness.input.registerObjectElement(source, sourceElement);
     harness.input.registerObjectElement(destination, destinationElement);
 
@@ -388,6 +397,7 @@ test("failed drag handoff capture leaves the original pointer stream active", ()
   const harness = createInputHarness(
     "<div id='source'></div><div id='destination'></div>",
   );
+  harness.input.use(drag());
   const sourceElement =
     harness.dom.window.document.querySelector<HTMLElement>("#source");
   const destinationElement =
@@ -402,7 +412,9 @@ test("failed drag handoff capture leaves the original pointer stream active", ()
 
   try {
     const source = new ElementObject(harness.engine);
+    source.hydrate();
     const destination = new ElementObject(harness.engine);
+    destination.hydrate();
     harness.input.registerObjectElement(source, sourceElement);
     harness.input.registerObjectElement(destination, destinationElement);
 
@@ -502,9 +514,13 @@ test("handoff rejects BaseObject and headless destinations synchronously", () =>
     const input = new InputControl(global, engine);
     engine.input = input;
     input.bindContainer(container);
+    input.use(drag());
     const source = new ElementObject(engine);
+    source.hydrate();
     const baseDestination = new BaseObject(engine);
+    baseDestination.hydrate();
     const headlessDestination = new ElementObject(engine);
+    headlessDestination.hydrate();
     input.registerObjectElement(source, sourceElement);
     const errors: string[] = [];
     source.event.input.dragStart = ({ handoffTo }) => {
@@ -559,9 +575,13 @@ test("targeted input bubbles leaf-to-root before global fan-out", () => {
     const input = new InputControl(global, engine);
     engine.input = input;
     input.bindContainer(container);
+    input.use(drag());
     const root = new BaseObject(engine);
+    root.hydrate();
     const parent = new BaseObject(engine, root);
+    parent.hydrate();
     const leaf = new ElementObject(engine, parent);
+    leaf.hydrate();
     input.registerObjectElement(leaf, leafElement);
     const order: string[] = [];
     leaf.event.input.pointerDown = (prop) => {

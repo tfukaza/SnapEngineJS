@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { observeActivation } from "@snap-engine/core/internal";
+  import { getRuntimeParent } from "@snap-engine/core/internal/svelte";
+  const runtimeParent = getRuntimeParent();
+
   import type {Engine} from "@snap-engine/core";
   import { getContext, onMount, onDestroy } from "svelte";
   import { ElementObject } from "@snap-engine/core";
@@ -10,7 +14,9 @@
   let object:ElementObject = new ElementObject(engine, null);
   let props:ExhibitProps = {};
 
-  onMount(() => {
+  onMount(() => observeActivation(runtimeParent, () => {
+object.hydrate();
+
     let sequence_1 = new AnimationObject(object.element, {
     transform: [
       "translate(-50px, 50px)", 
@@ -63,13 +69,13 @@
     props.pause = () => sequence.pause();
     props.reverse = () => sequence.reverse();
     props.cancel = () => sequence.cancel();
-  });
+  }));
 
   onDestroy(() => {
     if (object.animation) {
       object.animation.cancel();
     }
-    object.destroy();
+    object.destroy(false);
   });
 
   function handleInput(event: Event) {

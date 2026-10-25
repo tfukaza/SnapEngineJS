@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { Engine } from "@snap-engine/core/svelte";
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
   import {
     prioritizeIntersectingContainer,

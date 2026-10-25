@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { createSingleDragEngine } from "./single-drag-engine";
+  import { Engine } from "@snap-engine/core/svelte";
   import type { Engine as SnapEngine } from "@snap-engine/core";
   import {
     createRenderEntries,
@@ -55,7 +56,7 @@
     );
   }
 
-  let engine: SnapEngine | null = $state(null);
+  let engine: SnapEngine | null = $state(createSingleDragEngine());
   let columns = $state.raw(
     createRenderTree<KanbanValue>([
       columnEntry({ id: "kanban-todo", title: "To Do" }, todoCards),
@@ -63,10 +64,6 @@
       columnEntry({ id: "kanban-done", title: "Done" }, doneCards),
     ]),
   );
-
-  $effect(() => {
-    if (engine) engine.input.config.maxSimultaneousDrags = 1;
-  });
 
   function handleRenderEvent(event: RenderTreeEvent) {
     columns = reduceRenderTree(columns, event);
@@ -192,7 +189,7 @@
   .kanban-scroll :global(.kanban-column h4) {
     margin: 0 0 1rem;
     color: #8f9497;
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: 0.9rem;
     font-weight: 300;
     letter-spacing: 0.05em;
@@ -272,7 +269,7 @@
     border-radius: 50%;
     background: var(--avatar-color);
     color: white;
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: 0.67rem;
   }
 

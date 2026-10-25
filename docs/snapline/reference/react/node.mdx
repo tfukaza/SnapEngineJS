@@ -21,7 +21,6 @@ frameworkKey: node
 | `onGeometryCommit` | Convenience callback; batched final geometry for persistence |
 | `onSizeChange` | Convenience callback for resize events |
 | `edgePan` | Pan the camera when dragging near the viewport edge (default `true`) |
-| `lineComponent` | Custom line renderer for this node's outgoing lines (defaults to `Line`) |
 | `className`, `style` | Presentation for the outer node element |
 | `elementProps` | Framework-native attributes and events for the outer node element |
 | `children` | Node content; `Connector` children register against this node |
@@ -41,3 +40,6 @@ final values for application persistence.
 
 The rendered element carries `data-snapline-type="node"` and
 `data-selected` / `data-snapline-state="focus" | "idle"` for styling.
+
+Line rendering belongs to the surrounding `ControlledGraph`. Node geometry is
+seeded in server HTML; its runtime ref is null until client attachment.

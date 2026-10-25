@@ -46,6 +46,10 @@ const container = new Container(engine, parent, {
 const item = new Item(engine, container, { itemId: "task-1" });
 ```
 
+These objects are inert. After assigning their committed elements and activating
+the Engine and parent, call `container.hydrate()` followed by `item.hydrate()`.
+Framework bindings perform this activation in their mount hooks.
+
 `itemId` is required when every ordinary `Item` and `Container` is created. It
 is a non-empty, construction-only application identity: changing an identity
 means creating a replacement object. IDs are unique across one independent
@@ -365,12 +369,13 @@ the ordinary non-null `event.from`/`event.to` move-and-backfill recipe above.
 Install Svelte and the shared Engine binding alongside SnapSort:
 
 ```bash
-npm install @snap-engine/snapsort @snap-engine/asset-base svelte
+npm install @snap-engine/snapsort @snap-engine/snapzap svelte
 ```
 
 ```svelte
 <script lang="ts">
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { Engine } from "@snap-engine/core/svelte";
+
   import { Container, Handle, Item } from "@snap-engine/snapsort/svelte";
   import type { ItemMoveEvent } from "@snap-engine/snapsort";
 </script>
@@ -385,25 +390,20 @@ supported.
 Install the React peers and shared Engine binding alongside SnapSort:
 
 ```bash
-npm install @snap-engine/snapsort @snap-engine/asset-base react react-dom
+npm install @snap-engine/snapsort @snap-engine/snapzap react react-dom
 ```
 
 ```tsx
-import {
-  Container,
-  Engine,
-  Ghost,
-  Handle,
-  Item,
-} from "@snap-engine/snapsort/react";
+import { Engine } from "@snap-engine/core/react";
+import { Container, Ghost, Handle, Item } from "@snap-engine/snapsort/react";
 import type { ItemMoveEvent } from "@snap-engine/snapsort";
 ```
 
-The React entry also exports `SnapSortEngine`, `useSnapSortEngine`, framework
+Use `useSnapEngine` from `@snap-engine/core/react`. The SnapSort React entry exports framework
 contexts, and component prop types. Deep imports such as
 `@snap-engine/snapsort/react/Container` remain supported.
 
-Svelte, React, React DOM, and Asset Base are optional peers. Consumers of
+Svelte, React, and React DOM are optional peers. SnapZap is an optional camera integration. Consumers of
 the package root do not need to install either framework.
 
 ## Upgrading to 0.5
@@ -447,6 +447,8 @@ Container without changing Item markup or focus order:
 import { Container, KeyboardDragController } from "@snap-engine/snapsort";
 
 const root = new Container(engine, null, { itemId: "tasks" });
+root.element = document.getElementById("tasks");
+root.hydrate();
 const keyboard = new KeyboardDragController(root);
 
 // Enter lifts or drops, Escape cancels, and arrow keys follow the current

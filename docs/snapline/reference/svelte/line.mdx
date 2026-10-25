@@ -7,25 +7,29 @@ framework: svelte
 frameworkKey: line
 ---
 
-`Line` is the default SVG renderer for a `LineMirror`. `Node` renders one per
-outgoing line; pass a custom component via `Node`'s `LineSvelteComponent` to
-replace it.
+`Line` is the default SVG renderer for a `LineRenderEntry`. `ControlledGraph`
+owns the line layer and accepts `lineComponent` and `resolveLineComponent`.
 
 | Prop | Meaning |
 | --- | --- |
-| `line` | The `LineMirror` to render (required) |
+| `line` | The `LineRenderEntry` to render (required) |
 | `className` | Class for the outer `<svg>` |
 | `pathClassName` | Class for the `<path>` (default `sl-connector-line`) |
 | `pathStyle` | Inline style for the `<path>` |
 | `showArrow` | Render the arrowhead marker (default `true`) |
 | `data` | Extra `data-*` attributes for the `<svg>` |
 
-Custom renderers mount static structure and call
-`line.bindGeometryWriter(callback)` on mount; the callback receives a
-`LineGeometrySnapshot` (`start`, `end`, `delta`) and mutates retained SVG,
-Canvas, or graphics refs directly — pointer movement never re-renders the
-component. `line.geometrySnapshot()` provides initial geometry, and
-`LineRecord.payload` is available on the mirror for presentation decisions.
+Custom renderers seed retained markup from `line.initialGeometry` and use
+`line.id`, endpoint IDs, and `line.payload` without requiring a runtime object.
+`line.mirror` is null during server rendering and becomes available on client
+attachment. Bind `line.mirror.bindGeometryWriter(callback)` in a client effect
+that tracks mirror changes and returns its cleanup. Ignore priming geometry
+until `mirror.geometryReady`; retain saved geometry until the first measured
+write. Pointer movement updates retained SVG directly, without rerendering.
+
+The remaining APIs below belong to the live `LineMirror`; obtain it from the
+entry before subscribing. Keep the initial geometry binding constant after
+mount so framework rerenders do not restore stale saved coordinates.
 
 A line moves through the `LineMirrorPhase` lifecycle: `"source-start"`,
 `"preview-free"`, `"preview-target"`, `"drop"`, `"staged"` (gesture completed
@@ -70,8 +74,8 @@ function place() {
 
 There is no priming call — nothing has been invalidated when you subscribe —
 so read `geometrySnapshot()` directly for the initial position. It returns an
-unsubscribe function. A throwing observer is isolated: it cannot stop the line
-painting or starve other observers.
+unsubscribe function. A throwing observer retires its owning Engine and skips
+remaining observers and painting; other Engines continue running.
 
 ### Choosing a stage
 

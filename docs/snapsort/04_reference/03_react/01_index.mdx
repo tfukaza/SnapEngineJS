@@ -15,22 +15,17 @@ The React binding wraps SnapSort's core objects in React components. Use it when
 ## Install
 
 ```bash
-npm install @snap-engine/snapsort @snap-engine/asset-base react react-dom
+npm install @snap-engine/snapsort @snap-engine/snapzap react react-dom
 ```
 
-`react`, `react-dom`, and `@snap-engine/asset-base` are optional peers of
+`react`, `react-dom`, and `@snap-engine/snapzap` are optional peers of
 the unified package and are required only when you import the React binding.
 
 ## Import
 
 ```tsx
-import {
-  Engine,
-  Container,
-  Ghost,
-  Handle,
-  Item,
-} from "@snap-engine/snapsort/react";
+import { Engine } from "@snap-engine/core/react";
+import { Container, Ghost, Handle, Item } from "@snap-engine/snapsort/react";
 import {
   reduceRenderTree,
   type ContainerCallbacks,
@@ -93,7 +88,7 @@ only when code invokes the core `container.removeItem(id)` command.
 `RenderTreeEvent` excludes `ItemInsertEvent` because a core insertion event
 cannot supply the application value for a new `RenderEntry<T>`.
 
-`Engine` creates or accepts a core `Engine`, assigns it to the rendered root, installs collision handling, and provides it through React context. Use `useSnapSortEngine()` when a descendant needs the current core engine.
+`Engine` creates or accepts a core `Engine`, assigns it to the rendered root, installs collision handling, and provides it through React context. Use `useSnapEngine()` when a descendant needs the current core engine.
 
 ## Components
 
@@ -144,7 +139,7 @@ For application-state, ghost, and callback examples, see the [Container referenc
 
 | Import path                             | Exports                                    |
 | --------------------------------------- | ------------------------------------------ |
-| `@snap-engine/snapsort/react/Engine`    | `Engine`, context, and `useSnapSortEngine` |
+| `@snap-engine/core/react`    | `Engine`, context, and `useSnapEngine` |
 | `@snap-engine/snapsort/react/Container` | Container components and context           |
 | `@snap-engine/snapsort/react/Ghost`     | Framework-owned lifecycle ghost view       |
 | `@snap-engine/snapsort/react/Item`      | Item components and context                |

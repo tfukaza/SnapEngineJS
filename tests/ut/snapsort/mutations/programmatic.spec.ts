@@ -321,7 +321,7 @@ test("animated removal validates its framework callback before scheduling", () =
   }
 });
 
-test("a failing animated removal does not skip later queued mutations", async () => {
+test("a failed animated removal skips remaining mutations and retires its engine", async () => {
   const harness = createStateHarness();
   try {
     const removedIds: string[] = [];
@@ -346,24 +346,13 @@ test("a failing animated removal does not skip later queued mutations", async ()
     const reportedErrors: unknown[] = [];
     await drainFrames(harness.global, 6, reportedErrors);
     expect(reportedErrors).toEqual([new Error("intentional removal failure")]);
-    expect(removedIds).toEqual(["first", "second"]);
+    expect(removedIds).toEqual(["first"]);
     expect(root.itemList).toEqual([]);
 
-    for (const queue of Object.values(harness.global.queue) as Map<
-      string,
-      unknown
-    >[]) {
-      queue.clear();
-    }
-    root.callbacks = {
-      onItemRemove(event) {
-        event.item.element?.remove();
-      },
-    };
-    root.attachItem(first);
-    expect(root.removeItem(first.itemId)).toBe(true);
-    await drainFrames(harness.global);
-    expect(root.itemList).toEqual([]);
+    expect(root.engine.failure?.error).toEqual(
+      new Error("intentional removal failure"),
+    );
+    expect(root.engine.hydrated).toBe(false);
   } finally {
     harness.cleanup();
   }

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { Engine } from "@snap-engine/core/svelte";
   import { ControlledGraph, Select } from "@snap-engine/snapline/svelte";
   import { applyLineChange, query } from "@snap-engine/snapline";
   import type {
@@ -25,7 +25,7 @@
   // to be pushed; only a gesture's return value reaches SnapLine on its own.
   function commit(next: LineRecord[]): void {
     lines = next;
-    graph?.setLines(next);
+    graph?.setCanonicalGraph({ lines: next });
   }
   let connectIntents = $state(0);
   let disconnectIntents = $state(0);
@@ -151,7 +151,7 @@
     {#each lineMirrors as mirror (mirror.lineId)}
       <LineLabel line={mirror} />
     {/each}
-    <ControlledGraph bind:this={graph} onLineChangeRequest={handleRequest} />
+    <ControlledGraph bind:this={graph} onLineChangeRequest={handleRequest}>
     <EdgeNode nodeId="a" title="Node A" x={120} y={120} />
     <EdgeNode
       nodeId="b"
@@ -164,6 +164,7 @@
     {#if showNodeC}
       <EdgeNode nodeId="c" title="Node C" x={280} y={380} />
     {/if}
+    </ControlledGraph>
   </div>
 </Engine>
 

@@ -19,17 +19,21 @@ useEngineEnvironment();
 function mountPair() {
   const { engine, global } = createEngineHarness();
   const sourceNode = new NodeMirror(engine, null);
+  sourceNode.hydrate();
   const targetNode = new NodeMirror(engine, null);
+  targetNode.hydrate();
   const source = new ConnectorMirror(engine, sourceNode, {
     id: "obs-out",
     name: "source",
     rules: { maxIncoming: 0 },
   });
+  source.hydrate();
   const target = new ConnectorMirror(engine, targetNode, {
     id: "obs-in",
     name: "target",
     rules: { maxOutgoing: 0 },
   });
+  target.hydrate();
   sourceNode.addConnectorObject(source);
   targetNode.addConnectorObject(target);
   return { engine, global, sourceNode, targetNode, source, target };
@@ -38,6 +42,7 @@ function mountPair() {
 test("line geometry observers are multicast, and unsubscribing detaches only that one", () => {
   const { source } = mountPair();
   const line = new LineMirror(source.engine, source);
+  line.hydrate();
   const first: number[] = [];
   const second: number[] = [];
 
@@ -63,6 +68,7 @@ test("line geometry observers are multicast, and unsubscribing detaches only tha
 test("geometry observers can schedule consumer work before the same frame's paint", async () => {
   const { global, source } = mountPair();
   const line = new LineMirror(source.engine, source);
+  line.hydrate();
   const order: string[] = [];
   line.bindGeometryWriter(() => order.push("paint"));
   order.length = 0;
@@ -83,41 +89,57 @@ test("geometry observers can schedule consumer work before the same frame's pain
   line.destroy(false);
 });
 
-test("a throwing observer stops neither its peers nor the paint", () => {
-  const { source } = mountPair();
-  const line = new LineMirror(source.engine, source);
-  const survived: number[] = [];
-  const painted: number[] = [];
-  const errors: unknown[] = [];
-  const originalError = console.error;
-  console.error = (...args: unknown[]) => errors.push(args);
-
-  try {
-    line.onGeometryInvalidated(() => {
-      throw new Error("observer blew up");
+for (const kind of ["line", "node"] as const) {
+  test(`a throwing ${kind} geometry observer retires its engine before later observers run`, () => {
+    const { source, sourceNode, engine } = mountPair();
+    const line = new LineMirror(engine, source);
+    line.hydrate();
+    const survived: number[] = [];
+    const painted: number[] = [];
+    const errors: unknown[] = [];
+    const previousReporter = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "reportError",
+    );
+    Object.defineProperty(globalThis, "reportError", {
+      configurable: true,
+      value: (error: unknown) => errors.push(error),
     });
-    line.onGeometryInvalidated(() => survived.push(1));
-    line.bindGeometryWriter(() => painted.push(1));
-
-    line.invalidateGeometryNow();
-  } finally {
-    console.error = originalError;
-  }
-
-  expect(survived).toEqual([1]);
-  expect(errors).toHaveLength(1);
-  // bindGeometryWriter primes once on bind, then paints once here.
-  expect(painted).toEqual([1, 1]);
-
-  line.destroy(false);
-});
+    const error = new Error("observer blew up");
+    try {
+      const observed = kind === "line" ? line : sourceNode;
+      observed.onGeometryInvalidated(() => {
+        throw error;
+      });
+      observed.onGeometryInvalidated(() => {
+        survived.push(1);
+      });
+      line.bindGeometryWriter(() => {
+        painted.push(1);
+      });
+      if (kind === "line") line.invalidateGeometryNow();
+      else sourceNode.scheduleTransformAndLines();
+      expect(engine.failure).toEqual({ error, source: "snapline.geometry" });
+      expect(survived).toEqual([]);
+      expect(errors).toEqual([error]);
+      expect(painted).toEqual([1]);
+      expect(engine.hydrated).toBe(false);
+    } finally {
+      if (previousReporter)
+        Object.defineProperty(globalThis, "reportError", previousReporter);
+      else Reflect.deleteProperty(globalThis, "reportError");
+    }
+  });
+}
 
 test("a node drag signals every node in the transform tree, not just the dragged one", () => {
   const restoreObservers = installObserverStubs();
   try {
     const { engine } = createEngineHarness();
     const parent = new NodeMirror(engine, null);
+    parent.hydrate();
     const carried = new NodeMirror(engine, null);
+    carried.hydrate();
     // Group carry and multi-select both move peers through the transform tree,
     // which is exactly what NodeCallbacks.onDrag fails to report.
     carried.attachTransformToGroup(parent);
@@ -144,6 +166,7 @@ test("a resize signals the node, and its snapshot reports authored size", () => 
   try {
     const { engine } = createEngineHarness();
     const node = new NodeMirror(engine, null, { minWidth: 40, minHeight: 20 });
+    node.hydrate();
     const seen: Array<{ width: number; height: number }> = [];
 
     node.worldTransform = { x: 7, y: 11 };
@@ -185,7 +208,9 @@ test("resolveNewLine seeds a genuinely new line and rides into the request", () 
       }),
     },
   });
+  sourceNode.hydrate();
   const targetNode = new NodeMirror(engine, null);
+  targetNode.hydrate();
   const source = new ConnectorMirror(engine, sourceNode, {
     id: "seed-out",
     name: "source",
@@ -194,6 +219,7 @@ test("resolveNewLine seeds a genuinely new line and rides into the request", () 
     colliderRadius: 500,
     surfaceStrategies: [nearTargetStrategy],
   });
+  source.hydrate();
   const target = new ConnectorMirror(engine, targetNode, {
     id: "seed-in",
     name: "target",
@@ -202,6 +228,7 @@ test("resolveNewLine seeds a genuinely new line and rides into the request", () 
     colliderRadius: 500,
     surfaceStrategies: [nearTargetStrategy],
   });
+  target.hydrate();
   sourceNode.addConnectorObject(source);
   targetNode.addConnectorObject(target);
 
@@ -225,15 +252,18 @@ test("a connector-level resolveNewLine overrides the node's", () => {
   const node = new NodeMirror(engine, null, {
     callbacks: { resolveNewLine: () => "from-node" },
   });
+  node.hydrate();
   const plain = new ConnectorMirror(engine, node, {
     name: "plain",
     rules: { maxIncoming: 0 },
   });
+  plain.hydrate();
   const special = new ConnectorMirror(engine, node, {
     name: "special",
     rules: { maxIncoming: 0 },
     callbacks: { resolveNewLine: () => "from-connector" },
   });
+  special.hydrate();
   node.addConnectorObject(plain);
   node.addConnectorObject(special);
 
@@ -250,14 +280,17 @@ test("resolveNewLine reads the current callback at gesture start", () => {
   const node = new NodeMirror(engine, null, {
     callbacks: { resolveNewLine: () => "initial" },
   });
+  node.hydrate();
   const first = new ConnectorMirror(engine, node, {
     name: "first",
     rules: { maxIncoming: 0 },
   });
+  first.hydrate();
   const second = new ConnectorMirror(engine, node, {
     name: "second",
     rules: { maxIncoming: 0 },
   });
+  second.hydrate();
   node.addConnectorObject(first);
   node.addConnectorObject(second);
 
@@ -278,7 +311,9 @@ test("a reconnect never re-seeds — the payload stays app-owned", () => {
   const sourceNode = new NodeMirror(engine, null, {
     callbacks: { resolveNewLine: () => `seed-${++seeds}` },
   });
+  sourceNode.hydrate();
   const targetNode = new NodeMirror(engine, null);
+  targetNode.hydrate();
   const source = new ConnectorMirror(engine, sourceNode, {
     id: "rc-out",
     name: "source",
@@ -287,6 +322,7 @@ test("a reconnect never re-seeds — the payload stays app-owned", () => {
     colliderRadius: 500,
     surfaceStrategies: [nearTargetStrategy],
   });
+  source.hydrate();
   const target = new ConnectorMirror(engine, targetNode, {
     id: "rc-in",
     name: "target",
@@ -295,6 +331,7 @@ test("a reconnect never re-seeds — the payload stays app-owned", () => {
     colliderRadius: 500,
     surfaceStrategies: [nearTargetStrategy],
   });
+  target.hydrate();
   sourceNode.addConnectorObject(source);
   targetNode.addConnectorObject(target);
 
@@ -322,7 +359,9 @@ test("empty-space vs refused drops are distinguishable, and spawn-on-drop works 
   const { engine, handle, respondWith } = createControlledHarness();
   respondWith((_request, current) => current); // reject: gestures never auto-commit
   const sourceNode = new NodeMirror(engine, null);
+  sourceNode.hydrate();
   const fullNode = new NodeMirror(engine, null);
+  fullNode.hydrate();
   const source = new ConnectorMirror(engine, sourceNode, {
     id: "spawn-out",
     name: "source",
@@ -331,6 +370,7 @@ test("empty-space vs refused drops are distinguishable, and spawn-on-drop works 
     colliderRadius: 500,
     surfaceStrategies: [nearTargetStrategy],
   });
+  source.hydrate();
   // A role-ineligible connector is filtered out during candidate resolution,
   // so dropping on one is genuinely a miss. A *refusal* is a connector that
   // resolves as a candidate and then declines at drop — which is what the
@@ -347,6 +387,7 @@ test("empty-space vs refused drops are distinguishable, and spawn-on-drop works 
     colliderRadius: 500,
     surfaceStrategies: [nearTargetStrategy],
   });
+  refuser.hydrate();
   sourceNode.addConnectorObject(source);
   fullNode.addConnectorObject(refuser);
 
@@ -383,11 +424,13 @@ test("empty-space vs refused drops are distinguishable, and spawn-on-drop works 
   expect(source.outgoingLines).toEqual([]); // latent — nothing to draw yet
 
   const spawnedNode = new NodeMirror(engine, null);
+  spawnedNode.hydrate();
   const spawnedIn = new ConnectorMirror(engine, spawnedNode, {
     id: "spawned:input",
     name: "input",
     rules: { maxOutgoing: 0, maxIncoming: 1 },
   });
+  spawnedIn.hydrate();
   spawnedNode.addConnectorObject(spawnedIn);
   handle.flush();
 

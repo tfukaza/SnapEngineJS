@@ -20,8 +20,11 @@ test("keydown exposes the focused input-alias owner through targeted bubbling an
 
   try {
     const root = new BaseObject(harness.engine);
+    root.hydrate();
     const parent = new BaseObject(harness.engine, root);
+    parent.hydrate();
     const focusedObject = new ElementObject(harness.engine, parent);
+    focusedObject.hydrate();
     focusedObject.addInputAlias(handleElement);
 
     const deliveries: Array<{
@@ -88,7 +91,7 @@ test("global keydown receives null when the focused element has no registered ow
 
   try {
     const deliveries: Array<ElementObject<DomElement> | null> = [];
-    harness.input.event.keyDown = ({ focusedObject }) => {
+    harness.engine.event.global.keyDown = ({ focusedObject }) => {
       deliveries.push(focusedObject);
     };
 

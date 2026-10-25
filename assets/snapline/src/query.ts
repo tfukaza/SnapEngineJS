@@ -5,11 +5,7 @@ import type { NodeMirror } from "./node";
 import type { ConnectorId, LineId, NodeId, ReconciliationError } from "./types";
 import { getGraphRegistry } from "./internal/shared-data";
 
-type EngineLike = {
-  global: {
-    data: any;
-  };
-};
+type EngineLike = { data: Record<string, any> };
 
 /**
  * Read-only view of one engine's graph mirror: snapshots and identity

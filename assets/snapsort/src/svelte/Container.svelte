@@ -1,4 +1,9 @@
 <script lang="ts">
+  import { mountObject } from "@snap-engine/core/internal";
+  import {
+    getRuntimeParent,
+    provideRuntimeParent,
+  } from "@snap-engine/core/internal/svelte";
   import { Container as SnapSortContainer } from "@snap-engine/snapsort";
   import type {
     ContainerConfig,
@@ -6,14 +11,7 @@
     SnapSortAdapter,
   } from "@snap-engine/snapsort";
 
-  import {
-    flushSync,
-    getContext,
-    setContext,
-    onMount,
-    onDestroy,
-    untrack,
-  } from "svelte";
+  import { flushSync, getContext, setContext, untrack } from "svelte";
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
   import type { Engine } from "@snap-engine/core";
@@ -43,7 +41,9 @@
     ...divProps
   }: ContainerProps = $props();
   const engine: Engine = getContext("engine");
-  const parentContainer: SnapSortContainer | null = getContext("container");
+  const parentContainer = getContext<SnapSortContainer | undefined>(
+    "container",
+  );
   const initial = untrack(() => ({
     config,
     itemId,
@@ -87,36 +87,60 @@
     commit: (mutation) => flushSync(mutation),
   };
 
-  const itemContainer: SnapSortContainer = new SnapSortContainer(
-    engine,
-    parentContainer,
-    {
-      ...initial.config,
-      itemId: initial.itemId,
-      adapter,
-      callbacks: initial.config.callbacks,
-    },
+  let element: HTMLDivElement;
+  let itemContainer = $state.raw<SnapSortContainer | null>(null);
+
+  const runtime = untrack(
+    () =>
+      new SnapSortContainer(engine, parentContainer ?? null, {
+        ...config,
+        itemId: initial.itemId,
+        adapter,
+      }),
   );
-  itemContainer.locked = initial.locked;
-  itemContainer.selected = initial.selected;
-  itemContainer.metadata = initial.metadata;
-  itemContainer.direction = initial.config.direction ?? "column";
-  itemContainer.mainAxisAlign = initial.config.mainAxisAlign ?? "start";
-  itemContainer.wrap = initial.config.wrap ?? "auto";
-  itemContainer.stretchItems = initial.config.stretchItems ?? false;
-  itemContainer.dropPriority = initial.config.dropPriority ?? 0;
+  const runtimeParent = getRuntimeParent();
+  let releaseBinding: (() => void) | undefined;
+
+  /** Attaches the committed host once its runtime parent is active. */
+  function mountBinding() {
+    releaseBinding = mountObject(
+      runtime,
+      runtimeParent,
+      () => {
+        runtime.locked = locked;
+        runtime.selected = selected;
+        runtime.metadata = metadata;
+        runtime.element = element;
+        runtime.hydrate();
+        itemContainer = runtime;
+        container = runtime;
+        if (!parentContainer) runtime.takeRootSnapshot();
+
+        return () => {
+          itemContainer = null;
+          container = null;
+        };
+      },
+      true,
+      element,
+    );
+    return () => {
+      releaseBinding?.();
+    };
+  }
+  provideRuntimeParent(runtime);
   const direction = $derived(config.direction ?? "column");
   const justifyContent = $derived(
     config.mainAxisAlign === "center" ? "center" : "flex-start",
   );
   const mergedClass = $derived(
-    `snapsort-container snapsort-mode-${itemContainer.mode} ${classValue} ${className}`.trim(),
+    `snapsort-container snapsort-mode-${config.mode ?? "euclidean"} ${classValue} ${className}`.trim(),
   );
   const mergedStyle = $derived(
     `flex-direction:${direction};justify-content:${justifyContent};${style ?? ""}`,
   );
-  setContext("container", itemContainer);
-  setContext("item", itemContainer);
+  setContext("container", runtime);
+  setContext("item", runtime);
   setContext("snapsort-adapter", adapter);
 
   $effect(() => {
@@ -127,6 +151,7 @@
         "SnapSort Container: the `itemId` prop cannot change after mount. Remount the Container with a new key.",
       );
     }
+    if (!itemContainer) return;
     itemContainer.locked = locked;
     itemContainer.selected = selected;
     itemContainer.metadata = metadata;
@@ -140,27 +165,15 @@
     itemContainer.callbacks = config.callbacks ?? {};
   });
 
-  onMount(() => {
-    container = itemContainer;
-    if (!parentContainer) {
-      itemContainer.takeRootSnapshot();
-    }
-  });
-
-  onDestroy(() => {
-    if (container === itemContainer) {
-      container = null;
-    }
-    itemContainer.destroy(false);
-  });
+  /** Attaches during the DOM commit, including synchronous drag handoff renders. */
+  function attachContainer(node: HTMLDivElement) {
+    element = node;
+    mountBinding();
+    return { destroy: () => releaseBinding?.() };
+  }
 </script>
 
-<div
-  {...divProps}
-  class={mergedClass}
-  style={mergedStyle}
-  bind:this={itemContainer.element}
->
+<div {...divProps} class={mergedClass} style={mergedStyle} use:attachContainer>
   {@render children?.()}
 </div>
 

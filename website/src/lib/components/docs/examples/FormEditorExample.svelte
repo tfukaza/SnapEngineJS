@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { createSingleDragEngine } from "./single-drag-engine";
+  import { Engine } from "@snap-engine/core/svelte";
   import type { Engine as SnapEngine } from "@snap-engine/core";
   import {
     createRenderEntries,
@@ -51,7 +52,7 @@
     { type: "rating", label: "Rating", icon: "star" },
   ];
 
-  let engine: SnapEngine | null = $state(null);
+  let engine: SnapEngine | null = $state(createSingleDragEngine());
   let optionCount = 7;
   let fieldCount = 3;
 
@@ -98,10 +99,6 @@
       ),
     ),
   );
-
-  $effect(() => {
-    if (engine) engine.input.config.maxSimultaneousDrags = 1;
-  });
 
   function ordinaryValues<T>(tree: RenderTree<T>): T[] {
     return tree.entries.flatMap((entry) => entry.isGhost ? [] : [entry.value]);
@@ -432,7 +429,7 @@
   .editor-canvas h4 {
     margin: 0 0 2rem;
     color: #232526;
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: 2.8rem;
     font-weight: 300;
     line-height: 1;

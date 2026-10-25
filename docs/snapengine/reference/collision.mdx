@@ -24,6 +24,8 @@ import {
 
 ```ts
 const engine = new Engine();
+engine.assignDom(document.getElementById("engine-container")!);
+engine.hydrate();
 engine.setCollisionEngine(new CollisionEngine());
 ```
 
@@ -41,6 +43,8 @@ player.addCollider(playerCollider);
 
 const obstacleCollider = new RectCollider(engine, obstacle, 0, 0, 100, 50);
 obstacle.addCollider(obstacleCollider);
+player.hydrate();
+obstacle.hydrate();
 
 playerCollider.event.collider.onBeginContact = (self, other) => {
   console.log("Collision started", self, other);

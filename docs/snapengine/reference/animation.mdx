@@ -21,12 +21,15 @@ import { Engine, ElementObject } from "@snap-engine/core";
 import { AnimationObject } from "@snap-engine/core/animation";
 
 const engine = new Engine();
+engine.assignDom(document.getElementById("engine-container")!);
+engine.hydrate();
 engine.enableAnimationEngine();
 
 const object = new ElementObject(engine);
 object.element = document.getElementById("box");
 
 if (object.element) {
+  object.hydrate();
   const animation = new AnimationObject(
     object.element,
     { transform: ["translateX(0px)", "translateX(200px)"] },

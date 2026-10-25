@@ -38,9 +38,11 @@ test("built-in modes choose composable drag visual defaults that can be overridd
       itemId: `drag-visual-${mode}-root`,
       mode,
     });
+    root.hydrate();
     const item = new SnapSortItem(engine, root, {
       itemId: `drag-visual-${mode}-item`,
     });
+    item.hydrate();
     const source = {
       container: root,
       containerMetadata: root.metadata,
@@ -66,6 +68,7 @@ test("built-in modes choose composable drag visual defaults that can be overridd
       itemId: `drag-visual-${mode}-nested`,
       mode,
     });
+    nested.hydrate();
 
     expect(handle).toBe(session);
     expect(nested.dragSession).toBeNull();
@@ -128,18 +131,22 @@ test("container animations are opt-in and expose the standard preset", () => {
   const immediate = new SnapSortContainer(engine, null, {
     itemId: "animation-immediate-root",
   });
+  immediate.hydrate();
   const animated = new SnapSortContainer(engine, null, {
     itemId: "animation-enabled-root",
     animation: defaultAnimations,
   });
+  animated.hydrate();
   const partiallyDisabled = new SnapSortContainer(engine, null, {
     itemId: "animation-partially-disabled-root",
     animation: { reorder: null, drop: defaultAnimations.drop },
   });
+  partiallyDisabled.hydrate();
   const disabled = new SnapSortContainer(engine, null, {
     itemId: "animation-disabled-root",
     animation: null,
   });
+  disabled.hydrate();
 
   expect(immediate.config.animation).toBeUndefined();
   expect(animationConfigFor(immediate, "reorder")).toBeNull();
@@ -168,6 +175,7 @@ test("item drag snapshots freeze a shallow copy of current metadata", () => {
   const item = new SnapSortItem(engine, null, {
     itemId: "metadata-item",
   });
+  item.hydrate();
   const original = { version: 1 };
   item.metadata = original;
 
@@ -187,15 +195,18 @@ test("custom adapters never inherit Vanilla DOM callbacks", () => {
   const vanilla = new SnapSortContainer(engine, null, {
     itemId: "ownership-vanilla-root",
   });
+  vanilla.hydrate();
   const framework = new SnapSortContainer(engine, null, {
     itemId: "ownership-framework-root",
     adapter: { callbacks: {}, commit: (mutation) => mutation() },
     callbacks: { onItemMove },
   });
+  framework.hydrate();
   const frameworkWithoutMutation = new SnapSortContainer(engine, null, {
     itemId: "ownership-framework-without-mutation-root",
     adapter: { callbacks: {}, commit: (mutation) => mutation() },
   });
+  frameworkWithoutMutation.hydrate();
 
   expect(vanilla.adapter.callbacks.onItemInsert).toBeDefined();
   expect(vanilla.adapter.callbacks.onGhostInsert).toBeDefined();
@@ -232,9 +243,11 @@ test("visual geometry invalidations coalesce at the root container", async () =>
       },
     },
   });
+  root.hydrate();
   const child = new SnapSortContainer(engine, root, {
     itemId: "visual-geometry-child",
   });
+  child.hydrate();
   const first = { isGhost: false } as never;
   const second = { isGhost: false } as never;
   const ghost = { isGhost: true } as never;

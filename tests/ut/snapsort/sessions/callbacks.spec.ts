@@ -41,6 +41,7 @@ function bindElement(
   });
   parent.append(element);
   item.element = element;
+  item.hydrate();
   return element;
 }
 
@@ -55,6 +56,7 @@ function mountRoot(
     mode,
     callbacks,
   });
+  root.hydrate();
   const element = harness.document.createElement("div");
   Object.defineProperty(element, "getBoundingClientRect", {
     configurable: true,
@@ -62,6 +64,7 @@ function mountRoot(
   });
   harness.document.body.append(element);
   root.element = element;
+  root.hydrate();
   return root;
 }
 
@@ -75,6 +78,7 @@ function mountContainer(
     callbacks,
     itemId: id,
   });
+  container.hydrate();
   bindElement(harness, container, root.element!, id);
   root.attachItem(container);
   return container;
@@ -87,6 +91,7 @@ function mountItem(
   x = 0,
 ): Item {
   const item = new Item(harness.engine, null, { itemId: id });
+  item.hydrate();
   bindElement(harness, item, container.element!, id, x);
   container.attachItem(item);
   return item;
@@ -436,7 +441,7 @@ test("normal drop and outside cancellation preserve callback ledgers", async () 
   }
 });
 
-test("throwing swap callbacks reconcile and finalize before reporting the same error once", async () => {
+test("throwing swap callbacks retire their engine and clear the active session", async () => {
   const harness = createHarness();
   try {
     const sentinel = new Error("swap sentinel");
@@ -451,7 +456,7 @@ test("throwing swap callbacks reconcile and finalize before reporting the same e
     };
     const root = mountRoot(harness, rootCallbacks, "swap");
     const first = mountItem(harness, root, "first");
-    const second = mountItem(harness, root, "second", 50);
+    mountItem(harness, root, "second", 50);
     const session = makeSession(root, first, "swap");
     session.dragVisual = "none";
     session.phase = "dropping";
@@ -466,29 +471,19 @@ test("throwing swap callbacks reconcile and finalize before reporting the same e
     await drainFrames(harness.global, 6, reportedErrors);
 
     expect(reportedErrors).toEqual([sentinel]);
-    expect(dragEndCount).toBe(1);
-    expect(root.itemOrderedList).toEqual([first, second]);
+    expect(dragEndCount).toBe(0);
+    expect(root.engine.failure?.error).toBe(sentinel);
     expect(root.dragSession).toBeNull();
     expect(session.status).toBe("ended");
     expect(session.pendingPlacement).toBeNull();
     expect(session.hoveredItem).toBeNull();
     expect(session.ghostsByChannel.size).toBe(0);
-
-    const nextSession = makeSession(root, first, "swap");
-    nextSession.dragVisual = "none";
-    nextSession.phase = "active";
-    installDragSession(root, nextSession);
-    nextSession.cancel();
-    await drainFrames(harness.global, 6, reportedErrors);
-    expect(nextSession.status).toBe("ended");
-    expect(root.dragSession).toBeNull();
-    expect(reportedErrors).toEqual([sentinel]);
   } finally {
     harness.cleanup();
   }
 });
 
-test("error finalization skips DOM writes for disconnected participants", async () => {
+test("engine retirement skips DOM writes for disconnected participants", async () => {
   const harness = createHarness();
   try {
     const sentinel = new Error("drop sentinel");
@@ -536,7 +531,9 @@ test("error finalization skips DOM writes for disconnected participants", async 
     );
     session.phase = "active";
     installDragSession(root, session);
-    item.element!.remove();
+    const detachedElement = item.element!;
+    detachedElement.remove();
+    const detachedStyle = detachedElement.getAttribute("style");
 
     session.cancel();
     await drainFrames(harness.global, 6, reportedErrors);
@@ -544,14 +541,15 @@ test("error finalization skips DOM writes for disconnected participants", async 
     expect(reportedErrors).toEqual([sentinel]);
     expect(session.status).toBe("ended");
     expect(root.dragSession).toBeNull();
-    expect(item.style.position).toBe("relative");
-    expect(item.transformMode).toBe("none");
+    expect(root.engine.failure?.error).toBe(sentinel);
+    expect(item.element).toBeNull();
+    expect(detachedElement.getAttribute("style")).toBe(detachedStyle);
   } finally {
     harness.cleanup();
   }
 });
 
-test("failed ghost teardown reports once and does not block the next session", async () => {
+test("failed ghost teardown reports once and clears ownership when the engine retires", async () => {
   const harness = createHarness();
   try {
     const sentinel = new Error("ghost remove sentinel");
@@ -601,15 +599,7 @@ test("failed ghost teardown reports once and does not block the next session", a
     expect(session.status).toBe("ended");
     expect(root.dragSession).toBeNull();
 
-    const nextSession = makeSession(root, item);
-    nextSession.dragVisual = "none";
-    nextSession.phase = "active";
-    installDragSession(root, nextSession);
-    nextSession.cancel();
-    await drainFrames(harness.global, 6, reportedErrors);
-    expect(nextSession.status).toBe("ended");
-    expect(root.dragSession).toBeNull();
-    expect(reportedErrors).toEqual([sentinel]);
+    expect(root.engine.failure?.error).toBe(sentinel);
   } finally {
     harness.cleanup();
   }

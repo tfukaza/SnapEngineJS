@@ -1,9 +1,10 @@
+import { releaseSafely } from "./errors";
 import type { AnimationInterface } from "./animation";
 import type { Collider } from "./collision";
 import type { Engine } from "./engine";
 import type { InputEventCallback } from "./input";
 import type { ElementBox } from "./geometry";
-import { GlobalManager } from "./global";
+import type { GlobalManager } from "./global";
 import {
   EMPTY_ELEMENT_BOX,
   EventProxyFactory,
@@ -41,9 +42,14 @@ export interface TransformProperty {
 type ReadonlyTransformProperty = Readonly<TransformProperty>;
 
 let transformEpoch = 0;
-const animationOwnerMap = new WeakMap<AnimationInterface, BaseObject>();
+const animationOwnerMap = new WeakMap<
+  AnimationInterface,
+  { object: BaseObject | null; engine: Engine }
+>();
+const animationGroups = new WeakMap<AnimationInterface, AnimationInterface>();
 
 class EventCallback {
+  #connected = false;
   #object: BaseObject;
   #global: InputEventCallback;
   #input: InputEventCallback;
@@ -67,23 +73,26 @@ class EventCallback {
       dragEnd: null,
       pinchStart: null,
       pinchEnd: null,
+      swipe: null,
     };
     this.global = new Proxy(this.#global, {
       set: (_, prop: any, value: CallableFunction | null) => {
         if (value == null) {
-          this.#object.engine?.input.unsubscribeGlobalCursorEvent(
-            prop,
-            this.#object.id,
-          );
+          if (this.#connected)
+            this.#object.engine.input.unsubscribeGlobalCursorEvent(
+              prop,
+              this.#object.id,
+            );
           Object.assign(this.#global, { [prop]: null });
         } else {
           const callback = (value as any).bind(this.#object);
-          this.#object.engine?.input.subscribeGlobalCursorEvent(
-            prop,
-            this.#object.id,
-            callback,
-            this.#object.engine,
-          );
+          if (this.#connected)
+            this.#object.engine.input.subscribeGlobalCursorEvent(
+              prop,
+              this.#object.id,
+              callback,
+              this.#object.engine,
+            );
           Object.assign(this.#global, { [prop]: callback });
         }
         return true;
@@ -101,17 +110,51 @@ class EventCallback {
       pinchStart: null,
       pinch: null,
       pinchEnd: null,
+      swipe: null,
     };
     this.input = EventProxyFactory<BaseObject, InputEventCallback>(
       this.#object,
       this.#input,
+      null,
+      (callback) => this.#object.engine.runCallback(callback, "input"),
     );
     this.#dom = {
       onAssignDom: null,
       onResize: null,
       onAfterReadDom: null,
     };
-    this.dom = EventProxyFactory<BaseObject, DomEvent>(this.#object, this.#dom);
+    this.dom = EventProxyFactory<BaseObject, DomEvent>(
+      this.#object,
+      this.#dom,
+      null,
+      (callback) => this.#object.engine.runCallback(callback, "object.dom"),
+    );
+  }
+
+  /** Installs configured global handlers only for the active lifetime. */
+  connect(): () => void {
+    const input = this.#object.engine.input;
+    this.#connected = true;
+    const subscribe = <K extends keyof InputEventCallback>(name: K) => {
+      const callback = this.#global[name];
+      if (callback)
+        input.subscribeGlobalCursorEvent(
+          name,
+          this.#object.id,
+          callback,
+          this.#object.engine,
+        );
+    };
+    for (const name of Object.keys(this.#global))
+      subscribe(name as keyof InputEventCallback);
+    return () => {
+      this.#connected = false;
+      for (const name of Object.keys(this.#global))
+        input.unsubscribeGlobalCursorEvent(
+          name as keyof InputEventCallback,
+          this.#object.id,
+        );
+    };
   }
 
   /** @internal Whether this object already owns a callback for an input event. */
@@ -249,28 +292,145 @@ export class ObjectTransform {
  * exposed through their public APIs.
  */
 export class CoreObject {
-  #global!: GlobalManager;
   #engine!: Engine;
   #transform: ObjectTransform;
   #transformParent: CoreObject | null = null;
   #transformChildren: CoreObject[] = [];
 
+  #phase: "inert" | "hydrating" | "active" | "dehydrating" = "inert";
+  #destroyed = false;
+  #hydrationController = new AbortController();
+  #hydrationCleanup: Array<() => void> = [];
+  #hydrationListeners = new Set<() => void>();
+
+  /** Creates local state without registering browser resources or live membership. */
   constructor(engine: Engine) {
-    const global = engine.global;
-    if (!global) {
-      throw new Error("CoreObject requires an active Engine instance.");
-    }
     this.#engine = engine;
-    this.#global = global;
     this.#transform = new ObjectTransform(this);
   }
 
   get global(): GlobalManager {
-    return this.#global;
+    const global = this.engine.global;
+    if (!global) throw new Error("Engine is not hydrated.");
+    return global;
   }
 
-  set global(global: GlobalManager) {
-    this.#global = global;
+  get hydrated(): boolean {
+    return this.#phase === "active";
+  }
+  get destroyed(): boolean {
+    return this.#destroyed;
+  }
+  /** Cancellation signal for this active lifetime, replaced on rehydration. @internal */
+  get hydrationSignal(): AbortSignal {
+    return this.#hydrationController.signal;
+  }
+  protected get hydrating(): boolean {
+    return this.#phase === "hydrating";
+  }
+
+  /** Observes activation changes without retaining an object in an Engine registry. @internal */
+  subscribeHydration(callback: () => void): () => void {
+    this.#hydrationListeners.add(callback);
+    return () => {
+      this.#hydrationListeners.delete(callback);
+    };
+  }
+
+  /** Activates this object explicitly after its Engine and parent are available. */
+  hydrate(): void {
+    this.assertAlive();
+    if (this.hydrated) return;
+    if (this.#phase !== "inert") throw new Error(`Object is ${this.#phase}.`);
+    if (!this.engine.hydrated)
+      throw new Error("Engine must be hydrated before its objects.");
+    const parent = this.#transformParent;
+    if (parent && !parent.hydrated && parent.#phase !== "hydrating") {
+      throw new Error("Object parent must be hydrated first.");
+    }
+    this.#hydrationController = new AbortController();
+    this.#phase = "hydrating";
+    try {
+      if (parent) parent.#transformChildren.push(this);
+      this.ownHydrationCleanup(() => {
+        const current = this.#transformParent;
+        if (current)
+          current.#transformChildren = current.#transformChildren.filter(
+            (child) => child !== this,
+          );
+      });
+      this.hydrateResources();
+      if (
+        this.#phase !== "hydrating" ||
+        this.destroyed ||
+        !this.engine.hydrated
+      )
+        return;
+      this.#phase = "active";
+      this.#notifyHydration();
+    } catch (error) {
+      this.dehydrate();
+      throw error;
+    }
+  }
+
+  /** Releases active dependents and resources while retaining authored state and DOM. */
+  dehydrate(): void {
+    if (this.#phase === "inert" || this.#phase === "dehydrating") return;
+    this.#phase = "dehydrating";
+    this.#hydrationController.abort();
+    releaseSafely(() => this.dehydrateResources());
+    for (const callback of [...this.#hydrationListeners])
+      releaseSafely(callback);
+    for (const child of [...this.#transformChildren].reverse())
+      releaseSafely(() => child.dehydrate());
+    for (const cleanup of this.#hydrationCleanup.splice(0).reverse())
+      releaseSafely(cleanup);
+    this.#phase = "inert";
+  }
+
+  /** Permanently disposes an object, including one that was never hydrated. */
+  destroy(removeElement = true): void {
+    if (this.#destroyed) return;
+    this.#destroyed = true;
+    try {
+      this.destroyResources(removeElement);
+    } finally {
+      this.dehydrate();
+      this.finalizeDestroy();
+      this.#hydrationListeners.clear();
+    }
+  }
+
+  /** Acquires subclass resources; register cleanup immediately after each acquisition. */
+  protected hydrateResources(): void {}
+
+  /** Releases borrowed relationships before dependent objects deactivate. */
+  protected dehydrateResources(): void {}
+
+  /** Records resource cleanup for rollback, deactivation, and destruction. */
+  protected ownHydrationCleanup(cleanup: () => void): void {
+    if (this.#phase === "hydrating" || this.#phase === "active")
+      this.#hydrationCleanup.push(cleanup);
+    else releaseSafely(cleanup);
+  }
+
+  /** Releases permanent subclass state; common deactivation follows even if this hook throws. */
+  protected destroyResources(_removeElement: boolean): void {}
+
+  /** Releases common ownership even when a subclass's permanent cleanup throws. */
+  protected finalizeDestroy(): void {
+    this.detachTransformParent(false);
+  }
+
+  /** Rejects attachment or activation after terminal destruction. */
+  protected assertAlive(): void {
+    if (this.#destroyed) throw new Error("Object is destroyed.");
+  }
+
+  /** Publishes readiness changes so committed dependents can activate or release. */
+  #notifyHydration(): void {
+    for (const callback of [...this.#hydrationListeners]) callback();
   }
 
   get engine(): Engine {
@@ -383,6 +543,8 @@ export class CoreObject {
     preserveWorld: boolean,
   ) {
     this.#validateNewTransformParent(parent);
+    if (this.hydrated && parent && !parent.hydrated)
+      throw new Error("Object parent must be hydrated first.");
     if (parent === this.#transformParent) {
       return;
     }
@@ -391,7 +553,7 @@ export class CoreObject {
     this.#detachTransformParent(false);
     this.#transformParent = parent;
     this.#transform.setParentTransform(parent);
-    if (parent) {
+    if (parent && this.hydrated) {
       parent.#transformChildren.push(this);
     }
 
@@ -453,14 +615,16 @@ export class FrameTask {
   id: string;
   object: BaseObject;
   callback: null | Array<FrameTaskCallback>;
+  readonly signal: AbortSignal;
 
   constructor(
     object: BaseObject,
     callback: null | FrameTaskCallback,
     id: string | null = null,
   ) {
-    this.id = id ?? object.global.createId();
+    this.id = id ?? object.engine.createId();
     this.object = object;
+    this.signal = object.hydrationSignal;
     this.callback = callback ? [callback.bind(object)] : null;
   }
 
@@ -490,19 +654,19 @@ export class BaseObject extends CoreObject {
   #animationList: AnimationInterface[] = [];
 
   event: EventCallback;
-  isDeleteRequested = false;
+  get isDeleteRequested(): boolean {
+    return this.destroyed;
+  }
 
   constructor(engine: Engine, parent: BaseObject | null = null) {
     super(engine);
-    this.#id = this.global.createId();
-    this.global.registerObject(this);
+    this.#id = engine.createId();
 
     this.#colliderList = [];
     this.event = new EventCallback(this);
 
-    if (parent) {
-      parent.#attachChild(this, false);
-    }
+    this.#parent = parent;
+    this.setTransformParent(parent, false);
   }
 
   // Read-only: the id keys the global object table and render-queue task
@@ -550,24 +714,51 @@ export class BaseObject extends CoreObject {
     return this.animationList[this.animationList.length - 1];
   }
 
-  /**
-   * Unregisters this object and releases its colliders, animations, queued work,
-   * and parent link. Child objects and DOM teardown have separate lifetimes.
-   */
-  destroy() {
-    this.isDeleteRequested = true;
+  /** Publishes live membership and input only during the hydrated lifetime. */
+  protected override hydrateResources(): void {
+    super.hydrateResources();
+    this.global.registerObject(this);
+    this.ownHydrationCleanup(() => {
+      for (const queue of Object.values(this.global.queue))
+        queue.delete(this.id);
+      this.global.unregisterObject(this);
+      this.cancelAnimations();
+    });
+    if (this.#parent) this.#parent.#children.push(this);
+    this.ownHydrationCleanup(() => {
+      const current = this.#parent;
+      if (current)
+        current.#children = current.#children.filter((child) => child !== this);
+    });
+    this.ownHydrationCleanup(this.event.connect());
+    for (const collider of this.colliderList) collider.hydrate();
+  }
+
+  /** Guarantees DOM and bookkeeping cleanup after subclass destruction. */
+  protected override finalizeDestroy(): void {
+    if (this instanceof ElementObject)
+      releaseSafely(() => this.detachElement());
+    this.#releaseCoreResources();
+    super.finalizeDestroy();
+  }
+
+  /** Releases colliders, animations, queued tasks, and tree/registry ownership independently. */
+  #releaseCoreResources(): void {
     for (const collider of [...this.colliderList]) {
-      collider.destroy();
+      releaseSafely(() => collider.destroy());
     }
     this.colliderList = [];
-    this.cancelAnimations();
-    for (const queue of Object.values(this.global.queue)) {
-      queue.delete(this.id);
+    for (const animation of [...this.animationList]) {
+      animation.requestDelete = true;
+      releaseSafely(() => animation.cancel());
+      this.removeAnimationReference(animation);
     }
-    if (this.#parent) {
-      this.#parent.removeChild(this);
+    if (this.engine.global) {
+      for (const queue of Object.values(this.engine.global.queue))
+        queue.delete(this.id);
+      this.engine.global.unregisterObject(this);
     }
-    this.global.unregisterObject(this);
+    if (this.#parent) releaseSafely(() => this.#parent!.removeChild(this));
   }
 
   /** Reparents a child into this object's public tree while preserving world geometry. */
@@ -598,6 +789,10 @@ export class BaseObject extends CoreObject {
     },
   ): FrameTask {
     const request = new FrameTask(this, callback, config.queueId);
+    if ((!this.hydrated && !this.hydrating) || this.isDeleteRequested) {
+      request.cancel();
+      return request;
+    }
     const queue = this.global.queue[config.stage];
     if (!queue.get(this.id)) {
       queue.set(this.id, new Map());
@@ -642,7 +837,7 @@ export class BaseObject extends CoreObject {
     if (!this.engine) {
       return;
     }
-    this.engine.collisionEngine?.addObject(collider);
+    if (this.hydrated) collider.hydrate();
   }
 
   /**
@@ -662,7 +857,7 @@ export class BaseObject extends CoreObject {
     }
 
     this.animationList.push(animation);
-    animationOwnerMap.set(animation, this);
+    animationOwnerMap.set(animation, { object: this, engine: this.engine });
     this.engine?.animationList.push(animation);
     return animation;
   }
@@ -681,7 +876,8 @@ export class BaseObject extends CoreObject {
     this.animationList = this.animationList.filter(
       (anim) => anim !== animation,
     );
-    animationOwnerMap.delete(animation);
+    const owner = animationOwnerMap.get(animation);
+    if (owner?.object === this) owner.object = null;
   }
 
   /**
@@ -891,13 +1087,15 @@ export class BaseObject extends CoreObject {
   /** Adopts a child into both trees, optionally preserving its composed world geometry. */
   #attachChild(child: BaseObject, preserveWorld: boolean) {
     child.#validateNewParent(this);
+    if (child.hydrated && !this.hydrated)
+      throw new Error("Object parent must be hydrated first.");
     if (child.#parent === this) {
       return;
     }
 
     child.#detachFromPublicParent();
     child.#parent = this;
-    this.#children.push(child);
+    if (child.hydrated) this.#children.push(child);
     child.setTransformParent(this, preserveWorld);
   }
 
@@ -927,13 +1125,27 @@ export class BaseObject extends CoreObject {
   }
 }
 
+/** Resolves runtime ownership through an optional animation group, even after cancellation. @internal */
+export function animationEngine(
+  animation: AnimationInterface,
+): Engine | undefined {
+  const owner = animationOwnerMap.get(animation);
+  if (owner) return owner.engine;
+  const group = animationGroups.get(animation);
+  return group ? animationEngine(group) : undefined;
+}
+
+/** Gives grouped animation callbacks the same failure boundary as their owner. @internal */
+export function registerAnimationGroup(
+  animation: AnimationInterface,
+  group: AnimationInterface,
+): void {
+  animationGroups.set(animation, group);
+}
+
 /** Removes a finished animation from its owner without canceling other animations. */
 export function detachAnimationFromOwner(animation: AnimationInterface) {
-  const owner = animationOwnerMap.get(animation);
-  if (!owner) {
-    return;
-  }
-  owner.removeAnimationReference(animation);
+  animationOwnerMap.get(animation)?.object?.removeAnimationReference(animation);
 }
 
 /**
@@ -1052,10 +1264,38 @@ export class ElementObject<
   }
 
   set element(element: ElementType | null | undefined) {
-    if (!element) {
-      return;
-    }
-    this.#assignElement(element);
+    if (element) this.assignDom(element);
+  }
+
+  /** Records committed DOM; changing hosts releases the previous runtime binding. */
+  assignDom(element: ElementType): void {
+    this.assertAlive();
+    if (this.#element === element) return;
+    this.dehydrate();
+    this.#element = element;
+  }
+
+  /** Attaches observers and input ownership to the assigned element. */
+  protected override hydrateResources(): void {
+    super.hydrateResources();
+    const element = this.#element;
+    if (!element) return;
+    const input = this.engine.input;
+    this.ownHydrationCleanup(() => {
+      input.unregisterObjectElement(this);
+      this.#resizeObserver?.disconnect();
+      this.#resizeObserver = null;
+      this.#mutationObserver?.disconnect();
+      this.#mutationObserver = null;
+    });
+    input.registerObjectElement(this, this.#inputAlias ?? element);
+    this.#resizeObserver = new ResizeObserver(() =>
+      this.event.dom.onResize?.(),
+    );
+    this.#resizeObserver.observe(element);
+    this.#mutationObserver = new MutationObserver(() =>
+      this.event.dom.onResize?.(),
+    );
     this.event.dom.onAssignDom?.();
   }
 
@@ -1074,9 +1314,9 @@ export class ElementObject<
       return;
     }
 
-    this.engine.input.unregisterObjectElement(this);
+    if (this.hydrated) this.engine.input.unregisterObjectElement(this);
     this.#inputAlias = element;
-    this.engine.input.registerObjectElement(this, element);
+    if (this.hydrated) this.engine.input.registerObjectElement(this, element);
   }
 
   /** Removes the matching alias and restores input routing through the visual root. */
@@ -1085,16 +1325,17 @@ export class ElementObject<
       return;
     }
 
-    this.engine.input.unregisterObjectElement(this, element);
+    if (this.hydrated) this.engine.input.unregisterObjectElement(this, element);
     this.#inputAlias = null;
-    if (this.#element) {
+    if (this.#element && this.hydrated) {
       this.engine.input.registerObjectElement(this, this.#element);
     }
   }
 
-  destroy(removeElement: boolean = true) {
+  /** Applies the caller's DOM-ownership choice before guaranteed observer and registry cleanup. */
+  protected override destroyResources(removeElement: boolean): void {
     this.destroyDom(removeElement);
-    super.destroy();
+    super.destroyResources(removeElement);
   }
 
   /** The box captured by the last `readDom` in `stage` (default READ_3). */
@@ -1332,39 +1573,9 @@ export class ElementObject<
     if (expectedElement && this.#element !== expectedElement) {
       return false;
     }
-    this.#resizeObserver?.disconnect();
-    this.#resizeObserver = null;
-    this.#mutationObserver?.disconnect();
-    this.#mutationObserver = null;
-    if (this.#inputAlias) {
-      this.engine?.input.unregisterObjectElement(this, this.#inputAlias);
-      this.#inputAlias = null;
-    }
-    if (this.#element) {
-      this.engine?.input.unregisterObjectElement(this, this.#element);
-    }
+    this.dehydrate();
+    this.#inputAlias = null;
     this.#element = null;
     return true;
-  }
-
-  /** Replaces observed DOM and registers its input ownership before notifications. */
-  #assignElement(element: ElementType) {
-    if (this.#element) {
-      this.detachElement();
-    }
-
-    this.#element = element;
-    if (this.#inputAlias == null) {
-      this.engine.input.registerObjectElement(this, element);
-    }
-
-    this.#resizeObserver = new ResizeObserver(() => {
-      this.event.dom.onResize?.();
-    });
-    this.#resizeObserver.observe(element);
-
-    this.#mutationObserver = new MutationObserver(() => {
-      this.event.dom.onResize?.();
-    });
   }
 }

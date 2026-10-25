@@ -5,7 +5,10 @@
     type GhostState,
     type InsertionMarkerRectOptions,
   } from "@snap-engine/snapsort";
-  import { ghostOverlayKind, ghostRenderRect } from "../internal/ghost-presentation";
+  import {
+    ghostOverlayKind,
+    ghostRenderRect,
+  } from "../internal/ghost-presentation";
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
 
@@ -28,7 +31,10 @@
   }: GhostProps = $props();
 
   const ghostStyle = $derived.by(() => {
-    const rect = ghostRenderRect(ghost, insertionMarker ?? stockInsertionMarkerRectOptions);
+    const rect = ghostRenderRect(
+      ghost,
+      insertionMarker ?? stockInsertionMarkerRectOptions,
+    );
     if (ghostOverlayKind(ghost) !== undefined) {
       const marker = ghost.type === "insertion-marker";
       return (
@@ -59,6 +65,7 @@
   ) {
     let ghostItem = initialGhostItem;
     ghostItem.element = node;
+    ghostItem.hydrate();
     return {
       /** Transfers the element association when framework state replaces the ghost. */
       update(nextGhostItem: GhostState["ghostItem"]) {
@@ -66,6 +73,7 @@
         ghostItem.detachElement(node);
         ghostItem = nextGhostItem;
         ghostItem.element = node;
+        ghostItem.hydrate();
       },
       /** Releases the runtime association before Svelte removes the element. */
       destroy() {

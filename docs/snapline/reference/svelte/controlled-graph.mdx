@@ -8,15 +8,21 @@ frameworkKey: controlled-graph
 ---
 
 `ControlledGraph` declares your application the canonical owner of line
-topology. It renders nothing.
+topology and renders its keyed line layer. Wrap the graph nodes and groups in
+this component so the bridge attaches before its descendants.
 
 | Prop | Meaning |
 | --- | --- |
 | `onLineChangeRequest` | Receives one atomic `LineChangeRequest` per gesture and **returns the line list that should now be canonical** |
+| `children` | Graph nodes, groups, and other application content |
+| `initialGraph` | Initial `{ lines }` snapshot, captured once; defaults to an empty graph |
+| `initialLineGeometry` | Optional saved world-space anchors matched by line ID and both endpoint IDs |
+| `lineComponent` | Default renderer receiving `{ line: LineRenderEntry }` |
+| `resolveLineComponent` | Optional renderer selection from the entry, including serializable payload |
 | `onDiagnosticsChanged` | Receives the current `ReconciliationError[]` when it changes |
 
 There is no `lines` prop. The handler's return value *is* the channel, so a
-typical graph is one line:
+typical graph accepts proposals as follows:
 
 ```svelte
 <script lang="ts">
@@ -26,7 +32,9 @@ typical graph is one line:
 
 <ControlledGraph
   onLineChangeRequest={(request) => (lines = applyLineChange(lines, request))}
-/>
+>
+  <!-- Render your nodes and groups here. -->
+</ControlledGraph>
 ```
 
 The assignment updates your state *and* evaluates to the array the bridge
@@ -45,10 +53,12 @@ For changes **no request asked for** — loading a saved graph, undo/redo, a
 collaborator's edit — take a component reference and push:
 
 ```svelte
-<ControlledGraph bind:this={graph} onLineChangeRequest={...} />
+<ControlledGraph bind:this={graph} onLineChangeRequest={handleRequest}>
+  <!-- Render your graph nodes here. -->
+</ControlledGraph>
 ```
 
-`graph.setLines(records)` replaces the canonical document; `graph.flush()`
+`graph.setCanonicalGraph({ lines: records })` replaces the canonical document; `graph.flush()`
 runs any pending reconciliation synchronously.
 
 `ReconciliationError.code` is one of `"duplicate-id"` (a record id appears
@@ -57,3 +67,13 @@ connector's `maxIncoming`), or `"connection-rejected"` (an endpoint's
 `isValidConnection` vetoed the record). Errored records stay in your document
 and are retried when relevant state changes; records whose endpoints are not
 mounted stay silently latent.
+
+Initial snapshots must match on the server and first client render. Later prop
+changes do not replace the document: use `setCanonicalGraph`, which also buffers
+calls made before attachment. `initialLineGeometry` entries contain `lineId`,
+`fromConnectorId`, `toConnectorId`, `start`, and `end`. Anchors have world-space
+`x`, `y`, and an optional `normal`. Nonfinite or mismatched geometry is ignored.
+Without a usable snapshot, lines appear when their client mirrors attach.
+
+The bridge remains one per Engine. This boundary does not add multiple graph
+scopes, history, or new topology commands.

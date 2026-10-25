@@ -57,11 +57,13 @@ async function measureAtZoom(
       });
       engine.camera = camera;
       engine.assignDom(host);
+      engine.hydrate();
       camera.handleScroll(zoom - 1, 0, 0);
       layer.style.transform = camera.canvasStyle;
 
       const object = new ElementObject(engine);
       object.element = target;
+  object.hydrate();
       const box = object.readDom(
         { unapplyTransform: transform !== "" },
         "READ_1",

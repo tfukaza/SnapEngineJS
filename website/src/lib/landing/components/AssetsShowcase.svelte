@@ -368,7 +368,7 @@
     position: relative;
     z-index: 1;
     color: rgba(32, 36, 38, 0.24);
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: clamp(2rem, 4vw, 3.5rem);
     font-weight: 300;
     line-height: 1;
@@ -385,7 +385,7 @@
     overflow: hidden;
     pointer-events: none;
     color: rgba(0, 0, 0, 0.08);
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: 10px;
     font-weight: 300;
     line-height: 1;

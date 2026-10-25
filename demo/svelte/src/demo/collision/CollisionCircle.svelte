@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { observeActivation } from "@snap-engine/core/internal";
+  import { getRuntimeParent } from "@snap-engine/core/internal/svelte";
+  const runtimeParent = getRuntimeParent();
+
   import { getContext, onMount, onDestroy } from "svelte";
   import { CircleCollider } from "@snap-engine/core/collision";
   import type { Engine } from "@snap-engine/core";
@@ -33,7 +37,9 @@
   let isDragging = $state(false);
   let isColliding = $state(false);
 
-  onMount(() => {
+  onMount(() => observeActivation(runtimeParent, () => {
+
+
     // Ensure global select array exists
     if (!engine.global?.data.select) {
         engine.global!.data.select = [];
@@ -55,10 +61,10 @@
     isColliding = false;
         onCollisionEnd?.();
     };
-  });
+  }));
 
   onDestroy(() => {
-    if (object) object.destroy();
+    if (object) object.destroy(false);
   });
 </script>
 

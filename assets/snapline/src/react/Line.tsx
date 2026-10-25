@@ -1,20 +1,16 @@
-import { useLayoutEffect, useRef, type CSSProperties } from "react";
-import type { LineMirror, LineGeometrySnapshot } from "@snap-engine/snapline";
+"use client";
+import { useClientLayoutEffect } from "@snap-engine/core/internal/react";
+import { linePath as pathForGeometry } from "../line-presentation";
+import { useRef, type CSSProperties } from "react";
+import type { LineRenderEntry } from "@snap-engine/snapline";
 
 export interface LineProps {
-  line: LineMirror;
+  line: LineRenderEntry;
   className?: string;
   pathClassName?: string;
   pathStyle?: CSSProperties;
   showArrow?: boolean;
   data?: Record<string, string>;
-}
-
-/** Builds the default cubic path in coordinates relative to the line’s source anchor. */
-function pathForGeometry(geometry: LineGeometrySnapshot): string {
-  const { x: dx, y: dy } = geometry.delta;
-  const x1 = Math.abs(dx / 2);
-  return `M 0,0 C ${x1}, 0 ${dx - x1}, ${dy} ${dx}, ${dy}`;
 }
 
 /** Renders retained SVG structure and binds its geometry to the line mirror. */
@@ -28,22 +24,24 @@ export function Line({
 }: LineProps) {
   const lineDomRef = useRef<SVGSVGElement>(null);
   const pathRef = useRef<SVGPathElement>(null);
-  const initialGeometry = line.geometrySnapshot();
+  const initialGeometry = useRef(line.initialGeometry).current;
 
-  useLayoutEffect(() => {
-    return line.bindGeometryWriter((geometry) => {
+  useClientLayoutEffect(() => {
+    return line.mirror?.bindGeometryWriter((geometry) => {
+      if (!line.mirror?.geometryReady) return;
       const svg = lineDomRef.current;
       const path = pathRef.current;
       if (!svg || !path) return;
+      svg.style.visibility = "visible";
       svg.style.transform = `translate3d(${geometry.start.x}px, ${geometry.start.y}px, 0)`;
       path.setAttribute("d", pathForGeometry(geometry));
     });
-  }, [line]);
+  }, [line.mirror]);
 
   return (
     <svg
       data-snapline-type="connector-line"
-      data-line-id={line.lineId}
+      data-line-id={line.id}
       className={className}
       {...Object.fromEntries(
         Object.entries(data).map(([key, value]) => [`data-${key}`, value]),
@@ -54,7 +52,10 @@ export function Line({
         overflow: "visible",
         pointerEvents: "none",
         position: "absolute",
-        transform: `translate3d(${initialGeometry.start.x}px, ${initialGeometry.start.y}px, 0)`,
+        visibility: initialGeometry ? "visible" : "hidden",
+        transform: initialGeometry
+          ? `translate3d(${initialGeometry.start.x}px, ${initialGeometry.start.y}px, 0)`
+          : undefined,
         willChange: "transform",
         zIndex: 1000,
       }}
@@ -63,8 +64,8 @@ export function Line({
       <path
         ref={pathRef}
         className={pathClassName}
-        d={pathForGeometry(initialGeometry)}
-        markerEnd={showArrow ? `url(#arrow-${line.lineId})` : undefined}
+        d={initialGeometry ? pathForGeometry(initialGeometry) : undefined}
+        markerEnd={showArrow ? `url(#arrow-${line.id})` : undefined}
         style={{
           fill: "none",
           stroke: "#545454",
@@ -76,7 +77,7 @@ export function Line({
       />
       {showArrow ? (
         <marker
-          id={`arrow-${line.lineId}`}
+          id={`arrow-${line.id}`}
           viewBox="0 0 24 24"
           refX="0"
           refY="12"

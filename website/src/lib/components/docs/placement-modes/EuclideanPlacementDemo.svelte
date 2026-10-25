@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { Engine } from "@snap-engine/core/svelte";
   import type {
     ContainerCallbacks,
     GhostLifecycleEvent,
@@ -126,7 +126,7 @@
 
   :global(.euclidean-demo-item span),
   :global(.euclidean-demo-ghost span) {
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: 0.8rem;
     font-weight: 350;
   }

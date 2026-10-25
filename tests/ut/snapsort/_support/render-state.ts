@@ -55,12 +55,18 @@ export function createRenderTreeHarness(
   const environment = createEngineEnvironment();
   const engine = environment.createEngine();
   const root = new Container(engine, null, { itemId: "root" });
+  root.hydrate();
   const source = new Container(engine, root, { itemId: "source" });
+  source.hydrate();
   const destination = new Container(engine, root, { itemId: "destination" });
+  destination.hydrate();
   const unrelated = new Container(engine, root, { itemId: "unrelated" });
+  unrelated.hydrate();
   const items = new Map<string, Item>();
   for (const itemId of itemIds) {
-    items.set(itemId, new Item(engine, source, { itemId }));
+    const item = new Item(engine, source, { itemId });
+    item.hydrate();
+    items.set(itemId, item);
   }
   const originals = [...items.values()];
   const sources = originals.map((_, index) => buildDragLocation(source, index));
@@ -98,6 +104,7 @@ export function requireItem(harness: RenderTreeHarness, itemId: string): Item {
   const existing = harness.items.get(itemId);
   if (existing) return existing;
   const item = new Item(harness.engine, harness.source, { itemId });
+  item.hydrate();
   harness.items.set(itemId, item);
   return item;
 }

@@ -1,4 +1,6 @@
 import type { Engine } from "./engine";
+import { releaseSafely } from "./errors";
+import { animationEngine, registerAnimationGroup } from "./object";
 
 export type KeyframeList = Record<string, PropertyIndexedKeyframes[string]>;
 
@@ -372,6 +374,7 @@ function createKeyframeBuildResult(
  */
 class AnimationObject implements AnimationInterface {
   #target: Element;
+  #engine: Engine | undefined;
   #property: NormalizedKeyframeProperty;
   #variableProperties: Record<string, string>;
   #variableChannels: VariableChannel[];
@@ -391,6 +394,7 @@ class AnimationObject implements AnimationInterface {
     property: KeyframeProperty = {},
     engine?: Engine,
   ) {
+    this.#engine = engine;
     this.#target = target ?? getSharedAnimationTarget(engine);
     this.#property = normalizeKeyframeProperty(keyframe, property);
 
@@ -435,16 +439,26 @@ class AnimationObject implements AnimationInterface {
     }
     this.requestDelete = false;
     this.#animation.onfinish = () => {
-      this.#property.finish?.();
-      this.#commitStyles();
-      if (this.#property.persist) {
-        this.#animation.pause();
-      } else {
-        this.#animation.cancel();
-        this.#releaseVariableChannels();
-        this.requestDelete = true;
-      }
+      this.#runCallback(() => {
+        const result = this.#property.finish?.();
+        this.#commitStyles();
+        if (this.#property.persist) {
+          this.#animation.pause();
+        } else {
+          this.#animation.cancel();
+          this.#releaseVariableChannels();
+          this.requestDelete = true;
+        }
+        return result;
+      });
     };
+  }
+
+  /** Routes authored callbacks through their runtime owner when this animation has one. */
+  #runCallback(callback: () => unknown): void {
+    const engine = animationEngine(this) ?? this.#engine;
+    if (engine) engine.runCallback(callback, "animation");
+    else callback();
   }
 
   /** Pauses browser playback at its current time. */
@@ -454,8 +468,10 @@ class AnimationObject implements AnimationInterface {
 
   /** Starts browser playback and notifies the authored start callback. */
   play() {
+    const engine = animationEngine(this) ?? this.#engine;
+    if (engine && !engine.hydrated) return;
     this.#animation.play();
-    this.#property.start?.();
+    this.#runCallback(() => this.#property.start?.());
   }
 
   /** Cancels playback and releases variable channels for another animation. */
@@ -477,9 +493,11 @@ class AnimationObject implements AnimationInterface {
       return false;
     }
     if (this.#hasVariable) {
-      this.#property.tick?.(this.#readVariableValues());
+      this.#runCallback(() =>
+        this.#property.tick?.(this.#readVariableValues()),
+      );
     } else {
-      this.#property.tick?.({});
+      this.#runCallback(() => this.#property.tick?.({}));
     }
     return false;
   }
@@ -547,12 +565,14 @@ class SequenceObject implements AnimationInterface {
 
   /** Appends a member without changing its playback state. */
   add(animation: AnimationInterface) {
+    registerAnimationGroup(animation, this);
     this.#animations.push(animation);
   }
 
   /** Starts every member together in insertion order. */
   play() {
     for (const animation of this.#animations) {
+      if (animationEngine(this)?.failure) return;
       animation.play();
     }
   }
@@ -567,7 +587,7 @@ class SequenceObject implements AnimationInterface {
   /** Cancels every member and marks this group for removal from frame processing. */
   cancel() {
     for (const animation of this.#animations) {
-      animation.cancel();
+      releaseSafely(() => animation.cancel());
     }
     this.requestDelete = true;
   }
@@ -583,6 +603,7 @@ class SequenceObject implements AnimationInterface {
   calculateFrame(currentTime: number): boolean {
     let result = false;
     for (const animation of this.#animations) {
+      if (animationEngine(this)?.failure) return false;
       result = animation.calculateFrame(currentTime) || result;
     }
     return result;

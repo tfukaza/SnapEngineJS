@@ -101,3 +101,5 @@ export type {
   ProposedLine,
   ReconciliationError,
 } from "./types";
+
+export type { SavedLineGeometry, LineRenderEntry } from "./line-presentation";

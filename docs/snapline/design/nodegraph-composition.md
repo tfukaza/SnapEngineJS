@@ -5,9 +5,9 @@ hidden: true
 
 # SnapLine NodeGraph composition decision record
 
-Status: deferred design record — implementation has not started; blocked by the project-wide feature freeze
+Status: deferred design record — implementation has not started; remaining API decisions are unresolved
 Recorded: 2026-08-15
-Reconciled: 2026-10-23
+Reconciled: 2026-10-23; planning status updated 2026-10-24
 Related:
 [current architecture](./current-architecture.md) ·
 [ownership specification](./ownership-specification.md) ·
@@ -18,16 +18,20 @@ framework API. It is intentionally separate from the current-architecture
 document: everything here is proposed until implementation and verification
 land.
 
-The SSR section is especially important to read with its status label.
-SnapEngine as a whole is not SSR-ready, so full graph SSR is an aspirational
-direction, not an acceptance requirement for the first NodeGraph phase.
+Initial SSR presentation is implemented under the separate
+[implementation plan](../../snapengine/design/ssr-hydration-plan.md), covering
+server-rendered nodes/connectors and optional saved line geometry. That work
+does not require implementing this proposal's unresolved NodeGraph APIs.
+ControlledGraph now owns graph-level line rendering. The remaining NodeGraph
+composition, command, and history APIs in this record remain deferred.
 
 ## Accepted design directions
 
 These are the latest accepted design directions. Superseded exploration has
 been removed. This document does not describe the shipped `ControlledGraph`
-API and does not authorize implementing the proposal during the feature freeze.
-Open work is indexed in the root [roadmap](../../../TODO.md).
+API. The feature freeze was lifted on 2026-10-24; the remaining design questions
+below still require resolution. Open work is indexed in the root
+[roadmap](../../../TODO.md).
 
 ### Reference projects are use-case fixtures
 
@@ -268,21 +272,21 @@ one geometry writer, and that writer may update multiple retained targets such
 as a visible SVG path, a wider hit path, and an HTML label. Pure geometry does
 not require framework renders.
 
-### Initial geometry and aspirational SSR
+### Initial geometry and SSR alignment
 
 Managed nodes receive one-shot initial `x`, `y`, and optional size values.
 Lines receive complete start/end anchor geometry, not `initialX`/`initialY`.
 Changing an initial seed after mount does not control live geometry; history,
 load, and collaboration use an explicit batched geometry-restore command.
 
-For eventual SSR:
+Align future NodeGraph rendering with the separate SSR plan:
 
 - a line with saved geometry and `mirror: null` renders static markup;
 - hydration attaches its mirror to the same keyed component and DOM;
 - a line without initial geometry is omitted instead of painted at `(0, 0)`;
 - saved connector and line geometry are representation snapshots, never
   topology or collision authority;
-- full SSR remains aspirational until SnapEngine itself supports SSR.
+- implementation depends on the Core and adapter lifecycle in the SSR plan.
 
 ## Unresolved design questions
 
@@ -296,8 +300,9 @@ Resolve these before turning the deferred proposal into an implementation plan:
 3. Subscription naming, line-render entry representation, and callback tense.
 4. History projection and serialization when application records contain runtime
    refs; geometry replay, grouping, and multi-node transaction semantics.
-5. Representation snapshot capture, revision validation, deterministic initial
-   geometry, and hydration-safe line entry details once engine SSR is scheduled.
+5. Broader representation snapshot capture and revision validation for history
+   and restore. Initial saved-line presentation follows the separate SSR plan;
+   the NodeGraph-wide snapshot API still needs its own design.
 
 Do not revive older generic transaction-union or callback proposals to fill
 these gaps. The existing ownership specification and current architecture

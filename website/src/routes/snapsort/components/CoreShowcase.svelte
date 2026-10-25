@@ -1,6 +1,6 @@
 <script lang="ts">
   import ClientDemoFrame from "$lib/components/ClientDemoFrame.svelte";
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { Engine } from "@snap-engine/core/svelte";
   import type { Engine as SnapEngine } from "@snap-engine/core";
   import { Container, Ghost, Handle, Item } from "@snap-engine/snapsort/svelte";
   import {

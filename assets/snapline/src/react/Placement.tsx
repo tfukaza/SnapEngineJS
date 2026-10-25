@@ -1,10 +1,6 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+"use client";
+import { useClientLayoutEffect } from "@snap-engine/core/internal/react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type {
   PlacementController,
   PlacementSnapshot,
@@ -47,7 +43,7 @@ export function Placement<T>({
     });
   }, [controller]);
 
-  useLayoutEffect(() => {
+  useClientLayoutEffect(() => {
     return controller.bindGeometryWriter((geometry) => {
       const element = previewRef.current;
       if (!element) return;

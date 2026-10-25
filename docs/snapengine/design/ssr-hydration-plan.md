@@ -1,267 +1,163 @@
 ---
-title: SnapEngine SSR hydration plan
+title: SnapEngine universal assets and hydration
 hidden: true
 ---
 
-# SnapEngine SSR hydration plan
+# Universal assets and hydration
 
-Status: deferred proposal, not implemented. Reconciled 2026-10-23.
-The website's SvelteKit SSR already works; this proposal concerns engine and
-asset activation during SSR/hydration. New engine capability remains blocked
-by the feature freeze. Open work is indexed in the [roadmap](../../../TODO.md).
+This document records the implemented lifecycle and package boundaries. Open
+work belongs in [TODO.md](../../../TODO.md).
 
-Status: planned
-Created: 2026-08-22
+## Goals
 
-## Summary
+Render useful DOM on the server and attach interactivity in the browser.
+Constructing Engine or an asset is browser-free, even when another Engine is
+already active. Framework markup does not depend on runtime readiness.
 
-Add an opt-in SSR lifecycle in which `new Engine({ ssr: true })` is safe when
-`window` and `document` do not exist. An SSR Engine stores configuration but
-does not create input handlers, register a frame loop, measure elements, or
-perform any other browser work until client code assigns its container and
-calls the engine-wide `hydrate()` method.
+| Package | Responsibility |
+| --- | --- |
+| `@snap-engine/core` | Engine, object lifecycle, input, transforms, stationary coordinate mapping |
+| `@snap-engine/core/svelte`, `/react` | Engine component and Engine context |
+| `@snap-engine/snapzap` | Optional CameraControl, zoom, pan, edge pan, Background |
+| `@snap-engine/snapzap/svelte`, `/react` | Camera and Background components |
+| SnapLine | Nodes, connectors, groups, selection, graph topology and line presentation |
+| SnapSort | Sortable items, containers and layout-driven dragging |
 
-The first milestone covers Core and the Svelte `<Engine>` boundary with plain
-children. Camera, Background, SnapSort, SnapLine, and other object mirrors stay
-client-only until later milestones.
+SnapLine and SnapSort work directly inside Engine with a stationary canvas.
+Wrap them in SnapZap Camera when camera interaction is wanted. Neither product
+depends on SnapZap; Core's optional edge-pan contract connects drag owners to an
+active controller. Engine belongs to Core, and Asset Base is retired.
 
-`Engine.hydrate()` owns only Core browser resources. Framework and asset
-components must defer their own mirrors until the Engine is hydrated instead
-of moving package-specific behavior into Core.
+## Lifecycle
 
-## Public contract
+Every CoreObject-derived asset follows the same lifecycle:
 
-### Core Engine
+- Construction stores identity, configuration, authored geometry and the parent
+  reference. It acquires no listeners, observers, recognizers, collision entries,
+  frame tasks, live query membership or reverse parent membership.
+- `assignDom(element)` / `element = element` records an ElementObject host. It
+  does not activate the object. Replacing an active host dehydrates it first.
+- `hydrate()` explicitly acquires runtime resources. Engine and runtime parent
+  must be active. Repeated calls while active are harmless. Partial acquisition
+  rolls back; an ordinary activation error can be corrected and retried.
+- `hydrated` describes current activation, not construction or DOM assignment.
+- `dehydrate()` releases runtime dependents, input, observers, collision and query
+  membership, scheduled work and animation ownership. Authored geometry, metadata,
+  identity, parent reference and assigned DOM remain available for reuse.
+- `detachElement()` dehydrates and clears the DOM association.
+- `destroy()` is terminal and idempotent, including for never-hydrated objects.
+  Subclasses release permanent state through protected hooks; Core guarantees
+  common cleanup even if a resource hook throws.
+
+Hydrating Engine activates Engine services only. It does not discover or
+activate public assets. Asset owners hydrate private auxiliary colliders.
+Public descendants are explicitly activated by their caller or framework hook.
+
+Frame tasks belong to one active object lifetime. Deactivation cancels tasks
+already copied into a frame's stage snapshot and releases waits for pending
+promises. Rehydrating cannot revive old tasks. Late promise settlement remains
+observed by the Engine's failure boundary.
+
+Temporary transform parenting is not ownership. Group dragging returns borrowed
+nodes to their independent transforms before deactivation. Sortable adapter
+commits may replace participant objects without cancelling a successful drop.
 
 ```ts
-const engine = new Engine({ ssr: true });
+// Server or browser: local authored state only.
+const engine = new Engine();
+const parent = new ElementObject(engine);
+const item = new ElementObject(engine, parent);
+item.worldTransform = { x: 80, y: 90 };
 
-engine.setCollisionEngine(new CollisionEngine());
-engine.enableAnimationEngine();
-engine.setDebugRenderer(new DebugRenderer()); // Queued while inert.
+// Browser commit: framework already owns and rendered the elements.
+engine.assignDom(canvas);
+parent.assignDom(parentElement);
+item.assignDom(itemElement);
+engine.hydrate();
+parent.hydrate();
+item.hydrate();
 
-engine.assignDom(container); // Records the container while inert.
-engine.hydrate(); // Activates the complete client runtime.
-
-engine.hydrated; // Read-only lifecycle state.
+// Reversible suspension, then explicit activation of each public object.
+parent.dehydrate();
+parent.hydrate();
+item.hydrate();
 ```
 
-- Add immutable `EngineConfig.ssr?: boolean`, defaulting to `false`.
-- Add a read-only `engine.hydrated` property.
-  - A normal Engine activates eagerly and reports `true`.
-  - An SSR Engine reports `false` until hydration succeeds.
-- Add an idempotent `engine.hydrate()` method.
-  - Repeated calls are no-ops.
-  - Calling it on an ordinary, already-active Engine is a no-op.
-  - Calling it without an assigned container, outside a browser, or after
-    destruction throws a specific lifecycle error.
-- Do not allow `engineConfig` changes to toggle SSR mode after construction.
+## Framework ownership
 
-### Svelte Engine
+Framework contexts provide actual inert objects during construction. Descendant
+components therefore construct their objects naturally from parent context while
+rendering ordinary Svelte or React markup. Native mount/layout hooks bind DOM and
+activate objects; native cleanup hooks deactivate or dispose them.
 
-```svelte
-<Engine
-  ssr
-  animation={true}
-  collision={true}
-  debug={false}
-  bind:engine
->
-  <div>Server-rendered application content</div>
-</Engine>
+A small internal subscription fallback handles child-first effect ordering and
+manual Engine activation. It neither controls markup nor introduces a public
+Attachment or readiness-wrapper model. React effect replay reuses the same object
+and cancels deferred terminal destruction. Abandoned renders acquire no live
+resources. Internal package subpaths are unsupported adapter implementation seams.
+
+Application-owned Items retain the existing `item` prop. The binding hydrates and
+attaches that exact instance, then detaches it on unmount; it does not destroy it.
+The application owns final disposal. Remounting the instance preserves its
+identity, metadata and selection.
+
+```text
+render component:
+    construct inert object once from actual parent context
+    provide actual object to descendants
+    render authored DOM immediately
+
+native mount hook:
+    assign committed DOM
+    if runtime parent is active: hydrate object
+    otherwise: wait internally for parent activation
+
+native cleanup hook:
+    deactivate object and detach DOM
+    destroy only objects owned by this component
 ```
 
-- `ssr` defaults to `false`.
-- `animation` and `collision` default to `true`.
-- The feature props are enable-only initialization options. `false` skips
-  wrapper setup but does not remove a feature already installed on an injected
-  Engine.
-- An injected Engine's SSR configuration must match the component's `ssr`
-  prop. Report a mismatch with an actionable error.
+## SSR and initial geometry
 
-## Browser dependency inventory
+Default Engine rendering includes all ordinary children. `autoHydrate={false}`
+postpones interaction while retaining useful visible DOM. There is no readiness
+component around the content.
 
-| Milestone | Subsystem | Browser-dependent work |
-| --- | --- | --- |
-| 1 | Core Engine | Input construction, global frame-loop registration, container measurement, resize and scroll observers, camera DOM assignment, and debug canvas attachment |
-| 1 | Svelte Engine | Engine creation during SSR, client DOM assignment, manual hydration, and feature configuration |
-| 2 | Core objects | `ElementObject` registration and observers, DOM reads and writes, camera measurement, computed styles, and Web Animations API objects |
-| 2 | Asset Base | Svelte and React Camera and Background mirrors, element binding, and edge-pan animation frames |
-| 3 | SnapSort | Container, Item, Handle, and Ghost mirrors; FLIP animation; vanilla ghost creation and structural DOM mutations |
-| 4 | SnapLine | Node, Group, Connector, Line, ResizeRegion, Select, and ControlledGraph mirrors; Placement window listeners and post-measurement lines |
+`<Engine ssr={false}>` is the explicit client-only option. Server output and the
+first client render contain only the Engine shell. Children appear after Engine
+activation, including when activation is manual. `ssr` is a construction-time
+option; changing it requires remounting Engine.
 
-Collision geometry and collision-engine configuration do not directly depend
-on the DOM. Animation-engine configuration is also safe while inert, but
-constructing an actual animation remains browser-only.
+Node/group transforms and explicit dimensions are framework-rendered. Props
+committed before activation become the initial runtime state. After activation,
+geometry updates use runtime writes; unrelated framework renders must preserve
+user interaction. Fonts, CSS layout, connector anchors and collision dimensions
+become authoritative only after browser measurement.
 
-## Milestone 1: Core lifecycle
+ControlledGraph renders optional saved line geometry from the application
+snapshot. Saved endpoints must match the canonical record. Live geometry adopts
+the existing SVG when available. Lines without saved positions can render only
+after client measurement; nodes and other content remain server-rendered.
 
-### Inert construction
+Camera renders its initial origin and zoom in CSS, including centered `(0, 0)`.
+The first runtime measurement adopts the same view. Hidden canvases defer
+viewport-dependent initialization until visible. Resizing, rerendering and
+configuration updates do not reset an established interactive camera position.
+Only one CameraControl may be active in an Engine; a competing activation fails
+before it can replace the current controller.
 
-When `ssr` is `true`, the Engine constructor must not:
+## Failure and validation
 
-- instantiate `InputControl` or read the global `document`;
-- obtain or register with `GlobalManager`;
-- start `requestAnimationFrame`;
-- create a camera or bind a camera container;
-- measure DOM bounds or create observers and listeners.
+Engine runtime failure remains isolated to its own canvas. Native Svelte/React
+state renders the `Aw, Snap (Engine)` fallback; Core does not structurally mutate
+framework-owned collections. Replacing the failed Engine starts a fresh lifetime.
 
-Keep the internal GlobalManager and InputControl references nullable until
-hydration. Direct input access and construction of a `BaseObject` or
-`ElementObject` before hydration must throw an explicit "Engine is not
-hydrated" error rather than leaking a `ReferenceError` from a browser global.
-DOM reads, DOM writes, and Web Animation construction follow the same rule.
+Validation covers server construction, silent inactive objects, explicit parent
+activation, rollback, input/collision reacquisition, cancellation and remounts.
+Browser acceptance covers server DOM identity, manual and automatic activation,
+client-only content, camera startup, adopted Items and abandoned React renders.
+The existing gesture, graph, failure-isolation and sortable acceptance suites
+remain part of the complete validation matrix. Website builds are checked, but
+website pages are not browser-test fixtures.
 
-Default `new Engine()` behavior stays eager. When used outside a browser, it
-should throw a clear error that directs the developer to
-`new Engine({ ssr: true })`.
-
-### Deferred configuration
-
-- `assignDom()` and the `element` setter only store the container while an SSR
-  Engine is inert. They must not measure it, bind input, create observers, add
-  listeners, assign camera DOM, or publish container events.
-- `setCollisionEngine()` and `enableAnimationEngine()` remain safe because
-  they only store state and processors.
-- `setDebugRenderer()` stores the first renderer requested while inert without
-  creating a canvas. This preserves the existing first-enable-wins behavior.
-- `disableDebug()` clears either a queued renderer or an active renderer.
-
-### Hydration sequence
-
-`hydrate()` performs one atomic transition:
-
-1. Validate that the Engine is not destroyed, browser globals exist, and a
-   container has been assigned.
-2. Obtain `GlobalManager` and construct `InputControl`.
-3. Create or bind the stationary camera, measure the container, bind input,
-   and install resize and scroll observation.
-4. Register the Engine and start the shared frame loop.
-5. Attach a queued debug renderer and publish `containerAssigned`.
-6. Mark the Engine hydrated only after activation succeeds.
-
-If activation fails, remove resources created by that attempt and leave the
-Engine inert so the caller can retry. After hydration, `assignDom()` resumes
-its existing eager rebind behavior.
-
-`destroy()` must be safe both before and after hydration. It clears queued
-configuration and container references while inert, performs the existing
-browser cleanup when active, and prevents later hydration.
-
-## Milestone 1: Svelte boundary
-
-When `<Engine ssr>` renders:
-
-- Create or accept an inert Core Engine during both server and client
-  component initialization.
-- Install the selected collision and animation features without activating a
-  browser runtime.
-- Put the inert Engine in Svelte context.
-- Render the Engine container and plain application children during SSR.
-- On client mount, call `assignDom()` but do not call `hydrate()`.
-- Leave activation to application code through the bound Core Engine.
-- Queue the existing `debug` prop in Core so its canvas attaches during
-  hydration. Later debug changes use the normal active behavior.
-- Preserve ownership cleanup even if the component is destroyed before it is
-  hydrated.
-
-Example manual activation:
-
-```svelte
-<script lang="ts">
-  import { onMount } from "svelte";
-  import { Engine } from "@snap-engine/asset-base/svelte";
-  import type { Engine as CoreEngine } from "@snap-engine/core";
-
-  let engine: CoreEngine | null = null;
-
-  onMount(() => {
-    engine?.hydrate();
-  });
-</script>
-
-<Engine ssr bind:engine>
-  <main>SSR content</main>
-</Engine>
-```
-
-For compatibility, `<Engine ssr={false}>` retains the current eager client
-behavior and delayed child rendering. Camera and Background inside
-`<Engine ssr>` are not supported in this milestone; they must fail with the
-explicit not-hydrated error rather than a browser-global crash.
-
-## Later milestones
-
-### Milestone 2: Core objects and Asset Base
-
-- Introduce a shared "run now or after `containerAssigned`" lifecycle helper.
-- Create Camera and Background mirrors only after hydration while preserving
-  their server-rendered markup.
-- Apply the same lifecycle to the React Asset Base adapters.
-
-The existing `hydrated` getter handles components mounted after activation;
-the existing `containerAssigned` event wakes components that mounted while the
-Engine was inert.
-
-### Milestone 3: SnapSort
-
-- Move framework Container, Item, and Handle mirror creation into hydrated
-  mount/effect lifecycles.
-- Keep Ghost creation limited to an active client drag session.
-- Keep framework state as the only owner of rendered collections.
-- Restrict vanilla structural DOM callbacks, ghost elements, and FLIP
-  animations to the active browser runtime.
-
-### Milestone 4: SnapLine
-
-- Progressively create Node, Group, Connector, ResizeRegion, and Select mirrors
-  after hydration.
-- Keep graph contexts nullable and reactive until mirrors exist.
-- Attach ControlledGraph on the client.
-- Omit canonical and preview lines until the first client measurement.
-- Install Placement window listeners only in the active client lifecycle.
-
-## Verification
-
-### Core SSR tests
-
-- Import Core and construct `new Engine({ ssr: true })` with no `window` or
-  `document`.
-- Configure collision, animation, and debug without touching browser globals.
-- Confirm `global` is absent and `hydrated` is `false` before activation.
-- Confirm `assignDom()` performs no measurement, listener, observer, camera,
-  event, or frame-loop work while inert.
-- Confirm pre-hydration object construction, input access, DOM operations, and
-  animation construction produce the intended lifecycle error.
-- Confirm destroying an inert Engine is safe.
-- Confirm eager construction outside a browser gives the actionable SSR-mode
-  error.
-
-### Browser lifecycle tests
-
-- Confirm hydration installs input, camera, observers, frame processing,
-  collision, animation, and queued debug exactly once.
-- Confirm `disableDebug()` before hydration prevents canvas creation.
-- Cover missing-container hydration, repeated hydration, failed hydration and
-  retry, post-hydration container reassignment, normal destruction, and
-  hydration after destruction.
-
-### Svelte integration tests
-
-- Server-render `<Engine ssr>` with no browser globals and assert that its
-  container and plain children appear in the output.
-- Hydrate the Svelte output without a markup mismatch.
-- Confirm the client Engine remains inert after mount until application code
-  calls `engine.hydrate()`.
-- Cover owned and injected Engines, feature defaults and opt-outs, queued
-  debug, and mismatched SSR configuration.
-- Preserve the existing non-SSR Svelte Engine behavior.
-
-Run the focused lifecycle suites followed by:
-
-```bash
-bun run typecheck
-bun run check:adapters
-bun run check:website
-bun run build
-```
+Publishing and registry deprecation remain separate release operations.

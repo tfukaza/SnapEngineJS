@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { createSingleDragEngine } from "./single-drag-engine";
+  import { Engine } from "@snap-engine/core/svelte";
   import type { Engine as SnapEngine } from "@snap-engine/core";
   import {
     createRenderEntries,
@@ -24,7 +25,7 @@
   type TrashZone = "list" | "bin";
   type TrashValue = TrashTask | { zone: TrashZone };
 
-  let engine: SnapEngine | null = $state(null);
+  let engine: SnapEngine | null = $state(createSingleDragEngine());
   let hovered = $state(false);
   let tasks = $state.raw(
     createRenderTree<TrashValue>([
@@ -47,10 +48,6 @@
       createRenderEntry({ zone: "bin" }, "trash-zone-bin", createRenderTree()),
     ]),
   );
-
-  $effect(() => {
-    if (engine) engine.input.config.maxSimultaneousDrags = 1;
-  });
 
   function handleDropTargetChange(event: DropTargetChangeEvent) {
     hovered = event.current?.containerMetadata.role === "trash";

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { Engine } from "@snap-engine/core/svelte";
   import type {
     ContainerCallbacks,
     DragItemHoverEvent,
@@ -137,7 +137,7 @@
 
   :global(.swap-demo-item span),
   :global(.swap-demo-ghost span) {
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: 0.8rem;
     font-weight: 350;
   }

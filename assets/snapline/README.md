@@ -36,12 +36,13 @@ import {
 ## Svelte
 
 ```bash
-npm install @snap-engine/snapline @snap-engine/asset-base svelte
+npm install @snap-engine/snapline @snap-engine/snapzap svelte
 ```
 
 ```svelte
 <script lang="ts">
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { Engine } from "@snap-engine/core/svelte";
+
   import { Group, Node, Select } from "@snap-engine/snapline/svelte";
 </script>
 ```
@@ -53,18 +54,19 @@ The Svelte entry exports `Node`, `Group`, `ResizeRegion`, `Connector`, `Line`,
 ## React
 
 ```bash
-npm install @snap-engine/snapline @snap-engine/asset-base react react-dom
+npm install @snap-engine/snapline @snap-engine/snapzap react react-dom
 ```
 
 ```tsx
-import { Engine, Group, Node, Select } from "@snap-engine/snapline/react";
+import { Engine } from "@snap-engine/core/react";
+import { Group, Node, Select } from "@snap-engine/snapline/react";
 ```
 
 The React entry exposes the same component set plus component prop and ref
 types. Deep imports such as `@snap-engine/snapline/react/Node` remain
 supported.
 
-Svelte, React, React DOM, and Asset Base are optional peers. Consumers of
+Svelte, React, and React DOM are optional peers. SnapZap is an optional camera integration. Consumers of
 the package root do not need to install either framework.
 
 ## Upgrading to 0.4

@@ -1,11 +1,11 @@
 <script lang="ts">
-    import { Node, Connector, Line } from "@snap-engine/snapline/svelte";
+    import { Node, Connector } from "@snap-engine/snapline/svelte";
     
     let { title = "Node", id = title, x = 0, y = 0, maxIncoming = 1 } = $props();
     let nodeComponent: any = $state(null);
 </script>
 
-<Node bind:this={nodeComponent} className="card node" LineSvelteComponent={Line} {x} {y}>
+<Node bind:this={nodeComponent} className="card node" {x} {y}>
     <div class="node-header">
         <h3>{title}</h3>
     </div>

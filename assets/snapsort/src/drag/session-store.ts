@@ -1,13 +1,14 @@
 import type { Container } from "../container";
 import type { DragSession, DragSessionController } from "./session";
 
-const controllers = new WeakMap<Container, DragSessionController>();
+type SessionEntry = { controller: DragSessionController; unsubscribe(): void };
+const controllers = new WeakMap<Container, SessionEntry>();
 
 /** @internal */
 export function getDragSessionController(
   root: Container,
 ): DragSessionController | null {
-  return controllers.get(root) ?? null;
+  return controllers.get(root)?.controller ?? null;
 }
 
 /** @internal */
@@ -24,7 +25,13 @@ export function installDragSession(
     throw new Error("SnapSort: this root already has an active drag session.");
   }
 
-  controllers.set(root, controller);
+  const signal = root.engine.frameController.signal;
+  const retire = () => controller.retire();
+  controllers.set(root, {
+    controller,
+    unsubscribe: () => signal.removeEventListener("abort", retire),
+  });
+  signal.addEventListener("abort", retire, { once: true });
 }
 
 /** @internal */
@@ -32,5 +39,9 @@ export function clearDragSession(
   root: Container,
   controller: DragSessionController,
 ): void {
-  if (controllers.get(root) === controller) controllers.delete(root);
+  const entry = controllers.get(root);
+  if (entry?.controller === controller) {
+    entry.unsubscribe();
+    controllers.delete(root);
+  }
 }

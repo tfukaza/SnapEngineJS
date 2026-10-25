@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { createSingleDragEngine } from "./single-drag-engine";
+  import { Engine } from "@snap-engine/core/svelte";
   import type { Engine as SnapEngine } from "@snap-engine/core";
   import {
     createRenderEntries,
@@ -60,7 +61,7 @@
     template: true,
   }));
 
-  let engine: SnapEngine | null = $state(null);
+  let engine: SnapEngine | null = $state(createSingleDragEngine());
   let workspace = $state.raw(
     createRenderTree<CloneValue>([
       createRenderEntry(
@@ -71,10 +72,6 @@
       createRenderEntry({ zone: "canvas" }, "clone-canvas", createRenderTree()),
     ]),
   );
-
-  $effect(() => {
-    if (engine) engine.input.config.maxSimultaneousDrags = 1;
-  });
 
   function blockType(value: unknown): BlockType | null {
     return value === "button" || value === "image" || value === "divider" || value === "spacer"

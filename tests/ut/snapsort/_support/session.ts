@@ -40,6 +40,7 @@ export function bindElement(
   setRect(element, rect);
   parent.append(element);
   item.element = element;
+  item.hydrate();
   return element;
 }
 
@@ -49,10 +50,12 @@ export function mountRoot(
   config: TestContainerOptions = {},
 ): Container {
   const root = new Container(harness.engine, null, { ...config, itemId: id });
+  root.hydrate();
   const element = harness.document.createElement("div");
   setRect(element, { x: 0, y: 0, width: 600, height: 600 });
   harness.document.body.append(element);
   root.element = element;
+  root.hydrate();
   return root;
 }
 
@@ -67,6 +70,7 @@ export function mountContainer(
     ...config,
     itemId: id,
   });
+  container.hydrate();
   bindElement(harness, container, parent.element!, id, rect);
   parent.attachItem(container);
   return container;
@@ -79,6 +83,7 @@ export function mountItem(
   rect = { x: 0, y: 0, width: 40, height: 40 },
 ): Item {
   const item = new Item(harness.engine, null, { itemId: id });
+  item.hydrate();
   bindElement(harness, item, parent.element!, id, rect);
   parent.attachItem(item);
   return item;

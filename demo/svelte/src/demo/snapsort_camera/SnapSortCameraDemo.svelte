@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Camera, Engine } from "@snap-engine/asset-base/svelte";
+  import { Engine } from "@snap-engine/core/svelte";
+import { Camera } from "@snap-engine/snapzap/svelte";
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
   import {
     createRenderEntries,

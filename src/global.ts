@@ -1,6 +1,7 @@
 import { BaseObject, FrameTask } from "./object";
 import type { FrameStages } from "./object";
 import type { Engine } from "./engine";
+import { reportConsumerError, releaseSafely } from "./errors";
 import type { FrameInfo } from "./frame-controller";
 
 type renderEntry = Map<string, Map<string, FrameTask>>;
@@ -75,7 +76,7 @@ class GlobalManager {
 
   /**
    * Registers an Engine instance.
-   * Called automatically by Engine constructor.
+   * Called automatically by Engine hydration.
    *
    * @param engine - The Engine instance to register
    * @internal
@@ -102,6 +103,12 @@ class GlobalManager {
    */
   unregisterEngine(engine: Engine): void {
     this.#engineObjectTables.delete(engine);
+    for (const queue of Object.values(this.queue)) {
+      for (const [id, tasks] of queue) {
+        if (tasks.values().next().value?.object.engine === engine)
+          queue.delete(id);
+      }
+    }
 
     // Stop the global render loop if no engines remain
     if (this.#engineObjectTables.size === 0) {
@@ -110,6 +117,14 @@ class GlobalManager {
   }
 
   #animationFrameId: number | null = null;
+  #frameInProgress = false;
+  #afterFrame = new Set<() => void>();
+
+  /** Defers failure presentation until IDLE without depending on a retired engine's queues. @internal */
+  afterFrame(callback: () => void): void {
+    if (this.#frameInProgress) this.#afterFrame.add(callback);
+    else callback();
+  }
 
   /**
    * Starts the global render loop.
@@ -117,7 +132,7 @@ class GlobalManager {
    * @internal
    */
   #startRenderLoop(): void {
-    if (this.#animationFrameId !== null) {
+    if (this.#animationFrameId !== null || this.#frameInProgress) {
       return; // Already running
     }
 
@@ -128,47 +143,46 @@ class GlobalManager {
    * Runs one shared frame. Frame subscribers receive the browser's monotonic
    * timestamp; animation and debug integrations retain the wall-clock timestamp.
    */
-  #processFrame = (frameTimestamp: number): void => {
-    const timestamp = Date.now();
-    const engines = [...this.#engineObjectTables.keys()];
-    const frame: FrameInfo = Object.freeze({ timestamp: frameTimestamp });
-    for (const engine of engines) {
-      if (this.#engineObjectTables.has(engine)) {
-        engine.processFrame(frame);
-      }
+  #processFrame = async (frameTimestamp: number): Promise<void> => {
+    this.#animationFrameId = null;
+    this.#frameInProgress = true;
+    try {
+      const timestamp = Date.now();
+      const frame: FrameInfo = Object.freeze({ timestamp: frameTimestamp });
+      this.#runEngines((engine) => engine.processFrame(frame), "frame");
+      await this.#drainStage("READ_1");
+      this.#runEngines((engine) => engine.processCollisions(), "collision");
+      await this.#drainStage("WRITE_1");
+      await this.#drainStage("READ_2");
+      await this.#drainStage("WRITE_2");
+      this.#runEngines(
+        (engine) => engine.processAnimations(timestamp),
+        "animation",
+      );
+      await this.#drainStage("READ_3");
+      await this.#drainStage("WRITE_3");
+      this.currentStage = "IDLE";
+      this.#runEngines(
+        (engine) => engine.processPostRender(timestamp),
+        "postRender",
+      );
+    } catch (error) {
+      // Engine work is isolated below; retain diagnostics for scheduler failures too.
+      reportConsumerError(error);
+    } finally {
+      this.currentStage = "IDLE";
+      for (const callback of this.#afterFrame) releaseSafely(callback);
+      this.#afterFrame.clear();
+      this.#frameInProgress = false;
+      if (this.#engineObjectTables.size > 0) this.#startRenderLoop();
     }
-
-    void this.#processRenderStages(timestamp);
   };
 
-  /**
-   * Drains render stages in read/write order, with collision and animation
-   * updates placed after their prerequisite geometry has been measured.
-   */
-  async #processRenderStages(timestamp: number): Promise<void> {
-    await this.#drainStage("READ_1");
-    for (const engine of this.#engineObjectTables.keys()) {
-      engine.processCollisions();
+  /** Visits a snapshot so registration or retirement cannot duplicate work within a phase. */
+  #runEngines(callback: (engine: Engine) => void, source: string): void {
+    for (const engine of [...this.#engineObjectTables.keys()]) {
+      engine.runCallback(() => callback(engine), source);
     }
-
-    await this.#drainStage("WRITE_1");
-    await this.#drainStage("READ_2");
-    await this.#drainStage("WRITE_2");
-    for (const engine of this.#engineObjectTables.keys()) {
-      engine.processAnimations(timestamp);
-    }
-
-    await this.#drainStage("READ_3");
-    await this.#drainStage("WRITE_3");
-    this.currentStage = "IDLE";
-    for (const engine of this.#engineObjectTables.keys()) {
-      engine.processPostRender(timestamp);
-    }
-
-    this.#animationFrameId =
-      this.#engineObjectTables.size > 0
-        ? window.requestAnimationFrame(this.#processFrame)
-        : null;
   }
 
   /**
@@ -179,8 +193,13 @@ class GlobalManager {
     this.currentStage = stage;
     const batch = this.queue[stage];
     this.queue[stage] = new Map();
-    for (const engine of this.#engineObjectTables.keys()) {
-      await engine.processStage(stage, batch);
+    for (const engine of [...this.#engineObjectTables.keys()]) {
+      if (!engine.hydrated) continue;
+      try {
+        await engine.processStage(stage, batch);
+      } catch (error) {
+        engine.fail(error, stage);
+      }
     }
   }
 
@@ -210,6 +229,13 @@ class GlobalManager {
     return this.#data;
   }
 
+  /** Looks up a registered engine without requiring activation to have completed. @internal */
+  findEngineObjectTable(
+    engine: Engine,
+  ): Record<string, BaseObject> | undefined {
+    return this.#engineObjectTables.get(engine);
+  }
+
   /** Returns the live object table owned by a registered engine. */
   getEngineObjectTable(engine: Engine): Record<string, BaseObject> {
     const table = this.#engineObjectTables.get(engine);
@@ -232,8 +258,8 @@ class GlobalManager {
 
   /** Removes an object from its engine's live lookup table. */
   unregisterObject(object: BaseObject): void {
-    const table = this.getEngineObjectTable(object.engine);
-    delete table[object.id];
+    const table = this.#engineObjectTables.get(object.engine);
+    if (table) delete table[object.id];
   }
 }
 

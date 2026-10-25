@@ -25,10 +25,7 @@ export type DropEffect = "move" | "none";
 export type DragVisual = "item" | "preview" | "none";
 
 export type VisualGeometryInvalidationReason =
-  | "drag"
-  | "ghost"
-  | "animation"
-  | "settle";
+  "drag" | "ghost" | "animation" | "settle";
 
 /**
  * Coalesced notification that SnapSort changed transient visual geometry.
@@ -265,9 +262,7 @@ export type GhostRemoveEvent = GhostRemoveEventFor<GhostState>;
 
 /** The three explicit framework ghost-presence and relocation events. */
 export type GhostLifecycleEvent =
-  | GhostInsertEvent
-  | GhostMoveEvent
-  | GhostRemoveEvent;
+  GhostInsertEvent | GhostMoveEvent | GhostRemoveEvent;
 
 export type GhostEvent = GhostCreateEvent | GhostLifecycleEvent;
 

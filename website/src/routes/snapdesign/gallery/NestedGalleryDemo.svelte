@@ -740,7 +740,7 @@
   .folder-heading {
     padding: var(--size-8) var(--size-12) var(--size-4);
     color: var(--color-text-subtle);
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: 0.8rem;
     font-weight: 400;
     letter-spacing: 0.06em;

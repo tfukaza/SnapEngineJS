@@ -8,15 +8,16 @@ const outdir = resolve(root, "dist");
 await rm(outdir, { recursive: true, force: true });
 
 const result = await Bun.build({
-  entrypoints: Object.values(manifest.exports).map((entry) =>
-    resolve(root, entry.import),
-  ),
+  entrypoints: Object.entries(manifest.exports)
+    .filter(([name]) => !name.includes("svelte"))
+    .map(([, entry]) => resolve(root, entry.import)),
   outdir,
   target: "browser",
   format: "esm",
   splitting: true,
   minify: true,
-  naming: { entry: "[name].mjs", chunk: "[name]-[hash].mjs" },
+  external: ["react", "react-dom"],
+  naming: { entry: "[dir]/[name].mjs", chunk: "[name]-[hash].mjs" },
 });
 if (!result.success)
   throw new AggregateError(result.logs, "Core bundling failed");

@@ -46,11 +46,12 @@ Pointer and direct input share lifecycle, policy, visual, and mutation behavior.
 Direct input selects exact logical candidates; derived presentation coordinates
 do not select candidates. See the [direct-drag contract](./direct-drag-accessibility.md).
 
-Consumer callbacks are synchronous representation commands. Failed scheduled
-work reaches the engine's callback error boundary and schedules independent
-cleanup work. One throwing ghost-removal callback must not prevent cleanup of
-other identities, restoration of Items, or session finalization. Arbitrary
-consumer side effects are not rolled back. Cleanup must permit another drag.
+Consumer callbacks are synchronous representation commands. An error escaping
+runtime work retires the owning Engine and skips its remaining queued mutations.
+The Engine abort signal clears session ownership and transient references without
+firing application lifecycle callbacks. Cleanup continues across failed resource
+finalizers. Arbitrary consumer side effects are not rolled back; recovery mounts
+a fresh Engine and a fresh application-owned tree.
 
 ## Insertion targeting and presentation
 

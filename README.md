@@ -37,15 +37,29 @@ import { Engine, ElementObject } from "@snap-engine/core";
 
 const engine = new Engine();
 engine.assignDom(document.getElementById("container") as HTMLElement);
+engine.hydrate();
 
 const object = new ElementObject(engine, null);
 object.element = document.getElementById("item");
+object.hydrate();
 
 object.schedule(() => {
   object.worldPosition = [100, 200];
   object.writeTransform();
 }, { stage: "WRITE_1" });
 ```
+
+## Framework bindings and SSR
+
+Import `Engine` from `@snap-engine/core/svelte` or `@snap-engine/core/react`.
+Optional Camera and Background components live in `@snap-engine/snapzap`'s
+matching framework subpath. SnapLine and SnapSort also work in a stationary
+Engine without SnapZap.
+
+Objects construct inert, and server markup remains visible. Framework mount
+hooks attach DOM and activate interactivity. Vanilla callers explicitly hydrate
+the Engine, then their assets in parent-first order. `dehydrate()` releases
+runtime resources while preserving authored state; `destroy()` is terminal.
 
 ## License
 

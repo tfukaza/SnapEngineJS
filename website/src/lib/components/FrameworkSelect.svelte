@@ -40,7 +40,7 @@
 		display: block;
 		margin-bottom: var(--size-8);
 		color: var(--color-background-dark);
-		font-family: "Bitcount Grid Single", monospace;
+		font-family: "Super Pixel", monospace;
 		font-size: 0.82rem;
 		font-weight: 300;
 		line-height: 1;

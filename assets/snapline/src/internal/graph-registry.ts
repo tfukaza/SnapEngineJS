@@ -38,6 +38,27 @@ export class GraphRegistry {
   #nodesById = new Map<NodeId, NodeMirror>();
   #connectorsById = new Map<ConnectorId, ConnectorMirror>();
   #linesById = new Map<LineId, LineMirror>();
+  #lineObservers = new Set<() => void>();
+  #lineNotificationPending = false;
+
+  /** Observes structural and semantic line changes, coalesced after mirror mutations finish. */
+  observeLines(callback: () => void): () => void {
+    this.#lineObservers.add(callback);
+    return () => {
+      this.#lineObservers.delete(callback);
+    };
+  }
+
+  /** Publishes completed line mutations without exposing partially constructed mirrors. */
+  notifyLines(): void {
+    if (this.#lineNotificationPending) return;
+    this.#lineNotificationPending = true;
+    queueMicrotask(() => {
+      this.#lineNotificationPending = false;
+      for (const callback of this.#lineObservers) callback();
+    });
+  }
+
   #previewLines = new Set<LineMirror>();
   #duplicateErrors = new Map<object, ReconciliationError>();
   #reconciliationErrors: readonly ReconciliationError[] = [];
@@ -171,17 +192,20 @@ export class GraphRegistry {
 
   /** Every line starts life as a preview until it settles against a target. */
   registerLine(line: LineMirror): void {
+    this.notifyLines();
     this.#previewLines.add(line);
   }
 
   /** A line gained a settled target: index it by its stable line ID. */
   settleLine(line: LineMirror): void {
+    this.notifyLines();
     this.#previewLines.delete(line);
     this.#index(this.#linesById, line.lineId, line, { lineId: line.lineId });
   }
 
   /** A settled line lost its target (reconnect pickup): back to preview. */
   unsettleLine(line: LineMirror): void {
+    this.notifyLines();
     if (this.#linesById.get(line.lineId) === line) {
       this.#linesById.delete(line.lineId);
     }
@@ -191,6 +215,7 @@ export class GraphRegistry {
 
   /** Removes a preview or settled line and promotes any waiting duplicate settled identity. */
   unregisterLine(line: LineMirror): void {
+    this.notifyLines();
     this.#previewLines.delete(line);
     this.#duplicateErrors.delete(line);
     if (this.#linesById.get(line.lineId) !== line) return;

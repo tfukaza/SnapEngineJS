@@ -151,7 +151,7 @@ function flowSlotIndexFromSnapshotIndex(
   const beforeItem =
     snapshotRawIndex === null
       ? null
-      : snapshotChildren[snapshotRawIndex]?.value ?? null;
+      : (snapshotChildren[snapshotRawIndex]?.value ?? null);
   const runSet = new Set(session.flowGhostRun);
   return flowSlotBeforeEntry(
     container.itemOrderedList,
@@ -217,14 +217,11 @@ function ensureFlowGhostRun(
   }
   for (let i = run.length; i < session.items.length; i++) {
     const member = session.items[i];
-    const ghost = member.createGhostItem(
-      session,
-      {
-        type: "target-spacer",
-        location: buildGhostSlotLocation(container, index + i),
-        rect: rects[i],
-      },
-    );
+    const ghost = member.createGhostItem(session, {
+      type: "target-spacer",
+      location: buildGhostSlotLocation(container, index + i),
+      rect: rects[i],
+    });
     run.push(ghost);
   }
   return run;
@@ -314,14 +311,11 @@ function commitFlowGhostRun(
     return {
       ghost,
       previous,
-      next: updateGhostState(
-        previous,
-        {
-          type: "target-spacer",
-          location: buildGhostSlotLocation(container, index + i),
-          rect: rects[i],
-        },
-      ),
+      next: updateGhostState(previous, {
+        type: "target-spacer",
+        location: buildGhostSlotLocation(container, index + i),
+        rect: rects[i],
+      }),
     };
   });
   const root = container.rootContainer;

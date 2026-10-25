@@ -2,7 +2,7 @@
   import CardDocsLink from "./CardDocsLink.svelte";
   import { onDestroy, untrack } from "svelte";
   import ClientDemoFrame from "$lib/components/ClientDemoFrame.svelte";
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { Engine } from "@snap-engine/core/svelte";
   import { ElementObject } from "@snapline/object";
   import { AnimationObject } from "@snapline/animation";
   import type { Engine as EngineType } from "@snapline/index";
@@ -626,7 +626,7 @@
     overflow: hidden;
     pointer-events: none;
     color: rgba(0, 0, 0, 0.08);
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: 10px;
     font-weight: 300;
     line-height: 1;
@@ -660,7 +660,7 @@
     align-items: center;
     justify-content: center;
     color: #111111;
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: 56px;
     font-weight: 300;
     font-variant-numeric: tabular-nums;
@@ -790,7 +790,7 @@
   }
 
   .track-label {
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: 0.8rem;
     font-weight: 300;
     // letter-spacing: 0.05em;

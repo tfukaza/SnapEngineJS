@@ -237,6 +237,7 @@ test("detached item removal removes complete subtrees and preserves other branch
     const nested = new Container(harness.engine, harness.source, {
       itemId: "nested",
     });
+    nested.hydrate();
     const nestedTree = createRenderTree<string>();
     const sourceTree = createRenderTree([
       createRenderEntry("Nested", "nested", nestedTree),

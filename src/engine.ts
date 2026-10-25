@@ -1,10 +1,14 @@
 import { StationaryCamera } from "./camera";
 import type { Camera } from "./camera";
 import { GlobalManager } from "./global";
-import { InputControl } from "./input";
+import {
+  InputControl,
+  createInputCallbacks,
+  type InputEventCallback,
+} from "./input";
 import { boundsOf, type Bounds, type PointerPosition } from "./geometry";
 import { BaseObject, FrameTask, detachAnimationFromOwner } from "./object";
-import { reportConsumerError } from "./errors";
+import { reportConsumerError, releaseSafely, observeRejection } from "./errors";
 import type { CollisionEngine } from "./collision";
 import type { AnimationInterface } from "./animation";
 import type { DebugRenderer } from "./debug";
@@ -13,6 +17,17 @@ import { EngineFrameController } from "./frame-controller";
 import type { FrameController, FrameInfo } from "./frame-controller";
 
 export interface EngineConfig {}
+
+/** The first terminal runtime failure of one engine; the original thrown value is retained. */
+export interface EngineFailure {
+  readonly error: unknown;
+  readonly source: string;
+}
+
+export interface EngineDomOptions {
+  /** Owns fallback presentation using the pre-teardown content height in CSS pixels. Frameworks update state. */
+  renderFailure?: (failure: EngineFailure, contentHeight: number) => void;
+}
 
 /** Coordinates an optional camera edge-pan integration with active pointer gestures. */
 export interface EdgePanController {
@@ -26,6 +41,27 @@ export interface EdgePanController {
 }
 
 const DEFAULT_ENGINE_CONFIG: EngineConfig = {};
+
+type FailurePresentation = { reason: EngineFailure; contentHeight: number };
+
+/** Reads the used content-box height in CSS pixels, excluding padding/borders and ancestor transforms. */
+function canvasContentHeight(element: HTMLElement): number {
+  const style = element.ownerDocument.defaultView?.getComputedStyle(element);
+  if (!style) return 0;
+  const padding =
+    (parseFloat(style.paddingTop) || 0) +
+    (parseFloat(style.paddingBottom) || 0);
+  let height = parseFloat(style.height);
+  if (!Number.isFinite(height))
+    return Math.max(0, element.clientHeight - padding);
+  if (style.boxSizing === "border-box") {
+    const border =
+      (parseFloat(style.borderTopWidth) || 0) +
+      (parseFloat(style.borderBottomWidth) || 0);
+    height -= padding + border;
+  }
+  return Math.max(0, height);
+}
 
 /**
  * Available engine event types that can be subscribed to.
@@ -70,11 +106,29 @@ export type DebugMarker = {
  * Engines share GlobalManager's frame clock and render-stage queues while
  * retaining separate object registries, cameras, collisions, and animations.
  */
+let nextEngineIdentity = 0;
+
 class Engine {
+  #identity = ++nextEngineIdentity;
+  #nextObjectIdentity = 0;
+  /** Engine-local asset configuration; never shared between server renders. */
+  readonly data: Record<string, any> = {};
+
+  /** Allocates an opaque runtime identity without obtaining browser services. */
+  createId(): string {
+    return `${this.#identity}:${++this.#nextObjectIdentity}`;
+  }
+
+  readonly event = { global: createInputCallbacks() };
   #engineConfig: EngineConfig; // Engine configuration options
   #global: GlobalManager | null = null; // Reference to the global manager
-  #input: InputControl;
+  #input: InputControl | null = null;
+  #phase: "inert" | "activating" | "active" | "crashed" | "destroyed" = "inert";
   #frameController: EngineFrameController;
+  #failure: FailurePresentation | null = null;
+  #callbackDepth = 0;
+  #renderFailure: EngineDomOptions["renderFailure"];
+  #fallback: HTMLElement | null = null;
 
   #containerElement: HTMLElement | null = null; // The DOM element for the engine's container.
   #containerBounds: Bounds | null = null; // Cached bounding rect of the container
@@ -103,19 +157,209 @@ class Engine {
     if (!element) {
       return;
     }
-    this.#updateContainerBounds(element);
-    this.#publishEvent("containerMoved", element);
+    this.runCallback(() => {
+      this.#updateContainerBounds(element);
+      this.#publishEvent("containerMoved", element);
+    }, "containerMoved");
   };
 
   constructor(config: EngineConfig = {}) {
-    this.#global = GlobalManager.getInstance();
-    this.#input = new InputControl(this.#global, this);
-    this.#frameController = new EngineFrameController();
-    this.#global.registerEngine(this);
+    this.#frameController = new EngineFrameController((callback) =>
+      this.runCallback(callback, "frame"),
+    );
     this.#engineConfig = {
       ...DEFAULT_ENGINE_CONFIG,
       ...config,
     };
+  }
+
+  /** Observes Engine activation and terminal retirement. @internal */
+  subscribeHydration(callback: () => void): () => void {
+    const id = this.createId();
+    this.subscribeEvent("containerAssigned", id, callback);
+    this.frameController.signal.addEventListener("abort", callback);
+    return () => {
+      this.unsubscribeEvent("containerAssigned", id);
+      this.frameController.signal.removeEventListener("abort", callback);
+    };
+  }
+
+  /** Whether browser resources are attached and runtime objects may be created. */
+  get hydrated(): boolean {
+    return this.#phase === "active" && !this.#frameController.signal.aborted;
+  }
+
+  /** The first runtime failure, retained after destruction for diagnostics. */
+  get failure(): EngineFailure | null {
+    return this.#failure?.reason ?? null;
+  }
+
+  /** Runs a runtime boundary; nested synchronous failures unwind to the outer boundary. @internal */
+  runCallback(callback: () => unknown, source: string): void {
+    if (!this.hydrated) return;
+    const nested = this.#callbackDepth > 0;
+    try {
+      observeRejection(this.#invokeCallback(callback), (error) =>
+        this.fail(error, source),
+      );
+    } catch (error) {
+      if (nested) throw error;
+      this.fail(error, source);
+    }
+  }
+
+  /** Tracks only the synchronous stack, so pending promises cannot capture unrelated input boundaries. */
+  #invokeCallback<T>(callback: () => T): T {
+    this.#callbackDepth++;
+    try {
+      return callback();
+    } finally {
+      this.#callbackDepth--;
+    }
+  }
+
+  /** Stops awaiting a task when this Engine retires, while still observing its eventual rejection. */
+  #waitForTask(
+    task: void | Promise<void>,
+    objectSignal: AbortSignal,
+  ): void | Promise<void> {
+    if (!task) return;
+    const signal = this.#frameController.signal;
+    return new Promise<void>((resolve, reject) => {
+      const stopWaiting = () => {
+        signal.removeEventListener("abort", stopWaiting);
+        objectSignal.removeEventListener("abort", stopWaiting);
+        resolve();
+      };
+      signal.addEventListener("abort", stopWaiting, { once: true });
+      objectSignal.addEventListener("abort", stopWaiting, { once: true });
+      void Promise.resolve(task).then(stopWaiting, (error) => {
+        signal.removeEventListener("abort", stopWaiting);
+        objectSignal.removeEventListener("abort", stopWaiting);
+        reject(error);
+      });
+      if (signal.aborted || objectSignal.aborted) stopWaiting();
+    });
+  }
+
+  /** Retires this engine once, keeping services available until dependent cleanup finishes. @internal */
+  fail(error: unknown, source: string): void {
+    if (!this.hydrated || this.#failure) return;
+    const presentation = {
+      reason: Object.freeze({ error, source }),
+      contentHeight: 0,
+    };
+    this.#failure = presentation;
+    const global = this.#global!;
+    const objects = Object.values(global.getEngineObjectTable(this));
+    this.#phase = "crashed";
+    const element = this.#containerElement;
+    if (element)
+      releaseSafely(() => {
+        presentation.contentHeight = canvasContentHeight(element);
+      });
+    releaseSafely(() => this.#frameController.destroy());
+    for (const object of objects.reverse()) {
+      releaseSafely(() => object.destroy(false));
+      // Enforce Core cleanup even when an integration's public destroy method throws.
+      releaseSafely(() => BaseObject.prototype.destroy.call(object, false));
+    }
+    for (const animation of [...this.#animationList]) {
+      releaseSafely(() => animation.cancel());
+      detachAnimationFromOwner(animation);
+    }
+    this.#animationList = [];
+    this.#animationProcessor = null;
+    this.#collisionEngine = null;
+    this.#edgePanController = null;
+    this.#debugMarkerList = {};
+    this.#releaseBrowserResources();
+    this.#debugRenderer = null;
+    this.#clearEventSubscribers();
+    global.afterFrame(() => this.#presentFailure());
+    reportConsumerError(error);
+  }
+
+  /** Presents failure only after the shared read/write pipeline has returned to IDLE. */
+  #presentFailure(): void {
+    const presentation = this.#failure;
+    const element = this.#containerElement;
+    if (this.#phase !== "crashed" || !presentation || !element) return;
+    releaseSafely(() => {
+      if (this.#renderFailure) {
+        this.#renderFailure(presentation.reason, presentation.contentHeight);
+        return;
+      }
+      const fallback = element.ownerDocument.createElement("div");
+      fallback.setAttribute("role", "alert");
+      const minimumHeight = presentation.contentHeight
+        ? `${presentation.contentHeight}px`
+        : "1.5em";
+      fallback.style.cssText = `display:grid;place-items:center;width:100%;height:100%;min-height:${minimumHeight}`;
+      fallback.textContent = "Aw, Snap (Engine)";
+      element.replaceChildren(fallback);
+      this.#fallback = fallback;
+    });
+  }
+
+  /** Activates this engine on its assigned container; failed attempts may be retried. */
+  hydrate(): void {
+    this.#assertUsable();
+    if (this.hydrated) return;
+    if (typeof window === "undefined" || typeof document === "undefined") {
+      throw new Error("Engine.hydrate() requires a browser environment.");
+    }
+    const element = this.#containerElement;
+    if (!element)
+      throw new Error("Assign an Engine container before calling hydrate().");
+    this.#phase = "activating";
+    try {
+      this.#global = GlobalManager.getInstance();
+      this.#input = new InputControl(this.#global, this);
+      this.#bindContainer(element);
+      this.#debugRenderer?.enable(this);
+      this.#global.registerEngine(this);
+      this.#phase = "active";
+    } catch (error) {
+      this.#releaseBrowserResources();
+      this.#phase = "inert";
+      throw error;
+    }
+    this.#publishEvent("containerAssigned", element);
+  }
+
+  /** Rejects lifecycle changes during activation or after terminal destruction. */
+  #assertUsable(): void {
+    if (
+      this.#phase === "destroyed" ||
+      this.#phase === "crashed" ||
+      this.#phase === "activating"
+    ) {
+      throw new Error(`Engine is ${this.#phase}.`);
+    }
+  }
+
+  /** Releases only this engine's browser resources, retaining retryable configuration. */
+  #releaseBrowserResources(): void {
+    if (this.#global) {
+      const objects = Object.values(
+        this.#global.findEngineObjectTable(this) ?? {},
+      );
+      for (const object of objects.reverse())
+        releaseSafely(() => object.dehydrate());
+    }
+    releaseSafely(() => this.#resizeObserver?.disconnect());
+    this.#resizeObserver = null;
+    if (typeof window !== "undefined") {
+      window.removeEventListener("scroll", this.#scrollHandler);
+    }
+    releaseSafely(() => this.#input?.destroy());
+    this.#input = null;
+    releaseSafely(() => this.#debugRenderer?.disable());
+    this.#global?.unregisterEngine(this);
+    this.#global = null;
+    this.#camera = null;
+    this.#containerBounds = null;
   }
 
   get engineConfig(): EngineConfig {
@@ -135,6 +379,11 @@ class Engine {
   }
 
   get input(): InputControl {
+    if (!this.#input) {
+      throw new Error(
+        "Engine is not hydrated. Call hydrate() before accessing input.",
+      );
+    }
     return this.#input;
   }
 
@@ -214,7 +463,7 @@ class Engine {
   getObject(id: string): BaseObject | null {
     const table = this.#global?.getEngineObjectTable(this);
     if (!table) return null;
-    return table[id];
+    return table[id] ?? null;
   }
 
   /**
@@ -270,18 +519,23 @@ class Engine {
     };
 
     for (const callback of callbacks) {
-      callback(props);
+      if (!this.hydrated) break;
+      this.runCallback(() => callback(props), event);
     }
   }
 
-  /**
-   * Initialize DOM elements, and event listeners for the library.
-   * This must be handled outside the constructor since many frontend frameworks
-   * run Component constructors before the DOM element is available.
-   *
-   * @param element: The element acting as the container.
-   */
-  assignDom(element: HTMLElement) {
+  /** Records the host while inert, or rebinds browser resources after activation. */
+  assignDom(element: HTMLElement, options: EngineDomOptions = {}) {
+    this.#assertUsable();
+    this.#containerElement = element;
+    this.#renderFailure = options.renderFailure;
+    if (!this.hydrated) return;
+    this.#bindContainer(element);
+    this.#publishEvent("containerAssigned", element);
+  }
+
+  /** Attaches browser observation without notifying consumers before activation commits. */
+  #bindContainer(element: HTMLElement) {
     this.#resizeObserver?.disconnect();
     this.#resizeObserver = null;
     window.removeEventListener("scroll", this.#scrollHandler);
@@ -295,7 +549,7 @@ class Engine {
 
     // Always compute initial container bounds
     this.#updateContainerBounds(element);
-    this.#input.bindContainer(element);
+    this.#input!.bindContainer(element);
 
     // Set up resize observer
     this.#resizeObserver = new ResizeObserver(() => {
@@ -303,14 +557,14 @@ class Engine {
       if (!containerElement) {
         return;
       }
-      this.#updateContainerBounds(containerElement);
-      this.#publishEvent("containerResized", containerElement);
+      this.runCallback(() => {
+        this.#updateContainerBounds(containerElement);
+        this.#publishEvent("containerResized", containerElement);
+      }, "containerResized");
     });
     this.#resizeObserver?.observe(element);
     this.#resizeObserver?.observe(window.document.body);
     window.addEventListener("scroll", this.#scrollHandler);
-
-    this.#publishEvent("containerAssigned", element);
   }
 
   set element(containerDom: HTMLElement) {
@@ -323,14 +577,12 @@ class Engine {
    * @param renderer - The debug renderer instance to use
    */
   setDebugRenderer(renderer: DebugRenderer) {
-    if (this.#containerElement == null) {
-      return;
-    }
+    this.#assertUsable();
     if (this.#debugRenderer) {
       return; // Already enabled
     }
     this.#debugRenderer = renderer;
-    this.#debugRenderer.enable(this);
+    if (this.hydrated) this.#debugRenderer.enable(this);
   }
 
   get debugRenderer(): DebugRenderer | null {
@@ -348,8 +600,7 @@ class Engine {
   }
 
   /**
-   * Executes this engine's tasks from a shared stage snapshot. Consumer errors
-   * are reported individually so later tasks and lifecycle cleanup still run.
+   * Executes this engine's tasks from a shared stage snapshot, stopping when it retires.
    * @internal
    */
   async processStage(
@@ -369,11 +620,17 @@ class Engine {
           continue;
         }
         for (const callback of objectEntry.callback) {
-          try {
-            await callback();
-          } catch (error) {
-            reportConsumerError(error);
-          }
+          if (!this.hydrated) return;
+          if (
+            objectEntry.signal.aborted ||
+            !objectEntry.object.hydrated ||
+            !objectEntry.callback
+          )
+            break;
+          await this.#waitForTask(
+            this.#invokeCallback(callback),
+            objectEntry.signal,
+          );
         }
       }
     }
@@ -413,7 +670,12 @@ class Engine {
    */
   processPostRender(timestamp: number): void {
     const stats: FrameStats = { timestamp };
-    const localObjectTable = this.#global!.getEngineObjectTable(this) ?? {};
+    if (!this.hydrated || !this.#global) {
+      throw new Error(
+        "Engine is not hydrated. Call hydrate() before processing a frame.",
+      );
+    }
+    const localObjectTable = this.#global.getEngineObjectTable(this) ?? {};
     this.#debugRenderer?.renderFrame(stats, this, localObjectTable);
   }
 
@@ -446,6 +708,7 @@ class Engine {
     this.#animationProcessor = (timestamp: number) => {
       const newAnimationList: AnimationInterface[] = [];
       for (const animation of this.#animationList) {
+        if (!this.hydrated) return;
         const shouldKeep =
           animation.calculateFrame(timestamp) === false &&
           animation.requestDelete === false;
@@ -467,27 +730,36 @@ class Engine {
    * no longer participates in global rendering.
    */
   destroy() {
-    this.#resizeObserver?.disconnect();
-    this.#resizeObserver = null;
-    window.removeEventListener("scroll", this.#scrollHandler);
+    if (this.#phase === "destroyed") return;
+    if (this.#phase !== "crashed") this.#assertUsable();
     this.#frameController.destroy();
-    this.#input.destroy();
-
-    // Unregister from global manager
-    this.#global!.unregisterEngine(this);
-
-    // Disable debug renderer
-    if (this.#debugRenderer) {
-      this.disableDebug();
-    }
-
-    // Clear references
+    this.#releaseBrowserResources();
+    this.#fallback?.remove();
+    this.#fallback = null;
+    this.#renderFailure = undefined;
+    this.#phase = "destroyed";
     this.#containerElement = null;
-    this.#camera = null;
     this.#collisionEngine = null;
+    this.#edgePanController = null;
     this.#animationList = [];
     this.#debugMarkerList = {};
+    this.#debugRenderer = null;
     this.#animationProcessor = null;
+    this.#clearEventSubscribers();
+  }
+
+  /** Drops engine-event closures after dependents have released their subscriptions. */
+  #clearEventSubscribers(): void {
+    for (const event of Object.keys(this.event.global) as Array<
+      keyof InputEventCallback
+    >) {
+      this.event.global[event] = null;
+    }
+    for (const event of Object.keys(
+      this.#eventSubscribers,
+    ) as EngineEventType[]) {
+      this.#eventSubscribers[event] = {};
+    }
   }
 }
 

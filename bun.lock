@@ -22,13 +22,6 @@
         "typescript": "^5.5.3",
         "vite": "^6.0.0",
       },
-    },
-    "assets/asset-base": {
-      "name": "@snap-engine/asset-base",
-      "version": "0.5.0",
-      "dependencies": {
-        "@snap-engine/core": "^0.4.1",
-      },
       "peerDependencies": {
         "react": "^18.0.0 || ^19.0.0",
         "svelte": "^5.0.0",
@@ -45,13 +38,11 @@
         "@snap-engine/core": "^0.4.1",
       },
       "peerDependencies": {
-        "@snap-engine/asset-base": "^0.5.0",
         "react": "^18.0.0 || ^19.0.0",
         "react-dom": "^18.0.0 || ^19.0.0",
         "svelte": "^5.0.0",
       },
       "optionalPeers": [
-        "@snap-engine/asset-base",
         "react",
         "react-dom",
         "svelte",
@@ -64,31 +55,30 @@
         "@snap-engine/core": "^0.4.1",
       },
       "peerDependencies": {
-        "@snap-engine/asset-base": "^0.5.0",
         "react": "^18.0.0 || ^19.0.0",
         "react-dom": "^18.0.0 || ^19.0.0",
         "svelte": "^5.0.0",
       },
       "optionalPeers": [
-        "@snap-engine/asset-base",
         "react",
         "react-dom",
         "svelte",
       ],
     },
-    "assets/snapzap/react": {
-      "name": "@snap-engine/snapzap-react",
+    "assets/snapzap": {
+      "name": "@snap-engine/snapzap",
       "version": "0.1.0",
-      "peerDependencies": {
-        "react": "^18.0.0",
+      "dependencies": {
+        "@snap-engine/core": "^0.4.1",
       },
-    },
-    "assets/snapzap/svelte": {
-      "name": "@snap-engine/snapzap-svelte",
-      "version": "0.1.0",
       "peerDependencies": {
+        "react": "^18.0.0 || ^19.0.0",
         "svelte": "^5.0.0",
       },
+      "optionalPeers": [
+        "react",
+        "svelte",
+      ],
     },
     "website": {
       "name": "snap-engine-demo",
@@ -401,17 +391,13 @@
 
     "@shikijs/vscode-textmate": ["@shikijs/vscode-textmate@10.1.0", "", {}, "sha512-cVBuhDQjBZaNMTwBquYfPydrUP+E3hE6oYGasx8h6ZrODIM7/r+gxLDXdd66oszbrggZHEntdE6j+5gYIVyMWQ=="],
 
-    "@snap-engine/asset-base": ["@snap-engine/asset-base@workspace:assets/asset-base"],
-
     "@snap-engine/core": ["@snap-engine/core@0.4.1", "", {}, "sha512-11L4/Nd0ZfftLywLIcvblSYSC1LP2iOcwr/UvXpftz1W/BfH65cyiWEJQV0bK73nkU3D+BHUnV7rOB1LTB/R7Q=="],
 
     "@snap-engine/snapline": ["@snap-engine/snapline@workspace:assets/snapline"],
 
     "@snap-engine/snapsort": ["@snap-engine/snapsort@workspace:assets/snapsort"],
 
-    "@snap-engine/snapzap-react": ["@snap-engine/snapzap-react@workspace:assets/snapzap/react"],
-
-    "@snap-engine/snapzap-svelte": ["@snap-engine/snapzap-svelte@workspace:assets/snapzap/svelte"],
+    "@snap-engine/snapzap": ["@snap-engine/snapzap@workspace:assets/snapzap"],
 
     "@standard-schema/spec": ["@standard-schema/spec@1.1.0", "", {}, "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w=="],
 

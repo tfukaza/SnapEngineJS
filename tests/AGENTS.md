@@ -22,12 +22,12 @@ bookkeeping. Pure mathematical algorithms also deserve precise unit tests.
 `bun test` runs all unit suites once; `bunfig.toml` limits discovery to `ut/`. `test:core-ut`, `test:snapline-ut`, and
 `test:snapsort-ut` select package directories. `bun run test:e2e` runs each E2E
 package once, including its intentional browser/framework combinations.
-`test:core`, `test:asset-base`, `test:snapline`, and `test:snapsort` set
+`test:core`, `test:snapzap`, `test:snapline`, and `test:snapsort` set
 `E2E_SUITE` to select one
 package. `test:layout` is a focused convenience command, not an additional
 acceptance job.
 
-Core browser contracts run on Chromium, Firefox, and WebKit. Asset Base,
+Core browser contracts run on Chromium, Firefox, and WebKit. SnapZap,
 SnapLine, and SnapSort exercise applicable Svelte/React bindings on Chromium.
 SnapSort suites tagged `@layout` also run on Firefox/WebKit with Svelte.
 Use the shared server/port table and Playwright-managed browser binaries.

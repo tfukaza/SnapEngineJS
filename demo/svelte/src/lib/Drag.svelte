@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { drag } from "@snap-engine/core/gestures";
+  let releaseGestures: (() => void) | undefined;
   import { getContext, onMount, onDestroy } from "svelte";
   import { ElementObject } from "@snap-engine/core";
   import type { Engine } from "@snap-engine/core";
@@ -35,6 +37,7 @@
   let thisInitialY = initialY;
 
   onMount(() => {
+    releaseGestures = engine.input.acquire(drag());
     object = new ElementObject(engine, null);
     
     // Set up DOM transform mode BEFORE assigning element
@@ -102,6 +105,7 @@
   });
 
   onDestroy(() => {
+    releaseGestures?.();
     if (object) object.destroy();
   });
 </script>

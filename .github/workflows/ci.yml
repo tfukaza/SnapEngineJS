@@ -37,7 +37,7 @@ jobs:
         include:
           - suite: core
             browsers: chromium firefox webkit
-          - suite: asset-base
+          - suite: snapzap
             browsers: chromium
           - suite: snapline
             browsers: chromium

@@ -8,7 +8,7 @@ sectionTitle: Introduction
 sectionOrder: 1
 ---
 
-SnapEngine normalizes keyboard, pointer, wheel, drag, and pinch input into one event
+SnapEngine routes keyboard, pointer, wheel, and optional gesture input through one event
 model. DOM-backed objects use native pointer capture while SnapEngine retains
 gesture recognition, object routing, and engine-wide fan-out. Capture begins
 when a drag or pinch is recognized so pre-threshold controls retain native
@@ -19,6 +19,13 @@ focused element. Input aliases such as drag handles resolve to the object that
 owns the alias.
 
 SnapEgnine objects can all listen to three types of events: pointer event, drag event, and gesture event.
+
+Drag, pinch, and swipe are optional recognizers imported from
+`@snap-engine/core/gestures` and installed with
+`engine.input.use(drag(), pinch(), swipe({ fingers: [1, 3] }))` after hydration.
+SnapSort/SnapLine acquire drag and CameraControl acquires pinch automatically.
+Use `object.event.input` for targeted callbacks and `object.event.global` or
+`engine.event.global` for engine-wide callbacks.
 
 ## Pointer Event
 

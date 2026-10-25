@@ -4,7 +4,6 @@
   import { NodeMirror } from "@snap-engine/snapline";
   import { Connector, Node } from "@snap-engine/snapline/svelte";
 
-  import Line from "./Line.svelte";
   import "./../../node_ui.scss";
 
   let {nodeObject}: { nodeObject?: NodeMirror | null } = $props();
@@ -100,7 +99,7 @@
   }
 </script>
 
-<Node bind:this={node} className="node card" LineSvelteComponent={Line} nodeObject={nodeObject}>
+<Node bind:this={node} className="node card" nodeObject={nodeObject}>
   <div class="row-container op-container">
     <div>
       <button

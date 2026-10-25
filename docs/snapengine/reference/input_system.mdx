@@ -8,6 +8,41 @@ sectionTitle: Reference
 sectionOrder: 2
 ---
 
+## Basic input and optional gestures
+
+Core tracks native mouse, touch, and pen pointers, keyboard input, and wheel
+input. Drag, pinch, and swipe recognition is opt-in:
+
+```ts
+import { drag, pinch, swipe } from "@snap-engine/core/gestures";
+
+// Install after engine hydration, before the assets that acquire these gestures.
+const releaseGestures = engine.input.use(
+  drag(),
+  pinch(),
+  swipe({ fingers: [1, 3] }),
+);
+
+// Dispose this registration when its owner no longer needs recognition.
+releaseGestures();
+```
+
+Identical registrations share one recognizer. Each disposer releases only its
+registration; the last disposer cancels active derived gestures once without
+ending raw pointer streams. Conflicting configurations throw before installing
+anything. Assigning a callback does not install recognition. A recognizer added
+while input is held waits for a fresh contact group.
+
+SnapSort and SnapLine acquire drag automatically; CameraControl acquires pinch.
+Assets use `engine.input.acquire(...)`, which shares an existing application's
+configuration or installs the supplied defaults. Install custom settings with
+`use(...)` before assets acquire their defaults; a later conflicting `use(...)`
+throws. Asset teardown releases only the asset's registration.
+
+`drag({ threshold: 3, maxSimultaneousDrags: Infinity })` controls screen-pixel
+activation distance and concurrency. A limit of zero also means unlimited;
+exceeding a finite limit cancels the oldest active pointer.
+
 ## Object-Level Events
 
 ```ts
@@ -15,6 +50,7 @@ import { ElementObject } from "@snap-engine/core";
 
 const object = new ElementObject(engine);
 object.element = myElement;
+object.hydrate();
 
 object.event.input.pointerDown = (props) => {
   console.log(props.position.x, props.position.y);
@@ -53,6 +89,19 @@ Call `event.preventDefault()` when an application handles a key whose browser
 behavior should be suppressed.
 
 ## Global Events
+
+`object.event.input` handles targeted input. Both `object.event.global` and
+`engine.event.global` observe input across their engine:
+
+```ts
+engine.event.global.pointerDown = handlePointerDown;
+engine.event.global.drag = handleDrag;
+```
+
+An engine callback runs before the object-owned global subscriptions. Reassigning
+a callback replaces it; assigning `null` removes it. Callbacks stay scoped to
+one engine. `engine.input` owns input operations and configuration.
+
 
 ```ts
 object.event.global.pointerMove = (props) => {
@@ -105,9 +154,11 @@ cross-engine, headless, or disconnected destinations throw synchronously.
 Pinch handoff moves only `pinch`/`pinchEnd` delivery; each finger's native
 capture and pointer/drag delivery remain with its origin.
 
-Native capture begins when a drag or pinch is recognized, not on
-`pointerDown`, so nested buttons and other pre-threshold controls retain their
-normal click targeting.
+Drag acquires native capture at its movement threshold; pinch acquires it when
+the second touch arrives. Three-finger swipe tracking also captures its contacts.
+A single `pointerDown` leaves nested controls' normal click targeting intact.
+Capture is shared across recognition scopes, so cancelling a global gesture does
+not release capture still required by an object gesture.
 
 Constructed `PointerEvent` objects are always untrusted and cannot create a
 browser-owned active pointer. If native `setPointerCapture()` rejects such an
@@ -139,6 +190,36 @@ object.event.input.pinchEnd = (props) => {
 };
 ```
 
+## Multi-touch grouping and swipe
+
+Object gestures require all contacts to start at the same resolved input object.
+They can bubble through that object's parents. Global recognition independently
+groups unclaimed touches across starting objects in the same engine.
+
+A second touch cancels single-touch drag recognition and starts pinch when
+installed. A third cancels pinch and starts three-finger swipe tracking when
+installed. Higher contact counts suppress lower-count gestures even when the
+corresponding recognizer is absent. These transitions cancel only derived
+gestures; raw pointers continue. After the first release, lower-count gestures do
+not restart until every contact in the group has lifted.
+
+```ts
+engine.event.global.swipe = ({ fingers, direction, start, end, duration }) => {
+  // direction: "left", "right", "up", or "down".
+  // start/end are centroid PointerPositions; duration is milliseconds.
+  if (fingers === 3) switchWorkspace(direction);
+};
+```
+
+`swipe({ fingers: [1, 3], minDistance: 50, maxDuration: 500, joinWindow: 150 })`
+recognizes successful releases. Every contact must travel at least `minDistance`
+CSS screen pixels in the same dominant-axis direction, and every contact must
+join within `joinWindow` milliseconds of the first. Total duration, including
+all releases, must not exceed `maxDuration`. Boundaries are inclusive. All fingers
+must release successfully before swipe fires; cancellation or an extra fourth
+contact invalidates the group. Single-finger swipe can fire after `dragEnd`.
+Mouse and pen can drag but never form pinch or swipe gestures.
+
 ## Targeted bubbling and global fan-out
 
 Targeted handlers run on a snapshot of the original owner-to-parent path,
@@ -146,15 +227,17 @@ leaf first. A handler failure is isolated, so later ancestors and global
 listeners still run. There is no propagation-stop API.
 
 Global listeners run after targeted delivery. Claiming a pointer suppresses
-non-terminal global delivery for that gesture; terminal events still fan out
-so already-engaged listeners can clean up.
+non-terminal global raw delivery and excludes that contact from global
+recognition. Claiming during an active global gesture cancels it immediately;
+releasing the claim does not restart that group. Raw terminal events still fan
+out so already-engaged listeners can clean up. Targeted recognition continues.
 
 ## Event Position
 
 | Property             | Description                                   |
 | -------------------- | --------------------------------------------- |
-| `screenX`, `screenY` | Browser viewport coordinates.                 |
-| `cameraX`, `cameraY` | Coordinates relative to the engine container. |
+| `screen.x`, `screen.y` | Browser viewport coordinates.                 |
+| `camera.x`, `camera.y` | Coordinates relative to the engine container. |
 | `x`, `y`             | World coordinates after camera conversion.    |
 
 ## Event Names
@@ -172,3 +255,4 @@ so already-engaged listeners can clean up.
 | `pinchStart`  | Object and global |
 | `pinch`       | Object and global |
 | `pinchEnd`    | Object and global |
+| `swipe`       | Object and global |

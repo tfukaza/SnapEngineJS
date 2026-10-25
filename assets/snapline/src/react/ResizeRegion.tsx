@@ -1,18 +1,25 @@
+"use client";
+import { mountObject } from "@snap-engine/core/internal";
+
+import {
+  useObject,
+  useClientLayoutEffect,
+} from "@snap-engine/core/internal/react";
 import {
   forwardRef,
   useContext,
   useImperativeHandle,
-  useLayoutEffect,
   useRef,
-  useState,
   type HTMLAttributes,
   type ReactNode,
 } from "react";
 import { ResizeRegionMirror, type ResizeHandle } from "@snap-engine/snapline";
 import { NodeMirrorContext } from "./Node";
 
-export interface ResizeRegionProps
-  extends Omit<HTMLAttributes<HTMLDivElement>, "children"> {
+export interface ResizeRegionProps extends Omit<
+  HTMLAttributes<HTMLDivElement>,
+  "children"
+> {
   handle: ResizeHandle;
   children?: ReactNode;
 }
@@ -26,25 +33,33 @@ export const ResizeRegion = forwardRef<ResizeRegionMirror, ResizeRegionProps>(
     }
 
     const elementRef = useRef<HTMLDivElement>(null);
-    const [region] = useState(
-      () => new ResizeRegionMirror(node.engine, node, handle),
-    );
-    if (region.node !== node || region.handle !== handle) {
+    const initialHandle = useRef(handle).current;
+    if (handle !== initialHandle)
       throw new Error(
-        "ResizeRegion owner and handle cannot change after mounting; remount it with a new key.",
+        "ResizeRegion handle cannot change; remount with a new key.",
       );
-    }
-
-    useImperativeHandle(ref, () => region, [region]);
-
-    useLayoutEffect(() => {
-      if (elementRef.current) region.element = elementRef.current;
-      const boundElement = elementRef.current;
-      return () => {
-        if (boundElement) region.detachElement(boundElement);
-        region.destroy(false);
-      };
-    }, [region]);
+    const owner = node;
+    const region = useObject(
+      () => new ResizeRegionMirror(owner.engine, owner, handle),
+    );
+    useClientLayoutEffect(
+      () =>
+        mountObject(
+          region,
+          node,
+          () => {
+            region.element = elementRef.current!;
+            region.hydrate();
+            return () => {
+              region.detachElement();
+            };
+          },
+          true,
+          elementRef.current,
+        ),
+      [region, node],
+    );
+    useImperativeHandle(ref, () => region!, [region]);
 
     return (
       <div

@@ -3,7 +3,11 @@
     "target": "ESNext",
     "useDefineForClassFields": true,
     "module": "ESNext",
-    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "lib": [
+      "ESNext",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "moduleResolution": "Node",
     "allowArbitraryExtensions": true,
     "strict": true,
@@ -17,42 +21,111 @@
     "declaration": true,
     "declarationMap": true,
     "skipLibCheck": true,
-    "rootDirs": ["src", "demo", "tests"],
+    "rootDirs": [
+      "src",
+      "demo",
+      "tests"
+    ],
     "outDir": "out-tsc",
     "paths": {
-      "@/*": ["./src/*"],
-      "@snap-engine/core": ["./src/index.ts"],
-      "@snap-engine/core/animation": ["./src/animation.ts"],
-      "@snap-engine/core/collision": ["./src/collision.ts"],
-      "@snap-engine/core/debug": ["./src/debug.ts"],
-      "@snap-engine/core/geometry": ["./src/geometry.ts"],
-      "@snap-engine/core/layout": ["./src/layout.ts"],
-      "@snap-engine/asset-base/svelte": [
-        "./assets/asset-base/src/svelte/index.ts"
+      "@/*": [
+        "./src/*"
       ],
-      "@snap-engine/asset-base/svelte/*": ["./assets/asset-base/src/svelte/*"],
-      "@snap-engine/asset-base/react": [
-        "./assets/asset-base/src/react/index.ts"
+      "@snap-engine/core": [
+        "./src/index.ts"
       ],
-      "@snap-engine/asset-base/react/*": ["./assets/asset-base/src/react/*"],
-      "@snap-engine/asset-base": ["./assets/asset-base/src/index.ts"],
-      "@snap-engine/asset-base/*": ["./assets/asset-base/src/*"],
-      "@snap-engine/snapsort/svelte": ["./assets/snapsort/src/svelte/index.ts"],
-      "@snap-engine/snapsort/svelte/*": ["./assets/snapsort/src/svelte/*"],
-      "@snap-engine/snapsort/react": ["./assets/snapsort/src/react/index.ts"],
-      "@snap-engine/snapsort/react/*": ["./assets/snapsort/src/react/*"],
-      "@snap-engine/snapsort": ["./assets/snapsort/src/index.ts"],
-      "@snap-engine/snapsort/*": ["./assets/snapsort/src/*"],
-      "@snap-engine/snapline/svelte": ["./assets/snapline/src/svelte/index.ts"],
-      "@snap-engine/snapline/svelte/*": ["./assets/snapline/src/svelte/*"],
-      "@snap-engine/snapline/react": ["./assets/snapline/src/react/index.ts"],
-      "@snap-engine/snapline/react/*": ["./assets/snapline/src/react/*"],
-      "@snap-engine/snapline": ["./assets/snapline/src/index.ts"],
-      "@snap-engine/snapline/*": ["./assets/snapline/src/*"]
+      "@snap-engine/core/animation": [
+        "./src/animation.ts"
+      ],
+      "@snap-engine/core/collision": [
+        "./src/collision.ts"
+      ],
+      "@snap-engine/core/debug": [
+        "./src/debug.ts"
+      ],
+      "@snap-engine/core/gestures": [
+        "./src/gestures.ts"
+      ],
+      "@snap-engine/core/geometry": [
+        "./src/geometry.ts"
+      ],
+      "@snap-engine/core/layout": [
+        "./src/layout.ts"
+      ],
+      "@snap-engine/snapsort/svelte": [
+        "./assets/snapsort/src/svelte/index.ts"
+      ],
+      "@snap-engine/snapsort/svelte/*": [
+        "./assets/snapsort/src/svelte/*"
+      ],
+      "@snap-engine/snapsort/react": [
+        "./assets/snapsort/src/react/index.ts"
+      ],
+      "@snap-engine/snapsort/react/*": [
+        "./assets/snapsort/src/react/*"
+      ],
+      "@snap-engine/snapsort": [
+        "./assets/snapsort/src/index.ts"
+      ],
+      "@snap-engine/snapsort/*": [
+        "./assets/snapsort/src/*"
+      ],
+      "@snap-engine/snapline/svelte": [
+        "./assets/snapline/src/svelte/index.ts"
+      ],
+      "@snap-engine/snapline/svelte/*": [
+        "./assets/snapline/src/svelte/*"
+      ],
+      "@snap-engine/snapline/react": [
+        "./assets/snapline/src/react/index.ts"
+      ],
+      "@snap-engine/snapline/react/*": [
+        "./assets/snapline/src/react/*"
+      ],
+      "@snap-engine/snapline": [
+        "./assets/snapline/src/index.ts"
+      ],
+      "@snap-engine/snapline/*": [
+        "./assets/snapline/src/*"
+      ],
+      "@snap-engine/core/svelte": [
+        "./src/svelte/index.ts"
+      ],
+      "@snap-engine/core/react": [
+        "./src/react/index.ts"
+      ],
+      "@snap-engine/core/internal": [
+        "./src/internal/index.ts"
+      ],
+      "@snap-engine/core/internal/react": [
+        "./src/react/internal.ts"
+      ],
+      "@snap-engine/core/internal/svelte": [
+        "./src/svelte/internal.ts"
+      ],
+      "@snap-engine/snapzap": [
+        "./assets/snapzap/src/index.ts"
+      ],
+      "@snap-engine/snapzap/svelte": [
+        "./assets/snapzap/src/svelte/index.ts"
+      ],
+      "@snap-engine/snapzap/react": [
+        "./assets/snapzap/src/react/index.ts"
+      ]
     },
     "jsx": "react-jsx",
-    "types": ["node", "bun"]
+    "types": [
+      "node",
+      "bun"
+    ]
   },
-  "include": ["src", "demo", "tests/**/*.ts", "scripts/**/*.ts"],
-  "exclude": ["tests/types/**"]
+  "include": [
+    "src",
+    "demo",
+    "tests/**/*.ts",
+    "scripts/**/*.ts"
+  ],
+  "exclude": [
+    "tests/types/**"
+  ]
 }

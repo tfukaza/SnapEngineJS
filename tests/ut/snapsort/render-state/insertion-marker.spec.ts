@@ -36,6 +36,7 @@ test("insertionMarkerRect projects through border and scroll with explicit valid
     Object.defineProperty(element, "scrollLeft", { value: 11 });
     Object.defineProperty(element, "scrollTop", { value: 13 });
     harness.destination.element = element;
+    harness.destination.hydrate();
 
     const marker = createInsertionMarker(harness, harness.destination, 0, {
       gap: {
@@ -130,6 +131,7 @@ test("Vanilla insertion markers honor explicit custom rectangle options", () => 
     Object.defineProperty(destinationElement, "scrollTop", { value: 9 });
     document.body.append(destinationElement);
     harness.destination.element = destinationElement;
+    harness.destination.hydrate();
     const marker = createInsertionMarker(harness, harness.destination, 0, {
       gap: { orientation: "horizontal", x: 70, y: 120, length: 100 },
     });

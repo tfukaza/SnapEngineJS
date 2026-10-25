@@ -5,9 +5,9 @@ import type { Framework } from "$lib/frameworks";
  * keep these in step when that page changes.
  */
 export const installCommands: Record<Framework, string> = {
-  svelte: "npm install @snap-engine/snapsort @snap-engine/asset-base",
+  svelte: "npm install @snap-engine/snapsort @snap-engine/snapzap",
   react:
-    "npm install @snap-engine/snapsort @snap-engine/asset-base react react-dom",
+    "npm install @snap-engine/snapsort @snap-engine/snapzap react react-dom",
   vanilla: "npm install @snap-engine/snapsort",
 };
 
@@ -19,7 +19,7 @@ export const sampleLanguages: Record<Framework, string> = {
 
 const svelteSample = [
   '<script lang="ts">',
-  '  import { Engine } from "@snap-engine/asset-base/svelte";',
+  '  import { Engine } from "@snap-engine/core/svelte";',
   '  import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";',
   "  import {",
   "    createRenderEntries,",
@@ -69,7 +69,8 @@ const svelteSample = [
 ].join("\n");
 
 const reactSample = `import { useState } from "react";
-import { Engine, Container, Item } from "@snap-engine/snapsort/react";
+import { Engine } from "@snap-engine/core/react";
+import { Container, Item } from "@snap-engine/snapsort/react";
 import type { ItemMoveEvent } from "@snap-engine/snapsort";
 
 const initial = [

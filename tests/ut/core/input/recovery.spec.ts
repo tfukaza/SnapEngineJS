@@ -1,3 +1,4 @@
+import { drag } from "@snap-engine/core/gestures";
 import { expect, test } from "bun:test";
 import { ElementObject } from "../../../../src/object";
 import {
@@ -8,6 +9,7 @@ import {
 
 test("pointercancel emits one cancelled terminal sequence", () => {
   const harness = createInputHarness("<div id='owner'></div>");
+  harness.input.use(drag());
   const ownerElement =
     harness.dom.window.document.querySelector<HTMLElement>("#owner");
   if (!ownerElement) throw new Error("Missing owner element");
@@ -15,6 +17,7 @@ test("pointercancel emits one cancelled terminal sequence", () => {
 
   try {
     const owner = new ElementObject(harness.engine);
+    owner.hydrate();
     harness.input.registerObjectElement(owner, ownerElement);
     const terminal: string[] = [];
     owner.event.input.pointerUp = ({ event, cancelled }) => {
@@ -72,6 +75,7 @@ test("pointercancel emits one cancelled terminal sequence", () => {
 
 test("owner unregistration finalizes and releases capture once", () => {
   const harness = createInputHarness("<div id='owner'></div>");
+  harness.input.use(drag());
   const ownerElement =
     harness.dom.window.document.querySelector<HTMLElement>("#owner");
   if (!ownerElement) throw new Error("Missing owner element");
@@ -79,6 +83,7 @@ test("owner unregistration finalizes and releases capture once", () => {
 
   try {
     const owner = new ElementObject(harness.engine);
+    owner.hydrate();
     harness.input.registerObjectElement(owner, ownerElement);
     const terminal: string[] = [];
     owner.event.input.pointerUp = ({ event, cancelled }) => {
@@ -117,6 +122,7 @@ test("owner unregistration finalizes and releases capture once", () => {
 
 test("engine teardown releases capture without terminal callbacks", () => {
   const harness = createInputHarness("<div id='owner'></div>");
+  harness.input.use(drag());
   const ownerElement =
     harness.dom.window.document.querySelector<HTMLElement>("#owner");
   if (!ownerElement) throw new Error("Missing owner element");
@@ -124,6 +130,7 @@ test("engine teardown releases capture without terminal callbacks", () => {
 
   try {
     const owner = new ElementObject(harness.engine);
+    owner.hydrate();
     harness.input.registerObjectElement(owner, ownerElement);
     const terminal: string[] = [];
     owner.event.input.pointerUp = () => terminal.push("up");
@@ -158,8 +165,8 @@ test("engine teardown releases capture without terminal callbacks", () => {
 test("drag limit cancels the oldest active pointer", () => {
   const harness = createInputHarness(
     "<div id='first'></div><div id='second'></div>",
-    { maxSimultaneousDrags: 1 },
   );
+  harness.input.use(drag({ maxSimultaneousDrags: 1 }));
   const firstElement =
     harness.dom.window.document.querySelector<HTMLElement>("#first");
   const secondElement =
@@ -171,7 +178,9 @@ test("drag limit cancels the oldest active pointer", () => {
 
   try {
     const first = new ElementObject(harness.engine);
+    first.hydrate();
     const second = new ElementObject(harness.engine);
+    second.hydrate();
     harness.input.registerObjectElement(first, firstElement);
     harness.input.registerObjectElement(second, secondElement);
     const ended: string[] = [];
@@ -233,14 +242,11 @@ test("drag limit cancels the oldest active pointer", () => {
   }
 });
 
-// A consumer handler that throws must not unwind the input dispatch. The
-// pointer record deleted at the end of #finishPointer is what releases the
-// pointer's claim, and a claim that outlives its gesture suppresses every
-// later global pointerMove for that pointer id — which is how a throwing
-// dragEnd once left the resize cursor stuck until the next click.
-test("a throwing dragEnd handler does not strand the pointer's claim", () => {
+test("a throwing dragEnd handler retires the engine and releases the pointer claim", () => {
   const harness = createInputHarness("");
+  harness.input.use(drag());
   const { container, dom, engine, input } = harness;
+  const { captures, releases } = trackPointerCapture([container]);
 
   // The engine reports consumer errors through globalThis.reportError; capture
   // it so a deliberately thrown error doesn't fail the run.
@@ -257,6 +263,7 @@ test("a throwing dragEnd handler does not strand the pointer's claim", () => {
 
   try {
     const owner = new ElementObject(engine);
+    owner.hydrate();
     input.registerObjectElement(owner, container);
 
     owner.event.input.pointerDown = ({ event }) => {
@@ -294,28 +301,12 @@ test("a throwing dragEnd handler does not strand the pointer's claim", () => {
 
     expect(reported).toHaveLength(1);
 
-    // The claim died with the gesture, so hover-style global dispatch resumes.
-    // This is the channel ResizeHoverController listens on to recompute the
-    // cursor, so a leaked claim is exactly what pins it.
-    const globalMoves: number[] = [];
-    input.subscribeGlobalCursorEvent(
-      "pointerMove",
-      "test-hover",
-      () => {
-        globalMoves.push(1);
-      },
-      engine,
-    );
-    container.dispatchEvent(
-      pointerEvent(dom.window, "pointermove", {
-        x: 55,
-        y: 22,
-        buttons: 0,
-        pointerId: 7,
-      }),
-    );
-
-    expect(globalMoves).toHaveLength(1);
+    expect(engine.failure?.source).toBe("input");
+    expect(engine.hydrated).toBe(false);
+    expect(engine.frameController.signal.aborted).toBe(true);
+    expect(captures.size).toBe(0);
+    expect(releases).toContain(7);
+    expect(() => engine.destroy()).not.toThrow();
   } finally {
     if (previousReportError) {
       Object.defineProperty(globalThis, "reportError", previousReportError);

@@ -77,9 +77,6 @@ class RectSelectController extends ElementObject {
 
     this.addCollider(this.#selectHitBox);
 
-    // A fresh selection controller starts its engine from an empty selection.
-    getGraphRegistry(this.engine).selection.length = 0;
-
     this.#callbacks = config.callbacks ?? {};
   }
 

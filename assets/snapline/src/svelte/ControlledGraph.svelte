@@ -1,47 +1,78 @@
 <script lang="ts">
   import {
-    attachControlledGraph,
-    type LineChangeRequest,
-    type LineRecord,
-    type ReconciliationError,
-  } from "@snap-engine/snapline";
+    getContext,
+    onMount,
+    untrack,
+    type Component,
+    type Snippet,
+  } from "svelte";
   import type { Engine } from "@snap-engine/core";
-  import { getContext, onDestroy } from "svelte";
+  import { observeActivation } from "@snap-engine/core/internal";
+  import { getRuntimeParent } from "@snap-engine/core/internal/svelte";
+  import type {
+    CanonicalGraphSnapshot,
+    ControlledGraphCallbacks,
+    LineRenderEntry,
+    SavedLineGeometry,
+  } from "@snap-engine/snapline";
+  import { LinePresentation } from "../internal/line-presentation";
+  import Line from "./Line.svelte";
 
   let {
+    children,
+    initialGraph = { lines: [] },
+    initialLineGeometry = [],
+    lineComponent = Line,
+    resolveLineComponent,
     onLineChangeRequest,
-    onDiagnosticsChanged = undefined,
-  }: {
-    /** One atomic proposal per gesture. Return the list that should now be
-     * canonical — adopting a proposed id settles the line in place; returning
-     * the list unchanged rejects. Must be synchronous. */
-    onLineChangeRequest: (request: LineChangeRequest) => readonly LineRecord[];
-    onDiagnosticsChanged?: (
-      diagnostics: readonly ReconciliationError[],
-    ) => void;
+    onDiagnosticsChanged,
+  }: ControlledGraphCallbacks & {
+    children?: Snippet;
+    initialGraph?: CanonicalGraphSnapshot;
+    initialLineGeometry?: readonly SavedLineGeometry[];
+    lineComponent?: Component<{ line: LineRenderEntry }>;
+    resolveLineComponent?: (
+      line: LineRenderEntry,
+    ) => Component<{ line: LineRenderEntry }> | null | undefined;
   } = $props();
 
-  const engine: Engine = getContext("engine");
-  const handle = attachControlledGraph(engine, {
-    onLineChangeRequest: (request) => onLineChangeRequest(request),
-    onDiagnosticsChanged: (diagnostics) => onDiagnosticsChanged?.(diagnostics),
+  const engine = getContext<Engine>("engine");
+  const presentation = untrack(
+    () => new LinePresentation(initialGraph, initialLineGeometry),
+  );
+  let entries = $state.raw(presentation.entries);
+  const parent = getRuntimeParent();
+  onMount(() => {
+    const unsubscribe = presentation.subscribe(() => {
+      entries = presentation.entries;
+    });
+    const release = observeActivation(parent, () =>
+      presentation.attach(engine, {
+        onLineChangeRequest: (request) => onLineChangeRequest(request),
+        onDiagnosticsChanged: (diagnostics) =>
+          onDiagnosticsChanged?.(diagnostics),
+      }),
+    );
+    return () => {
+      unsubscribe();
+      release();
+    };
   });
 
-  /**
-   * Push records that no originating request asked for: hydration/load,
-   * undo/redo, or a collaborator's edit. Reach it with `bind:this`.
-   *
-   * Gesture-driven changes need none of this — returning the list from
-   * `onLineChangeRequest` already delivers them.
-   */
-  export function setLines(lines: readonly LineRecord[]): void {
-    handle.setCanonicalGraph({ lines });
+  /** Replaces the canonical document, including calls made before runtime attachment. */
+  export function setCanonicalGraph(snapshot: CanonicalGraphSnapshot): void {
+    presentation.setCanonicalGraph(snapshot);
+    entries = presentation.entries;
   }
 
-  /** Run any pending reconciliation synchronously (tests, imperative flows). */
+  /** Runs pending topology reconciliation after attachment. */
   export function flush(): void {
-    handle.flush();
+    presentation.flush();
   }
-
-  onDestroy(() => handle.dispose());
 </script>
+
+{#each entries as line (line.id)}
+  {@const Renderer = resolveLineComponent?.(line) ?? lineComponent}
+  <Renderer {line} />
+{/each}
+{@render children?.()}

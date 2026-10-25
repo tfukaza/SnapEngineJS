@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { Engine } from "@snap-engine/core/svelte";
   import {
     pointerPositionFromScreen,
     type Engine as CoreEngine,
@@ -94,7 +94,7 @@
         {#if mode === "connections"}
           <ControlledGraph
             onLineChangeRequest={(request) => (lines = applyLineChange(lines, request))}
-          />
+          >
           <Node className="doc-node card shallow" x={55} y={80}>
             <strong>Source</strong>
             <span>Drag the port</span>
@@ -107,6 +107,7 @@
               <Connector id="result:value" name="value" rules={{ maxOutgoing: 0, maxIncoming: 1, onFull: "replace-oldest" }} />
             </div>
           </Node>
+          </ControlledGraph>
         {:else if mode === "selection"}
           <!-- minWidth/minHeight must match .doc-node.compact's CSS floor: the
                engine clamps against these, and a smaller clamp would let it

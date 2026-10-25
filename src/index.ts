@@ -1,5 +1,9 @@
 import { Engine } from "./engine";
-import type { EdgePanController } from "./engine";
+import type {
+  EdgePanController,
+  EngineFailure,
+  EngineDomOptions,
+} from "./engine";
 import {
   CoreObject,
   ElementObject,
@@ -40,7 +44,8 @@ import type {
   pinchEndProp,
   PinchSnapshot,
   GestureHandoffControl,
-  InputControlConfig,
+  swipeProp,
+  InputRecognizer,
 } from "./input";
 import { measureElementBox, EventProxyFactory, mergeDefined } from "./util";
 import {
@@ -83,12 +88,15 @@ export {
   type pinchEndProp,
   type PinchSnapshot,
   type GestureHandoffControl,
-  type InputControlConfig,
+  type swipeProp,
+  type InputRecognizer,
   type FrameCallback,
   type FrameController,
   type FrameInfo,
   type FrameSubscribeOptions,
   type EdgePanController,
+  type EngineFailure,
+  type EngineDomOptions,
   type DomElement,
   type TransformProperty,
   type Point,

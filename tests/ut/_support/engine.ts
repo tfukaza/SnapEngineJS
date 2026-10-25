@@ -60,21 +60,25 @@ export function createEngineEnvironment(markup = "") {
     global,
     createEngine() {
       const engine = new Engine();
+      const container = dom.window.document.createElement("div");
+      dom.window.document.body.appendChild(container);
+      engine.assignDom(container);
+      engine.hydrate();
       assertAttached(engine);
       engines.push(engine);
       return engine;
     },
-    async runFrame(frameTimestamp = timestamp + 16) {
+    async runFrame(frameTimestamp = timestamp + 16, continues?: boolean) {
       const entry = frames.entries().next().value;
       if (!entry) throw new Error("No engine frame is scheduled");
       frames.delete(entry[0]);
       timestamp = frameTimestamp;
-      entry[1](timestamp);
-      // GlobalManager drains asynchronous stages before scheduling its next frame.
-      for (let turn = 0; turn < 1000 && frames.size === 0; turn++) {
-        await Promise.resolve();
-      }
-      expect(frames.size, "engine finished its frame").toBe(1);
+      await entry[1](timestamp);
+      const shouldContinue =
+        continues ?? engines.some((engine) => engine.hydrated);
+      expect(frames.size, "scheduled frame count after completion").toBe(
+        shouldContinue ? 1 : 0,
+      );
     },
     cleanup() {
       for (const engine of engines.reverse()) {

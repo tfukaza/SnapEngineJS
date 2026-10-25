@@ -30,8 +30,8 @@ function port(envName: string, fallback: number): number {
 /** Every dev server port used by the e2e suites; each is unique. */
 export const PORTS = {
   core: port("CORE_E2E_PORT", 3040),
-  assetBaseSvelte: port("ASSET_BASE_SVELTE_E2E_PORT", 3041),
-  assetBaseReact: port("ASSET_BASE_REACT_E2E_PORT", 3042),
+  snapzapSvelte: port("SNAPZAP_SVELTE_E2E_PORT", 3041),
+  snapzapReact: port("SNAPZAP_REACT_E2E_PORT", 3042),
   snaplineSvelte: port("SNAPLINE_SVELTE_E2E_PORT", 3043),
   snaplineReact: port("SNAPLINE_REACT_E2E_PORT", 3044),
   snapsortSvelte: port("SNAPSORT_SVELTE_E2E_PORT", 3027),

@@ -1,3 +1,4 @@
+import { drag } from "@snap-engine/core/gestures";
 import {
   BaseObject,
   ElementObject,
@@ -168,7 +169,7 @@ class NodeMirror extends ElementObject {
   #pointerSelectionMode: SelectionMode = "replace";
   #wasSelectedAtPointerDown = false;
 
-  /** Registers a draggable node and installs its collision footprint and input handlers. */
+  /** Constructs an inert node with authored geometry, collision footprint, and input handlers. */
   constructor(
     engine: Engine,
     parent: BaseObject | null,
@@ -177,8 +178,7 @@ class NodeMirror extends ElementObject {
     super(engine, parent);
     this.#config = mergeDefined(DEFAULT_NODE_CONFIG, config);
     this.#callbacks = this.#config.callbacks;
-    this.nodeId = config.id ?? mintDomainId("node", this.global);
-    getGraphRegistry(this.engine).registerNode(this);
+    this.nodeId = config.id ?? mintDomainId("node", this.engine);
 
     this.#connectors = {};
     this.#dragStartX = this.worldTransform.x;
@@ -198,6 +198,55 @@ class NodeMirror extends ElementObject {
     this.#hasMoved = false;
 
     this.event.dom.onResize = () => this.remeasureDomGeometry();
+  }
+
+  /** Publishes the node and acquires its runtime resources during activation. */
+  protected override hydrateResources(): void {
+    super.hydrateResources();
+    const registry = getGraphRegistry(this.engine);
+    registry.registerNode(this);
+    if (this.dataAttribute.selected === "true") registry.selection.push(this);
+    this.ownHydrationCleanup(() => {
+      const index = registry.selection.indexOf(this);
+      if (index !== -1) registry.selection.splice(index, 1);
+    });
+    this.ownHydrationCleanup(() => registry.unregisterNode(this));
+    this.ownHydrationCleanup(this.engine.input.acquire(drag()));
+  }
+
+  /** Releases borrowed selection transforms before input and dependent assets deactivate. */
+  protected override dehydrateResources(): void {
+    try {
+      this.#releaseSelectionDrag();
+    } finally {
+      this.#resetDragState();
+      super.dehydrateResources();
+    }
+  }
+
+  /** Returns all selected roots to their own transform ownership. */
+  #releaseSelectionDrag(): void {
+    for (const node of this.#dragRoots) {
+      node.finishSelectionDrag();
+      node.scheduleTransformAndLines();
+    }
+  }
+
+  /** Ends pointer, edge-pan, and resize ownership without committing application geometry. */
+  #resetDragState(): void {
+    if (this.#edgePanPointerId != null) {
+      this.engine.edgePanController?.stopEdgePan(this.#edgePanPointerId);
+    }
+    const registry = getGraphRegistry(this.engine);
+    if (registry.resizingNode === this) registry.resizingNode = null;
+    this.#edgePanPointerId = null;
+    this.#dragPointerId = null;
+    this.#dragRoots = [];
+    this.#dragCommitNodes = [];
+    this.#lastDragPosition = null;
+    this.#isResizing = false;
+    this.#isResizeArmed = false;
+    this.#activeResizeHandle = null;
   }
 
   get config(): ResolvedNodeConfig {
@@ -246,7 +295,7 @@ class NodeMirror extends ElementObject {
       "snapline-state": selected ? "focus" : "idle",
     };
     const selectList = getGraphRegistry(this.engine).selection;
-    if (selected) {
+    if (selected && this.hydrated) {
       if (!selectList.includes(this)) {
         selectList.push(this);
       }
@@ -354,11 +403,8 @@ class NodeMirror extends ElementObject {
   /** Fired by the scheduling entry points, before they queue. */
   #notifyGeometryInvalidated(): void {
     for (const observer of this.#geometryObservers) {
-      try {
-        observer(this);
-      } catch (error) {
-        console.error("SnapLine: a node geometry observer threw.", error);
-      }
+      if (!this.engine.hydrated) return;
+      this.engine.runCallback(() => observer(this), "snapline.geometry");
     }
   }
 
@@ -697,11 +743,7 @@ class NodeMirror extends ElementObject {
           nodes: [this.#geometryOf(this)],
         });
       } finally {
-        this.#isResizing = false;
-        this.#isResizeArmed = false;
-        this.#activeResizeHandle = null;
-        getGraphRegistry(this.engine).resizingNode = null;
-        this.#dragPointerId = null;
+        this.#resetDragState();
       }
       // Settle #hitBox against what actually rendered.
       this.remeasureDomGeometry();
@@ -715,20 +757,15 @@ class NodeMirror extends ElementObject {
     if (this.#lastDragPosition) {
       this.#moveSelectionToPointer(this.#lastDragPosition);
     }
-    for (const node of this.#dragRoots) {
-      node.finishSelectionDrag();
-      node.scheduleTransformAndLines();
+    try {
+      this.#releaseSelectionDrag();
+      for (const group of getGraphRegistry(this.engine).groups) {
+        group.refreshMembership(true);
+      }
+      this.emitGeometryChange();
+    } finally {
+      this.#resetDragState();
     }
-
-    // A settled node may have entered or left a group
-    for (const group of getGraphRegistry(this.engine).groups) {
-      group.refreshMembership(true);
-    }
-    this.emitGeometryChange();
-    this.#dragRoots = [];
-    this.#dragCommitNodes = [];
-    this.#lastDragPosition = null;
-    this.#dragPointerId = null;
   }
 
   /** Reports one geometry commit for the nodes represented by this selection drag. */
@@ -826,7 +863,7 @@ class NodeMirror extends ElementObject {
   }
 
   /** Ends edge panning, represented connections, selection, and resize regions before node teardown. */
-  destroy(removeElement: boolean = true) {
+  protected override destroyResources(removeElement: boolean): void {
     if (this.#edgePanPointerId != null) {
       this.engine.edgePanController?.stopEdgePan(this.#edgePanPointerId);
       this.#edgePanPointerId = null;
@@ -836,12 +873,11 @@ class NodeMirror extends ElementObject {
       // disconnect — keep the reason contract honest for intent consumers.
       connector.deleteAllLines("teardown");
     }
-    getGraphRegistry(this.engine).unregisterNode(this);
     this.setSelected(false);
     for (const region of [...this.#resizeRegions]) region.destroy(false);
     this.#resizeRegions.clear();
     this.#connectors = {};
-    super.destroy(removeElement);
+    super.destroyResources(removeElement);
   }
 }
 
@@ -865,7 +901,13 @@ class ResizeRegionMirror extends ElementObject {
     this.transformMode = "none";
     this.event.input.pointerDown = this.#onPointerDown;
     this.event.input.dragStart = this.#onDragStart;
-    node.attachResizeRegion(this);
+  }
+
+  /** Registers the committed resize surface with its active node. */
+  protected override hydrateResources(): void {
+    super.hydrateResources();
+    this.node.attachResizeRegion(this);
+    this.ownHydrationCleanup(() => this.node.detachResizeRegion(this));
   }
 
   /** Arms the owning node for this region’s resize direction on primary input. */
@@ -880,10 +922,9 @@ class ResizeRegionMirror extends ElementObject {
   }
 
   /** Unregisters the resize surface from its node before object teardown. */
-  destroy(removeElement: boolean = true): void {
-    if (this.isDeleteRequested) return;
+  protected override destroyResources(removeElement: boolean): void {
     this.node.detachResizeRegion(this);
-    super.destroy(removeElement);
+    super.destroyResources(removeElement);
   }
 }
 

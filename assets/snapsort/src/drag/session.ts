@@ -582,6 +582,23 @@ export class DragSessionController implements DragSession {
     }
   }
 
+  /** Releases a disappearing participant while allowing replacements inside adapter commits. @internal */
+  releaseParticipant(item: Item): void {
+    if (
+      (this.root as Item) === item ||
+      (this.items.includes(item) && !this.root.committingMutation)
+    )
+      this.retire();
+  }
+
+  /** Ends runtime ownership on engine retirement without invoking application lifecycle callbacks. @internal */
+  retire(): void {
+    if (this.phase === "ended") return;
+    this.cancelled = true;
+    this.#dropEffect = "none";
+    this.#clearSessionState();
+  }
+
   /** @internal Ensure a throwing scheduled drop callback cannot strand state. */
   scheduleDropFinalizer(): void {
     this.#scheduleFailureFinalizer(true);

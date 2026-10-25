@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { drag } from "@snap-engine/core/gestures";
   import { getContext, onDestroy, onMount } from "svelte";
   import { ElementObject } from "@snap-engine/core";
   import type { Engine, dragEndProp, dragProp, dragStartProp } from "@snap-engine/core";
@@ -15,6 +16,7 @@
 
   let surfaceElement: HTMLDivElement | null = null;
   let knobElement: HTMLDivElement | null = null;
+  let releaseGestures: (() => void) | undefined;
   let knobObject: ElementObject | null = null;
   let engine: Engine = getContext("engine");
 
@@ -121,6 +123,7 @@
 
     readBounds(queueKnobPosition);
 
+    releaseGestures = engine.input.acquire(drag());
     knobObject.event.input.dragStart = (prop: dragStartProp) => {
       if (!knobObject) return;
 
@@ -155,6 +158,7 @@
 
   onDestroy(() => {
     knobObject?.destroy();
+    releaseGestures?.();
   });
 </script>
 

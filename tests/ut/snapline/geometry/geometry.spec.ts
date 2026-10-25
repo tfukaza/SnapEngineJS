@@ -54,6 +54,7 @@ test("a size write paints the size its own tick authored, not a stale measuremen
   const node = new StubbedNode(engine, null);
   const element = { style: {} as Record<string, string> };
   node.element = element as unknown as HTMLElement;
+  node.hydrate();
 
   // Frame N: author 180x100 at y=100 and paint it.
   node.worldTransform = { x: 0, y: 100 };
@@ -92,6 +93,7 @@ test("outside a gesture, a measurement still reconciles the collision box", () =
   const node = new StubbedNode(engine, null);
   const element = { style: {} as Record<string, string> };
   node.element = element as unknown as HTMLElement;
+  node.hydrate();
 
   node.setSizeState(180, 100);
   // The stylesheet refused the authored height and rendered 140 instead.
@@ -121,12 +123,14 @@ test("a scaled node's collision box keeps its unscaled local size", () => {
     },
   });
   const node = new NodeMirror(engine, null);
+  node.hydrate();
   // 180x100 in CSS, rendered at 2x by the node's own transform.
   const element = {
     style: { transform: "translate3d(0px, 0px, 0px) scale(2, 2)" },
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 360, height: 200 }),
   };
   node.element = element as unknown as HTMLElement;
+  node.hydrate();
   node.worldTransform = { x: 0, y: 0, scaleX: 2, scaleY: 2 };
 
   node.remeasureDomGeometry();

@@ -295,8 +295,8 @@ resize settles.
 ### GraphRegistry (per engine)
 
 `getGraphRegistry(engine)` lazy-creates the engine-scoped registry the first
-time any mirror registers (constructors register, `destroy()` unregisters —
-no adapter wiring). It holds:
+time it is requested. Mirrors register during `hydrate()` and unregister
+during `dehydrate()` or `destroy()`. It holds:
 
 - live sets: nodes, connectors; settled lines and preview lines separately
   (every line starts as a preview; `settleLine`/`unsettleLine` move it);
@@ -323,15 +323,12 @@ enumeration surface — the standalone `getNodes` / `getConnectors` /
 `getGroupNodes` / `getSelectedNodes` helpers were one-line duplicates of the
 same registry reads and were removed.
 
-### What stays on global.data, and why
+### Engine-local storage
 
-`SnapLineSharedData` (typed by `internal/shared-data.ts`) now holds only:
-
-- the `graphRegistries` WeakMap keying each engine to its `GraphRegistry`
-  (GlobalManager is application-wide; the WeakMap lets a destroyed engine
-  release its registry);
-- the deprecated `allowCameraControl` boolean for third-party camera
-  writers (in-repo gesture owners use `engine.input.claimPointer()`).
+The registry lives in `engine.data`, which exists before activation. Constructing
+assets does not publish them into it. SnapLine uses the optional
+`engine.edgePanController` contract for camera integration; SnapZap provides
+that controller without becoming a SnapLine dependency.
 
 ## Scheduler and batching
 
@@ -397,15 +394,21 @@ anchors are read-only publicly, and `LineMirrorPhase` is
 Svelte (`@snap-engine/snapline/svelte`) and React
 (`@snap-engine/snapline/react`) export `Node`, `Group`, `Connector`, `Line`,
 `Select`, `Placement`, and **`ControlledGraph`** (React additionally exports
-the asset-base `Engine`, `NodeMirrorContext`, `useNodeHandle`, and prop/ref
+the snapzap `Engine`, `NodeMirrorContext`, `useNodeHandle`, and prop/ref
 types). Adapter contracts:
 
 - `Node`/`Group` take `id` props (stable domain identity);
-- line lists key by `lineId`; `Line` renders `data-line-id`; SVG markers use
-  `arrow-${lineId}`;
-- `ControlledGraph` takes `{ onLineChangeRequest, onDiagnosticsChanged? }`;
-  the handler returns the next line list. Non-request pushes go through the
-  component's imperative handle (`bind:this` in Svelte, a ref in React);
+- ControlledGraph renders one line layer keyed by domain ID. `LineRenderEntry`
+  carries topology/payload, optional saved geometry, and a nullable live mirror;
+  `Line` renders `data-line-id` and stable SVG markers;
+- `ControlledGraph` wraps graph content and takes `initialGraph`, optional
+  `initialLineGeometry`, `lineComponent`, `resolveLineComponent`, and controlled
+  topology callbacks. The request handler returns the next line list; other
+  replacements use `setCanonicalGraph` in either framework, including before
+  browser attachment;
+- Engine construction is inert. Frameworks render DOM universally, then attach
+  parent runtime objects before children after activation. Node/Group geometry
+  is seeded in HTML and later painted by Core without resetting on rerenders;
 - supplied core objects are not destroyed on unmount; adapter-created
   objects are.
 

@@ -11,13 +11,13 @@ frameworkKey: overview
 
 | Component   | Important props                                                                                         |
 | ----------- | ------------------------------------------------------------------------------------------------------- |
-| [`Node`](/docs/snapline/reference/react/node)      | `id`, `nodeObject`, geometry, resize configuration, callbacks, `onGeometryCommit`, `lineComponent`, `elementProps` |
+| [`Node`](/docs/snapline/reference/react/node)      | `id`, `nodeObject`, geometry, resize configuration, callbacks, `onGeometryCommit`, `elementProps` |
 | [`Connector`](/docs/snapline/reference/react/connector) | `id`, `name` (required), `connectorObject`, `rules`, custom-root render function, `surfaceStrategies`, metadata, callbacks |
 | [`Line`](/docs/snapline/reference/react/line)      | `line`, SVG presentation                                                                                |
 | [`Select`](/docs/snapline/reference/react/select)    | callbacks and presentation                                                                              |
 | [`Group`](/docs/snapline/reference/react/group)     | node geometry, header content, membership policy and callbacks                                          |
 | [`Placement`](/docs/snapline/reference/react/placement) | controller, cancellation behavior, render function                                                      |
-| [`ControlledGraph`](/docs/snapline/reference/react/controlled-graph) | `onLineChangeRequest` (returns the next `LineRecord[]`), `onDiagnosticsChanged`                   |
+| [`ControlledGraph`](/docs/snapline/reference/react/controlled-graph) | `initialGraph`, `initialLineGeometry`, `lineComponent`, `resolveLineComponent`, `onLineChangeRequest`, `onDiagnosticsChanged`                   |
 
 `Node` and `Group` forward refs to their core objects. `Connector` exposes a
 `ConnectorRef`, and `useNodeHandle()` returns a callback ref for a dedicated
@@ -27,7 +27,7 @@ Give `Connector` a render function to use a custom HTML or SVG input root.
 Attach the supplied callback ref to one element; an SVG path with
 `pointerEvents="stroke"` can make a whole node border draggable without a
 headless input route. Opaque connection payloads remain on `LineMirror`, so a
-custom `lineComponent` can resolve presentation from application-owned edge
+graph-level custom `lineComponent` can resolve presentation from application-owned edge
 state. Custom renderers mount static structure and call
 `line.bindGeometryWriter(...)` from a layout effect to update retained SVG,
 Canvas, or graphics refs without rendering React on pointer movement.
@@ -39,3 +39,6 @@ construction-time identities.
 Changed geometry props resynchronize the core object. Consumer callback objects
 and convenience callback props are composed, deduplicating the same function
 reference rather than overwriting one another.
+
+Runtime object refs are null before browser attachment. `ControlledGraph` wraps
+the graph content and owns its line layer; optional saved geometry seeds SSR.

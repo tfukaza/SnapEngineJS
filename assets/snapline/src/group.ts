@@ -245,7 +245,17 @@ class GroupNodeMirror extends NodeMirror {
     super(engine, parent, merged);
     this.#groupConfig = merged;
     this.#groupCallbacks = merged.groupCallbacks ?? {};
-    getGraphRegistry(this.engine).groups.push(this);
+  }
+
+  /** Registers group membership only while the group is active. */
+  protected override hydrateResources(): void {
+    super.hydrateResources();
+    const registry = getGraphRegistry(this.engine);
+    registry.groups.push(this);
+    this.ownHydrationCleanup(() => {
+      const index = registry.groups.indexOf(this);
+      if (index >= 0) registry.groups.splice(index, 1);
+    });
   }
 
   get groupCallbacks(): GroupCallbacks {
@@ -356,8 +366,14 @@ class GroupNodeMirror extends NodeMirror {
     this.#carryOrigins.clear();
   }
 
+  /** Returns temporarily carried nodes to their own lifetimes before group deactivation. */
+  protected override dehydrateResources(): void {
+    this.finishSelectionDrag();
+    super.dehydrateResources();
+  }
+
   /** Releases carried transforms and group membership before ordinary node teardown. */
-  destroy(removeElement: boolean = true): void {
+  protected override destroyResources(removeElement: boolean): void {
     const mirror = getGraphRegistry(this.engine);
     const index = mirror.groups.indexOf(this);
     if (index >= 0) mirror.groups.splice(index, 1);
@@ -367,7 +383,7 @@ class GroupNodeMirror extends NodeMirror {
     mirror.parentGroups.delete(this);
 
     mirror.groups[0]?.refreshMembership(true);
-    super.destroy(removeElement);
+    super.destroyResources(removeElement);
   }
 }
 

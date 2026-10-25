@@ -285,3 +285,39 @@ test("wheel does not pan or zoom the camera mid node-drag (pointer claim blocks 
   await page.mouse.wheel(120, 160);
   await expect.poll(() => cameraTransform(page)).not.toBe(atRest);
 });
+
+for (const origin of ["center", "top-left"] as const) {
+  test(`demo starts at the configured ${origin} origin`, async ({ page }) => {
+    await page.goto(`/snapline-camera?origin=${origin}`);
+    await expect(page.locator("[data-snapline-type='node']")).toHaveCount(3);
+    const samples = await page.evaluate(
+      (centered) =>
+        new Promise<number[]>((resolve) => {
+          const errors: number[] = [];
+          const sample = () => {
+            const canvas = document
+              .querySelector("#node-ui-camera-canvas")!
+              .getBoundingClientRect();
+            const layer = document
+              .querySelector("#node-ui-camera")!
+              .getBoundingClientRect();
+            errors.push(
+              Math.max(
+                Math.abs(
+                  layer.x - canvas.x - (centered ? canvas.width / 2 : 0),
+                ),
+                Math.abs(
+                  layer.y - canvas.y - (centered ? canvas.height / 2 : 0),
+                ),
+              ),
+            );
+            if (errors.length === 8) resolve(errors);
+            else requestAnimationFrame(sample);
+          };
+          sample();
+        }),
+      origin === "center",
+    );
+    expect(Math.max(...samples)).toBeLessThanOrEqual(1);
+  });
+}

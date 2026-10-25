@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { Engine } from "@snap-engine/core/svelte";
   import Basic from "./Basic.svelte";
   import Variable from "./Variable.svelte";
   import MultiVariable from "./MultiVariable.svelte";
@@ -10,6 +10,7 @@
 </script>
 
 <Engine id="gallery-demo-canvas">
+
   <div class="gallery">
     <Basic />
     <Variable />
@@ -19,6 +20,7 @@
     <Sequence />
     <TimeControl />
   </div>
+
 </Engine>
 
 <style lang="scss">

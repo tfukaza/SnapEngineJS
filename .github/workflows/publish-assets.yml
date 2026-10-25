@@ -3,7 +3,7 @@ name: Publish asset package to npm
 on:
   push:
     tags:
-      - "asset-base-v*"
+      - "snapzap-v*"
       - "snapsort-v*"
       - "snapline-v*"
 
@@ -38,9 +38,9 @@ jobs:
         id: package
         run: |
           case "$GITHUB_REF_NAME" in
-            asset-base-v*)
-              package_dir="assets/asset-base"
-              tag_version="${GITHUB_REF_NAME#asset-base-v}"
+            snapzap-v*)
+              package_dir="assets/snapzap"
+              tag_version="${GITHUB_REF_NAME#snapzap-v}"
               ;;
             snapsort-v*)
               package_dir="assets/snapsort"

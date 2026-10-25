@@ -25,6 +25,7 @@ const container = document.getElementById("container");
 
 if (container) {
   engine.element = container;
+  engine.hydrate();
   engine.setDebugRenderer(new DebugRenderer());
 }
 

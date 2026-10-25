@@ -390,7 +390,7 @@
 .section-title {
 	margin: 0 0 var(--size-12);
 	color: var(--color-background-dark);
-	font-family: "Bitcount Grid Single", monospace;
+	font-family: "Super Pixel", monospace;
 	font-size: 1rem;
 	font-weight: 300;
 	letter-spacing: 0;
@@ -430,7 +430,7 @@
 	gap: 0.25rem;
 	margin-bottom: var(--size-16);
 	color: var(--color-background-dark);
-	font-family: "Bitcount Grid Single", monospace;
+	font-family: "Super Pixel", monospace;
 	font-size: 0.84rem;
 	font-weight: 300;
 	line-height: 1.25;
@@ -497,7 +497,7 @@
 
 .pagination-label {
 	color: var(--color-background-dark);
-	font-family: "Bitcount Grid Single", monospace;
+	font-family: "Super Pixel", monospace;
 	font-size: 0.82rem;
 	font-weight: 300;
 	line-height: 1;

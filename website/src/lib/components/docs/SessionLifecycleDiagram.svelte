@@ -1390,7 +1390,7 @@
     margin: 0 var(--size-4);
     padding: var(--size-8);
     color: var(--diagram-ink);
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: var(--diagram-type-lane);
     font-weight: 400;
     line-height: 1.15;

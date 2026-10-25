@@ -1,9 +1,16 @@
-import { useLayoutEffect, useRef, type CSSProperties } from "react";
+"use client";
+import { mountObject } from "@snap-engine/core/internal";
+import {
+  useRuntimeParent,
+  useObject,
+  useClientLayoutEffect,
+} from "@snap-engine/core/internal/react";
+import { useRef, type CSSProperties } from "react";
 import {
   RectSelectController,
   type SelectCallbacks,
 } from "@snap-engine/snapline";
-import { useSnapLineEngine } from "./Engine";
+import { useSnapEngine } from "@snap-engine/core/react";
 
 export interface SelectProps {
   className?: string;
@@ -19,29 +26,38 @@ export function Select({
   style,
   callbacks = {},
 }: SelectProps) {
-  const engine = useSnapLineEngine();
-  const selectRef = useRef<RectSelectController | null>(null);
+  const engine = useSnapEngine();
   const selectDomRef = useRef<HTMLDivElement>(null);
+  const parent = useRuntimeParent();
 
-  if (!selectRef.current) {
-    selectRef.current = new RectSelectController(engine, null, { callbacks });
-  }
-  const select = selectRef.current;
-
-  useLayoutEffect(() => {
-    const unbind = select.bindGeometryWriter((rect) => {
-      const element = selectDomRef.current;
-      if (!element) return;
-      element.style.display = rect.visible ? "block" : "none";
-      element.style.width = `${rect.width}px`;
-      element.style.height = `${rect.height}px`;
-      element.style.transform = `translate3d(${rect.x}px, ${rect.y}px, 0)`;
-    });
-    return () => {
-      unbind();
-      select.destroy(false);
-    };
-  }, [select]);
+  const select = useObject(
+    () => new RectSelectController(engine, null, { callbacks }),
+  );
+  useClientLayoutEffect(
+    () =>
+      mountObject(
+        select,
+        parent,
+        () => {
+          select.hydrate();
+          const unbind = select.bindGeometryWriter((rect) => {
+            const element = selectDomRef.current;
+            if (!element) return;
+            element.style.display = rect.visible ? "block" : "none";
+            element.style.width = `${rect.width}px`;
+            element.style.height = `${rect.height}px`;
+            element.style.transform = `translate3d(${rect.x}px, ${rect.y}px, 0)`;
+          });
+          return () => {
+            unbind();
+            select.detachElement();
+          };
+        },
+        true,
+        selectDomRef.current,
+      ),
+    [select, parent],
+  );
 
   return (
     <div

@@ -79,8 +79,8 @@ function place() {
 
 There is no priming call — nothing has been invalidated when you subscribe —
 so read `geometrySnapshot()` directly for the initial position. It returns an
-unsubscribe function. A throwing observer is isolated: it cannot stop the line
-painting or starve other observers.
+unsubscribe function. A throwing observer retires its owning Engine and skips
+remaining observers and painting; other Engines continue running.
 
 ### Choosing a stage
 

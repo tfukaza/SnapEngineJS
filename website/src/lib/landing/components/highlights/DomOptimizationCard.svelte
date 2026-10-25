@@ -3,7 +3,7 @@
   import { onDestroy, tick } from "svelte";
   import { fade } from "svelte/transition";
   import ClientDemoFrame from "$lib/components/ClientDemoFrame.svelte";
-  import { Engine } from "@snap-engine/asset-base/svelte";
+  import { Engine } from "@snap-engine/core/svelte";
   import { ElementObject } from "@snapline/object";
   import { AnimationObject } from "@snapline/animation";
   import type { Engine as EngineType } from "@snapline/index";
@@ -849,7 +849,7 @@
       box-shadow: none;
       transform: none;
     }
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: 0.92rem;
     font-weight: 450;
     line-height: 1;
@@ -865,7 +865,7 @@
     display: inline-flex;
     align-items: center;
     min-width: 0;
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-optical-sizing: auto;
     font-style: normal;
     letter-spacing: 0;
@@ -1069,7 +1069,7 @@
     left: 50%;
     transform: translateX(-50%);
     white-space: nowrap;
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: 1.05rem;
     font-variant-numeric: tabular-nums;
     color: var(--flame-layout);
@@ -1125,7 +1125,7 @@
     transform-origin: left center;
     background: var(--flame-read);
     color: var(--flame-ink);
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
   }
 
   .dom-profiler-block.is-task {
@@ -1179,7 +1179,7 @@
     overflow: hidden;
     padding-inline: 6px;
     color: var(--flame-ink);
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: 0.8rem;
     line-height: calc(var(--row-h) - var(--block-gap));
     text-overflow: ellipsis;
@@ -1279,7 +1279,7 @@
   }
 
   .operation-pill span {
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-size: 0.58rem;
     line-height: 1;
     text-transform: uppercase;
@@ -1302,7 +1302,7 @@
     min-width: 0;
     overflow: hidden;
     color: #222628;
-    font-family: "Bitcount Grid Single", monospace;
+    font-family: "Super Pixel", monospace;
     font-optical-sizing: auto;
     font-size: clamp(0.54rem, 1.2vw, 0.64rem);
     font-style: normal;

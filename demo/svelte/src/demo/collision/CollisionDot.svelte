@@ -1,4 +1,10 @@
 <script lang="ts">
+  import { observeActivation } from "@snap-engine/core/internal";
+  import { getRuntimeParent } from "@snap-engine/core/internal/svelte";
+  const runtimeParent = getRuntimeParent();
+
+  import { drag } from "@snap-engine/core/gestures";
+  let releaseGestures: (() => void) | undefined;
   import { getContext, onMount, onDestroy } from "svelte";
   import { BaseObject, ElementObject } from "@snap-engine/core";
   import { PointCollider } from "@snap-engine/core/collision";
@@ -24,7 +30,10 @@
     logs = [message, ...logs].slice(0, 5);
   }
 
-  onMount(() => {
+  onMount(() => observeActivation(runtimeParent, () => {
+
+
+    releaseGestures = engine.input.acquire(drag());
     // Ensure global select array exists
     if (!engine.global.data.select) {
         engine.global.data.select = [];
@@ -33,10 +42,12 @@
     // Create box object for dragging.
     boxObject = new ElementObject(engine, null);
     boxObject.element = boxElement;
+    boxObject.hydrate();
     boxObject.worldTransform = { x: initialX, y: initialY };
 
     // Create dot object (with collider)
     dotObject = new BaseObject(engine, null);
+    dotObject.hydrate();
     dotObject.worldTransform = { x: initialX + dotX, y: initialY + dotY };
 
     // Add point collider at dot position
@@ -75,11 +86,12 @@
     boxObject.event.input.dragEnd = (_: dragEndProp) => {
         isDragging = false;
     };
-  });
+  }));
 
   onDestroy(() => {
-    if (boxObject) boxObject.destroy();
-    if (dotObject) dotObject.destroy();
+    releaseGestures?.();
+    if (boxObject) boxObject.destroy(false);
+    if (dotObject) dotObject.destroy(false);
   });
 
   // Calculate line from box center to dot

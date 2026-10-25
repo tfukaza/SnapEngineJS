@@ -22,17 +22,21 @@ useEngineEnvironment();
 
 function mountPair(engine: any) {
   const sourceNode = new NodeMirror(engine, null, { id: "n-src" });
+  sourceNode.hydrate();
   const targetNode = new NodeMirror(engine, null, { id: "n-tgt" });
+  targetNode.hydrate();
   const source = new ConnectorMirror(engine, sourceNode, {
     id: "out-1",
     name: "out",
     rules: { maxIncoming: 0 },
   });
+  source.hydrate();
   const target = new ConnectorMirror(engine, targetNode, {
     id: "in-1",
     name: "in",
     rules: { maxOutgoing: 0 },
   });
+  target.hydrate();
   return { sourceNode, targetNode, source, target };
 }
 
@@ -83,6 +87,7 @@ test("a settled line is preserved by stable id across endpoint retargets", () =>
     name: "in2",
     rules: { maxOutgoing: 0 },
   });
+  secondTarget.hydrate();
 
   handle.setCanonicalGraph({
     lines: [{ id: "line-a", fromConnectorId: "out-1", toConnectorId: "in-1" }],
@@ -100,11 +105,14 @@ test("a settled line is preserved by stable id across endpoint retargets", () =>
 
   // fromConnectorId change: the start connector is fixed at construction,
   // so the mirror is recreated under the same stable id.
-  const otherSource = new ConnectorMirror(
-    engine,
-    new NodeMirror(engine, null),
-    { id: "out-2", name: "out2", rules: { maxIncoming: 0 } },
-  );
+  const otherSourceParent = new NodeMirror(engine, null);
+  otherSourceParent.hydrate();
+  const otherSource = new ConnectorMirror(engine, otherSourceParent, {
+    id: "out-2",
+    name: "out2",
+    rules: { maxIncoming: 0 },
+  });
+  otherSource.hydrate();
   handle.setCanonicalGraph({
     lines: [{ id: "line-a", fromConnectorId: "out-2", toConnectorId: "in-2" }],
   });
@@ -120,11 +128,14 @@ test("rules violations leave records latent with structured diagnostics that cle
   const mirror = query(engine);
   const { target } = mountPair(engine);
   // A second source so two records target the same maxIncoming: 1 connector.
-  new ConnectorMirror(engine, new NodeMirror(engine, null), {
+  const secondSourceNode = new NodeMirror(engine, null);
+  secondSourceNode.hydrate();
+  const secondSource = new ConnectorMirror(engine, secondSourceNode, {
     id: "out-2",
     name: "out2",
     rules: { maxIncoming: 0 },
   });
+  secondSource.hydrate();
   expect(target.rules.maxIncoming).toBe(1);
 
   handle.setCanonicalGraph({
@@ -197,12 +208,15 @@ test("duplicate canonical ids and predicate vetoes surface as diagnostics", () =
 function gestureHarness() {
   const base = controlledHarness();
   const sourceNode = new NodeMirror(base.engine, null, { id: "n-src" });
+  sourceNode.hydrate();
   const targetNode = new NodeMirror(base.engine, null, { id: "n-tgt" });
+  targetNode.hydrate();
   const source = new ConnectorMirror(base.engine, sourceNode, {
     id: "out-1",
     name: "out",
     rules: { maxIncoming: 0 },
   });
+  source.hydrate();
   const target = new ConnectorMirror(base.engine, targetNode, {
     id: "in-1",
     name: "in",
@@ -211,6 +225,7 @@ function gestureHarness() {
     colliderRadius: 500,
     surfaceStrategies: [nearStrategy],
   });
+  target.hydrate();
   return { ...base, source, target };
 }
 
@@ -297,11 +312,14 @@ test("a full replace-oldest target yields one atomic replace request with no loc
     colliderRadius: 500,
     surfaceStrategies: [nearStrategy],
   });
-  const otherSource = new ConnectorMirror(
-    engine,
-    new NodeMirror(engine, null),
-    { id: "out-2", name: "out2", rules: { maxIncoming: 0 } },
-  );
+  const otherSourceParent = new NodeMirror(engine, null);
+  otherSourceParent.hydrate();
+  const otherSource = new ConnectorMirror(engine, otherSourceParent, {
+    id: "out-2",
+    name: "out2",
+    rules: { maxIncoming: 0 },
+  });
+  otherSource.hydrate();
 
   handle.setCanonicalGraph({
     lines: [{ id: "line-a", fromConnectorId: "out-2", toConnectorId: "in-1" }],
@@ -437,6 +455,7 @@ test("a gesture reconnect preserves the line's stable id and mirror", () => {
       },
     ],
   });
+  secondTarget.hydrate();
   // Restrict the first target to drops left of x=200 so the reconnect drop
   // at x=300 lands on in-2.
   target.updateConfig({
@@ -492,11 +511,14 @@ test("nested batches publish complete canonical graphs and recover after excepti
   ];
   handle.setCanonicalGraph({ lines });
   mountConnectedPair(engine);
-  new ConnectorMirror(engine, new NodeMirror(engine, null), {
+  const secondSourceNode = new NodeMirror(engine, null);
+  secondSourceNode.hydrate();
+  const secondSource = new ConnectorMirror(engine, secondSourceNode, {
     id: "out-2",
     name: "out2",
     rules: { maxIncoming: 0 },
   });
+  secondSource.hydrate();
   await Promise.resolve();
   expect(graph.lines()).toEqual([]);
   inner.end();

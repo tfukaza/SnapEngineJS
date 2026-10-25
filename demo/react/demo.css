@@ -1,4 +1,5 @@
 @import url("https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap");
+@import "../../css/super-pixel.css";
 
 /* Prevent text highlighting. Otherwise, texts in nodes will be highlighted when dragging. */
 * {
@@ -18,23 +19,23 @@ body {
   font-family: "Inter", sans-serif;
 }
 
-main.asset-base-react-demo {
+main.snapzap-react-demo {
   box-sizing: border-box;
   height: 100vh;
   padding: 32px;
   position: relative;
 }
 
-.asset-base-react-canvas {
+.snapzap-react-canvas {
   border: 1px solid #dbe3ee;
   height: 100%;
 }
 
-.asset-base-react-camera {
+.snapzap-react-camera {
   overflow: visible;
 }
 
-.asset-base-react-toolbar {
+.snapzap-react-toolbar {
   display: flex;
   gap: 8px;
   left: 48px;
@@ -43,7 +44,7 @@ main.asset-base-react-demo {
   z-index: 1200;
 }
 
-.asset-base-react-world {
+.snapzap-react-world {
   height: 100%;
   left: 50%;
   position: absolute;
@@ -51,7 +52,7 @@ main.asset-base-react-demo {
   width: 100%;
 }
 
-.asset-base-react-tile {
+.snapzap-react-tile {
   align-items: center;
   background: #fff;
   border: 2px solid #111827;
@@ -566,7 +567,7 @@ main.snapsort-react-demo {
 .website-core-demo .core-demo-card h2 {
   margin: 0 0 28px;
   color: rgba(38, 42, 48, 0.7);
-  font-family: "Bitcount Grid Single", "IBM Plex Mono", monospace;
+  font-family: "Super Pixel", "IBM Plex Mono", monospace;
   font-size: 28px;
   font-weight: 420;
   line-height: 1.1;
@@ -669,7 +670,7 @@ main.snapsort-react-demo {
   background: #ffffff;
   padding: 5px 10px 6px;
   color: #2e333a;
-  font-family: "Bitcount Grid Single", "IBM Plex Mono", monospace;
+  font-family: "Super Pixel", "IBM Plex Mono", monospace;
   font-size: 16px;
   font-weight: 440;
   line-height: 1.1;

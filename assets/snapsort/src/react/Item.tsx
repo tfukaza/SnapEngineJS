@@ -1,22 +1,30 @@
+"use client";
+import { mountObject } from "@snap-engine/core/internal";
+
+import {
+  RuntimeParentContext,
+  useObject,
+  useClientLayoutEffect,
+} from "@snap-engine/core/internal/react";
 import {
   createContext,
   forwardRef,
-  useCallback,
   useContext,
-  useEffect,
   useImperativeHandle,
   useRef,
   type HTMLAttributes,
   type ReactNode,
 } from "react";
 import { Item as ItemObject, type ItemMetadata } from "@snap-engine/snapsort";
-import { useSnapSortEngine } from "./Engine";
+import { useSnapEngine } from "@snap-engine/core/react";
 import { ContainerObjectContext } from "./Container";
 
 export const ItemObjectContext = createContext<ItemObject | null>(null);
 
-export interface ItemProps
-  extends Omit<HTMLAttributes<HTMLDivElement>, "children"> {
+export interface ItemProps extends Omit<
+  HTMLAttributes<HTMLDivElement>,
+  "children"
+> {
   children: ReactNode;
   className?: string;
   item?: ItemObject | null;
@@ -40,7 +48,7 @@ export const Item = forwardRef<ItemObject, ItemProps>(function SnapSortItem(
   },
   ref,
 ) {
-  const engine = useSnapSortEngine();
+  const engine = useSnapEngine();
   const container = useContext(ContainerObjectContext);
   const itemDomRef = useRef<HTMLDivElement>(null);
   const initial = useRef({
@@ -48,7 +56,6 @@ export const Item = forwardRef<ItemObject, ItemProps>(function SnapSortItem(
     itemId,
     ownsItem: providedItem == null,
   }).current;
-  const itemRef = useRef<ItemObject | null>(providedItem);
   if (!container) {
     throw new Error("SnapSort Item: must be rendered inside a Container.");
   }
@@ -70,93 +77,68 @@ export const Item = forwardRef<ItemObject, ItemProps>(function SnapSortItem(
       "SnapSort Item: `metadata.itemId` was removed. Pass `itemId` as its own prop instead.",
     );
   }
-  if (!itemRef.current) {
-    itemRef.current = new ItemObject(engine, null, {
-      itemId: initial.itemId,
-    });
-  }
-  const item = itemRef.current;
-  if (item.engine !== engine) {
-    throw new Error(
-      "SnapSort Item: the supplied `item` belongs to another Engine.",
-    );
-  }
-  if (!initial.ownsItem && item.parent !== container) {
-    throw new Error(
-      "SnapSort Item: the supplied `item` must already belong to the surrounding Container.",
-    );
-  }
-  if (!initial.ownsItem && item.itemId !== initial.itemId) {
-    throw new Error(
-      "SnapSort Item: the supplied `item` ID must exactly match the `itemId` prop.",
-    );
-  }
-  if (metadata !== undefined) {
-    item.metadata = metadata;
-  }
-  if (selected !== undefined) {
-    item.selected = selected;
-  }
+  const parent = container;
+  const item = useObject(
+    () =>
+      initial.item ??
+      new ItemObject(engine, parent, { itemId: initial.itemId }),
+  );
+  useClientLayoutEffect(() => {
+    if (!item) return;
+    if (metadata !== undefined) item.metadata = metadata;
+    if (selected !== undefined) item.selected = selected;
+  });
+  useClientLayoutEffect(
+    () =>
+      mountObject(
+        item,
+        container,
+        () => {
+          if (item.engine !== engine || item.itemId !== initial.itemId)
+            throw new Error(
+              "The supplied Item must match its Engine and itemId.",
+            );
+          if (!initial.ownsItem && item.parent !== parent)
+            throw new Error(
+              "The supplied Item must belong to its surrounding Container.",
+            );
+          item.element = itemDomRef.current!;
+          item.hydrate();
+          if (!parent.itemOrderedList.includes(item)) parent.attachItem(item);
 
-  useImperativeHandle(ref, () => item, [item]);
-
-  const setItemElement = useCallback(
-    (element: HTMLDivElement | null) => {
-      const previousElement = itemDomRef.current;
-      itemDomRef.current = element;
-      if (element) {
-        item.element = element;
-        if (
-          !initial.ownsItem &&
-          item.parent === container &&
-          !container.itemOrderedList.includes(item)
-        ) {
-          // Synchronize adopted ordering in the commit so drag-start handoff
-          // can use a fresh replacement before passive effects.
-          container.attachItem(item);
-        }
-      } else if (previousElement) {
-        item.detachElement(previousElement);
-      }
-    },
-    [container, item, initial],
+          return () => {
+            item.detachElement();
+          };
+        },
+        initial.ownsItem,
+        itemDomRef.current,
+      ),
+    [item, container],
   );
 
-  useEffect(() => {
-    if (initial.ownsItem && item.parent !== container) {
-      container.attachItem(item);
-    } else if (
-      item.parent === container &&
-      !container.itemOrderedList.includes(item)
-    ) {
-      container.attachItem(item);
-    }
-    return () => {
-      if (initial.ownsItem) {
-        item.destroy(false);
-      }
-    };
-  }, [container, item, initial]);
+  useImperativeHandle(ref, () => item!, [item]);
 
   return (
-    <ItemObjectContext.Provider value={item}>
-      <div
-        {...divProps}
-        ref={setItemElement}
-        className={`snapsort-item ${className}`.trim()}
-        data-snapsort-item-id={item.itemId}
-        style={{
-          alignItems: "center",
-          boxSizing: "border-box",
-          display: "flex",
-          flexDirection: "column",
-          justifyContent: "center",
-          padding: 4,
-          ...style,
-        }}
-      >
-        {children}
-      </div>
-    </ItemObjectContext.Provider>
+    <RuntimeParentContext.Provider value={item}>
+      <ItemObjectContext.Provider value={item}>
+        <div
+          {...divProps}
+          ref={itemDomRef}
+          className={`snapsort-item ${className}`.trim()}
+          data-snapsort-item-id={initial.itemId}
+          style={{
+            alignItems: "center",
+            boxSizing: "border-box",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "center",
+            padding: 4,
+            ...style,
+          }}
+        >
+          {children}
+        </div>
+      </ItemObjectContext.Provider>
+    </RuntimeParentContext.Provider>
   );
 });

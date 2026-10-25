@@ -158,6 +158,7 @@ test("itemId is required, non-empty, and immutable", () => {
     );
 
     const item = new Item(harness.engine, null, { itemId: "stable-item" });
+    item.hydrate();
     expect(item.itemId).toBe("stable-item");
     expect(Reflect.set(item, "itemId", "changed-item")).toBe(false);
     expect(item.itemId).toBe("stable-item");
@@ -173,6 +174,7 @@ test("itemId uniqueness is scoped to one independent root", () => {
     const conflictingItem = new Item(harness.engine, null, {
       itemId: "shared-id",
     });
+    conflictingItem.hydrate();
     expect(() => placeItemAt(firstRoot, conflictingItem, 0)).toThrow(
       'itemId "shared-id" must be unique within one root tree',
     );
@@ -258,6 +260,7 @@ test("framework replacement reconciles the committed Item object and order", () 
             event.beforeElement,
           );
           replacement.element = element;
+          replacement.hydrate();
         },
       },
     });

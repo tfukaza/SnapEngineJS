@@ -6,7 +6,7 @@ The `src/` directory contains the core SnapEngine library - a framework-agnostic
 
 **Package:** `@snap-engine/core`
 **Build output:** `dist/`
-**Build tool:** Vite with TypeScript
+**Build tool:** Bun with TypeScript declaration emission
 
 ## Directory Structure
 
@@ -17,6 +17,9 @@ src/
 ├── global.ts         # GlobalManager singleton
 ├── frame-controller.ts # Engine-owned frame callbacks
 ├── object.ts         # BaseObject & ElementObject
+├── svelte/           # Engine binding and context
+├── react/            # Engine binding and context
+├── internal/         # Unsupported cross-package binding lifecycle support
 ├── camera.ts         # Camera system
 ├── input.ts          # Input handling
 ├── collision.ts      # Collision detection (optional)
@@ -98,12 +101,19 @@ share SnapEngine's single animation-frame clock. Consumers obtain it from
 - Uses snapshot iteration; new callbacks begin on the next tick
 - Supports explicit unsubscribe and `AbortSignal` cleanup
 - Aborts all callbacks before Engine input teardown
-- Reports thrown errors and returned thenable rejections without starving later
-  callbacks
+- Retires the owning Engine on thrown errors or returned thenable rejections;
+  other Engines continue through the shared frame loop
 
 ### `object.ts`
 
 Core entity classes.
+
+All assets construct inert. `hydrate()` requires an active Engine and parent,
+acquires runtime resources, and rolls back partial activation on failure.
+`dehydrate()` releases dependents and resources while retaining authored state
+and DOM references. `destroy()` is terminal. Engine activation does not
+automatically activate public assets. Framework mount hooks activate bindings;
+an internal ordering fallback retries when an ancestor activates later.
 
 **BaseObject:**
 
@@ -111,10 +121,14 @@ Core entity classes.
 - Parent-child hierarchy
 - Event subscriptions
 - Render stage queueing
+- One idempotent `destroy()` template with guaranteed Core cleanup; subclasses
+  release terminal resources through `destroyResources()` before deactivation
+- `hydrateResources()` / `dehydrateResources()` own reversible runtime work
 
 **ElementObject:**
 
 - Extends BaseObject
+- DOM assignment records the host without activating it; replacement deactivates
 - DOM element management
 - DOM property caching
 - Transform modes
@@ -152,13 +166,12 @@ Unified input handling.
 
 - Container-level events
 - Mouse and touch normalization
-- Drag gesture detection
+- Optional recognizer installation through `input.use(...)` and shared asset acquisition through `input.acquire(...)`
 - Object DOM ownership lookup
 - Native pointer capture for DOM-backed owners
 - Logical capture for untrusted constructed pointer streams only when native
   capture rejects with `NotFoundError`
-- Drag `handoffTo(...)` for capture/owner transfer and pinch `handoffTo(...)`
-  for pinch-recipient transfer while each pointer retains its origin capture
+- Generic native capture/owner-transfer primitives used by optional gestures
 - Targeted leaf-to-root object bubbling followed by global fan-out
 
 **Event types:**
@@ -168,6 +181,18 @@ Unified input handling.
 - mouseWheel
 - dragStart, drag, dragEnd
 - pinchStart, pinch, pinchEnd
+- swipe
+
+### `gestures.ts`
+
+Optional `@snap-engine/core/gestures` entry: drag, pinch, and swipe recognition.
+Object groups require the same starting owner; global groups span unclaimed
+contacts across objects. Targeted recognition runs before global recognition.
+Contact-count transitions cancel derived sessions without cancelling raw input.
+Gesture capture is shared across scopes. Assets acquire and release their own
+references; application configurations must precede asset defaults.
+Engine-wide callbacks use `engine.event.global`; objects retain
+`event.input` and `event.global`. Virtual pointers are deferred.
 
 ### `geometry.ts`
 

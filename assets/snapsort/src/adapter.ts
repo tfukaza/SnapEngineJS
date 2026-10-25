@@ -177,6 +177,7 @@ function createVanillaCallbacks(
       ghost,
     });
     ghost.ghostItem.element = element;
+    ghost.ghostItem.hydrate();
     return element;
   };
 

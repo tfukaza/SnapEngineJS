@@ -9,7 +9,8 @@ frameworkKey: node
 
 `NodeMirror` owns a node's position, selection, resize behavior, and
 connectors. Construct it with `new NodeMirror(engine, parent, config)`, assign
-its committed element, then call `remeasureDomGeometry()`.
+its committed element, then call `hydrate()` and `remeasureDomGeometry()`.
+The Engine and parent must already be active.
 
 `NodeConfig` accepts `id` (stable domain identity — minted when omitted;
 supply it for persistence), `minWidth`, `minHeight`, `metadata`, `callbacks`,

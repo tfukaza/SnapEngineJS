@@ -1,12 +1,5 @@
-import {
-  Container,
-  ContainerObjectContext,
-  Engine,
-  Ghost,
-  Handle,
-  Item,
-  useSnapSortEngine,
-} from "@snap-engine/snapsort/react";
+import { Engine, useSnapEngine } from "@snap-engine/core/react";
+import { Container, ContainerObjectContext, Ghost, Handle, Item } from "@snap-engine/snapsort/react";
 import { defaultAnimations, Item as CoreItem } from "@snap-engine/snapsort";
 import {
   prioritizeIntersectingContainer,
@@ -51,7 +44,7 @@ function DemoItem({ children, className = "demo-item", itemId, metadata, ...prop
 }
 
 function ItemApiEntries() {
-  const engine = useSnapSortEngine();
+  const engine = useSnapEngine();
   const container = useContext(ContainerObjectContext);
   const adoptedItemRef = useRef(null);
   const adoptedIdentityRef = useRef(false);
