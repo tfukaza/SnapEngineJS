@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["tests/fixtures/react/**/*", "tests/fixtures/svelte/**/*", "tests/fixtures/shared/**/*"],
+  "exclude": []
+}

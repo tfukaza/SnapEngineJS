@@ -21,7 +21,7 @@ export const BROWSERS = {
 } as const;
 export type BrowserName = keyof typeof BROWSERS;
 
-export type FrameworkName = "svelte" | "react";
+export type FrameworkName = "svelte" | "react" | "solid";
 
 function port(envName: string, fallback: number): number {
   return Number(process.env[envName] ?? fallback);
@@ -29,6 +29,9 @@ function port(envName: string, fallback: number): number {
 
 /** Every dev server port used by the e2e suites; each is unique. */
 export const PORTS = {
+  adapterSolid: port("SOLID_E2E_PORT", 3045),
+  adapterSvelte: port("ADAPTER_SVELTE_E2E_PORT", 3046),
+  adapterReact: port("ADAPTER_REACT_E2E_PORT", 3047),
   core: port("CORE_E2E_PORT", 3040),
   snapzapSvelte: port("SNAPZAP_SVELTE_E2E_PORT", 3041),
   snapzapReact: port("SNAPZAP_REACT_E2E_PORT", 3042),
@@ -60,5 +63,13 @@ export function demoServer(framework: FrameworkName, serverPort: number) {
     url: baseURL(serverPort),
     reuseExistingServer: false,
     timeout: 30_000,
+  };
+}
+
+/** Serves native framework fixtures for the identical adapter contract matrix. */
+export function adapterServer(framework: FrameworkName, serverPort: number) {
+  return {
+    ...demoServer(framework, serverPort),
+    command: `bun scripts/demo-server.ts ${framework} ${serverPort} adapters`,
   };
 }

@@ -9,7 +9,7 @@ await rm(outdir, { recursive: true, force: true });
 
 const result = await Bun.build({
   entrypoints: Object.entries(manifest.exports)
-    .filter(([name]) => !name.includes("svelte"))
+    .filter(([name]) => !name.includes("svelte") && !name.includes("solid"))
     .map(([, entry]) => resolve(root, entry.import)),
   outdir,
   target: "browser",
@@ -31,7 +31,7 @@ if (config.error)
     ts.flattenDiagnosticMessageText(config.error.messageText, "\n"),
   );
 const parsed = ts.parseJsonConfigFileContent(
-  { ...config.config, include: ["src"], exclude: [] },
+  { ...config.config, include: ["src"], exclude: ["src/solid/**"] },
   ts.sys,
   root,
   {
@@ -59,6 +59,37 @@ if (diagnostics.length > 0 || emitted.emitSkipped) {
   );
   process.exit(1);
 }
+const solidConfig = ts.parseJsonConfigFileContent(
+  { ...config.config, include: ["src/solid"], exclude: [] },
+  ts.sys,
+  root,
+  {
+    jsx: ts.JsxEmit.Preserve,
+    jsxImportSource: "solid-js",
+    declaration: true,
+    declarationMap: false,
+    emitDeclarationOnly: true,
+    outDir: outdir,
+    rootDir: resolve(root, "src"),
+  },
+);
+const solidProgram = ts.createProgram(
+  solidConfig.fileNames,
+  solidConfig.options,
+);
+const solidEmission = solidProgram.emit();
+const solidDiagnostics = [
+  ...ts.getPreEmitDiagnostics(solidProgram),
+  ...solidEmission.diagnostics,
+];
+if (solidDiagnostics.length || solidEmission.emitSkipped)
+  throw new Error(
+    ts.formatDiagnosticsWithColorAndContext(solidDiagnostics, {
+      getCanonicalFileName: (file) => file,
+      getCurrentDirectory: () => root,
+      getNewLine: () => "\n",
+    }),
+  );
 console.log(
   `Built ${Object.keys(manifest.exports).length} core entrypoints and declarations.`,
 );

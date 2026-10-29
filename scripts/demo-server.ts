@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { createServer, type Plugin } from "vite";
 import { svelte, vitePreprocess } from "@sveltejs/vite-plugin-svelte";
+import solid from "vite-plugin-solid";
 import react from "@vitejs/plugin-react";
 import manifest from "../package.json";
 
@@ -8,23 +9,24 @@ const [framework, portArgument = "3001", mode = "development"] =
   process.argv.slice(2);
 const port = Number(portArgument);
 if (
-  !["vanilla", "svelte", "react"].includes(framework ?? "") ||
+  !["vanilla", "svelte", "react", "solid"].includes(framework ?? "") ||
   !Number.isInteger(port) ||
   port < 1 ||
   port > 65535 ||
-  !["development", "acceptance"].includes(mode)
+  !["development", "acceptance", "adapters"].includes(mode)
 ) {
   throw new Error(
-    "Usage: bun scripts/demo-server.ts <vanilla|svelte|react> [port] [development|acceptance]",
+    "Usage: bun scripts/demo-server.ts <vanilla|svelte|react|solid> [port] [development|acceptance]",
   );
 }
 
 const root = resolve(import.meta.dir, "..");
-const acceptance = mode === "acceptance";
+const acceptance = mode !== "development";
 const plugins = [];
 if (framework === "svelte")
   plugins.push(svelte({ configFile: false, preprocess: vitePreprocess() }));
 if (framework === "react") plugins.push(react());
+if (framework === "solid") plugins.push(solid({ ssr: true }));
 
 // The fixed fixture endpoint exercises the same source in server and browser builds.
 if (framework !== "vanilla") {
@@ -37,7 +39,7 @@ if (framework !== "vanilla") {
           const entry =
             pathname === "/failure-vanilla"
               ? `/@fs${root}/demo/shared/failure-vanilla.ts`
-              : `/src/failure/client.${framework === "react" ? "tsx" : "ts"}`;
+              : `/src/failure/client.${framework === "react" || framework === "solid" ? "tsx" : "ts"}`;
           try {
             const html = await vite.transformIndexHtml(
               pathname,
@@ -52,16 +54,17 @@ if (framework !== "vanilla") {
         }
         if (pathname !== "/ssr") return next();
         try {
-          const extension = framework === "react" ? "tsx" : "ts";
+          const extension =
+            framework === "react" || framework === "solid" ? "tsx" : "ts";
           const fixture = await vite.ssrLoadModule(
             `/src/ssr/server.${extension}`,
           );
           const body = fixture.renderFixture(request.url);
           const html = await vite.transformIndexHtml(
             "/ssr",
-            `<!doctype html><html><head></head><body><div id="ssr-root">${body}</div><script type="module" src="/src/ssr/client.${extension}"></script></body></html>`,
+            `<!doctype html><html><head><meta charset="utf-8"></head><body><div id="ssr-root">${body}</div><script type="module" src="/src/ssr/client.${extension}"></script></body></html>`,
           );
-          response.setHeader("Content-Type", "text/html");
+          response.setHeader("Content-Type", "text/html; charset=utf-8");
           response.end(html);
         } catch (error) {
           next(error);
@@ -73,7 +76,10 @@ if (framework !== "vanilla") {
 }
 
 const server = await createServer({
-  root: resolve(root, "demo", framework),
+  root:
+    framework === "solid" || mode === "adapters"
+      ? resolve(root, "tests/fixtures", framework)
+      : resolve(root, "demo", framework),
   configFile: false,
   plugins,
   resolve: {

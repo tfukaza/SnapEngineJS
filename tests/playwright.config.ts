@@ -4,11 +4,26 @@ import {
   PORTS,
   baseURL,
   demoServer,
+  adapterServer,
   sharedUse,
 } from "./e2e/shared/servers";
 
 const suites = ["core", "snapzap", "snapline", "snapsort"] as const;
 type Suite = (typeof suites)[number];
+const adapterSelection = process.env.E2E_ADAPTERS;
+const adapterFrameworks = (["svelte", "react", "solid"] as const).filter(
+  (framework) =>
+    !adapterSelection ||
+    adapterSelection === "all" ||
+    adapterSelection === framework,
+);
+if (adapterSelection && !adapterFrameworks.length)
+  throw new Error(`Unknown E2E_ADAPTERS: ${adapterSelection}`);
+const adapterPorts = {
+  svelte: PORTS.adapterSvelte,
+  react: PORTS.adapterReact,
+  solid: PORTS.adapterSolid,
+};
 const requestedSuite = process.env.E2E_SUITE;
 if (requestedSuite && !suites.some((suite) => suite === requestedSuite)) {
   throw new Error(`Unknown E2E_SUITE: ${requestedSuite}`);
@@ -24,6 +39,7 @@ function projectsFor(suite: Suite): PlaywrightTestProject[] {
     return (["chromium", "firefox", "webkit"] as const).map((browser) => ({
       name: `core-${browser}`,
       testDir,
+      testIgnore: ["**/*.adapters.spec.ts"],
       use: {
         ...BROWSERS[browser],
         baseURL: baseURL(PORTS.core),
@@ -43,7 +59,7 @@ function projectsFor(suite: Suite): PlaywrightTestProject[] {
     {
       name: `${suite}-svelte-chromium`,
       testDir,
-      testIgnore: ["**/*.react.spec.ts"],
+      testIgnore: ["**/*.react.spec.ts", "**/*.adapters.spec.ts"],
       use: { ...BROWSERS.chromium, viewport, baseURL: baseURL(ports[0]) },
     },
     {
@@ -51,7 +67,7 @@ function projectsFor(suite: Suite): PlaywrightTestProject[] {
       testDir,
       ...(suite === "snapline"
         ? { testMatch: ["**/*.react.spec.ts"] }
-        : { testIgnore: ["**/*.svelte.spec.ts"] }),
+        : { testIgnore: ["**/*.svelte.spec.ts", "**/*.adapters.spec.ts"] }),
       use: { ...BROWSERS.chromium, viewport, baseURL: baseURL(ports[1]) },
     },
   ];
@@ -61,7 +77,7 @@ function projectsFor(suite: Suite): PlaywrightTestProject[] {
         name: `snapsort-svelte-${browser}`,
         testDir,
         grep: /@layout/,
-        testIgnore: ["**/*.react.spec.ts"],
+        testIgnore: ["**/*.react.spec.ts", "**/*.adapters.spec.ts"],
         use: { ...BROWSERS[browser], viewport, baseURL: baseURL(ports[0]) },
       });
     }
@@ -95,15 +111,33 @@ function serversFor(suite: Suite) {
 export default defineConfig({
   outputDir: "../test-results",
   fullyParallel: false,
-  workers: 1,
+  // Parallelize files conservatively so frame-sampled gestures retain CPU time.
+  workers: 2,
   retries: 0,
   reporter: [["list"]],
   use: sharedUse,
   projects: selectedSuites.flatMap((suite) =>
-    projectsFor(suite).map((project) => ({
+    [
+      ...(adapterSelection ? [] : projectsFor(suite)),
+      ...adapterFrameworks.map((framework) => ({
+        name: `${suite}-${framework}-adapters-chromium`,
+        testDir: `./e2e/${suite}`,
+        testMatch: ["**/*.adapters.spec.ts"],
+        use: {
+          ...BROWSERS.chromium,
+          baseURL: baseURL(adapterPorts[framework]),
+          viewport: { width: 1280, height: 900 },
+        },
+      })),
+    ].map((project) => ({
       ...project,
       outputDir: `../test-results/${suite}/${project.name}`,
     })),
   ),
-  webServer: selectedSuites.flatMap(serversFor),
+  webServer: [
+    ...(adapterSelection ? [] : selectedSuites.flatMap(serversFor)),
+    ...adapterFrameworks.map((framework) =>
+      adapterServer(framework, adapterPorts[framework]),
+    ),
+  ],
 });

@@ -285,7 +285,7 @@ function validateUnifiedPackage({
     "utf8",
   );
   if (
-    /(?:from\s+|import\s*\()\s*["']\.\/(?:react|svelte)(?:\/|["'])/.test(
+    /(?:from\s+|import\s*\()\s*["']\.\/(?:react|svelte|solid)(?:\/|["'])/.test(
       rootEntry,
     )
   ) {
@@ -308,8 +308,9 @@ validateUnifiedPackage({
     ".": "./src/index.ts",
     "./svelte": "./src/svelte/index.ts",
     "./react": "./src/react/index.ts",
+    "./solid": "./src/solid/index.ts",
   },
-  frameworkPeers: ["react", "svelte"],
+  frameworkPeers: ["react", "svelte", "solid-js"],
   retiredPackages: [],
 });
 
@@ -323,9 +324,10 @@ validateUnifiedPackage({
     "./svelte": "./src/svelte/index.ts",
     "./svelte/*.svelte": "./src/svelte/*.svelte",
     "./react": "./src/react/index.ts",
+    "./solid": "./src/solid/index.ts",
     "./react/*": "./src/react/*.tsx",
   },
-  frameworkPeers: ["react", "react-dom", "svelte"],
+  frameworkPeers: ["react", "react-dom", "svelte", "solid-js"],
   retiredPackages: [
     "@snap-engine/snapsort-react",
     "@snap-engine/snapsort-svelte",
@@ -340,9 +342,10 @@ validateUnifiedPackage({
     "./svelte": "./src/svelte/index.ts",
     "./svelte/*.svelte": "./src/svelte/*.svelte",
     "./react": "./src/react/index.ts",
+    "./solid": "./src/solid/index.ts",
     "./react/*": "./src/react/*.tsx",
   },
-  frameworkPeers: ["react", "react-dom", "svelte"],
+  frameworkPeers: ["react", "react-dom", "svelte", "solid-js"],
   retiredPackages: [
     "@snap-engine/snapline-react",
     "@snap-engine/snapline-svelte",

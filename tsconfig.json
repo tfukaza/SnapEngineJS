@@ -111,6 +111,21 @@
       ],
       "@snap-engine/snapzap/react": [
         "./assets/snapzap/src/react/index.ts"
+      ],
+      "@snap-engine/core/solid": [
+        "./src/solid/index.ts"
+      ],
+      "@snap-engine/snapzap/solid": [
+        "./assets/snapzap/src/solid/index.ts"
+      ],
+      "@snap-engine/snapsort/solid": [
+        "./assets/snapsort/src/solid/index.ts"
+      ],
+      "@snap-engine/snapline/solid": [
+        "./assets/snapline/src/solid/index.ts"
+      ],
+      "@snap-engine/core/internal/solid": [
+        "./src/solid/internal.ts"
       ]
     },
     "jsx": "react-jsx",
@@ -126,6 +141,9 @@
     "scripts/**/*.ts"
   ],
   "exclude": [
-    "tests/types/**"
+    "tests/types/**",
+    "src/solid/**",
+    "assets/*/src/solid/**",
+    "tests/fixtures/solid/**"
   ]
 }

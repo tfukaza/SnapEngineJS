@@ -60,6 +60,14 @@
     "./internal/svelte": {
       "types": "./src/svelte/internal.ts",
       "import": "./src/svelte/internal.ts"
+    },
+    "./solid": {
+      "types": "./src/solid/index.ts",
+      "import": "./src/solid/index.ts"
+    },
+    "./internal/solid": {
+      "types": "./src/solid/internal.ts",
+      "import": "./src/solid/internal.ts"
     }
   },
   "files": [
@@ -104,11 +112,15 @@
     "check:snapsort-api": "tsc -p tests/types/tsconfig.snapsort-api.json",
     "validate:packages": "bun scripts/validate-packages.mjs",
     "check:website": "bun run --cwd website --bun check",
-    "check:adapters": "svelte-check --tsconfig tsconfig.adapters.json && svelte-check --tsconfig assets/snapzap/tsconfig.json && svelte-check --tsconfig assets/snapsort/tsconfig.json && svelte-check --tsconfig assets/snapline/tsconfig.json",
+    "check:adapters": "svelte-check --tsconfig tsconfig.adapters.json && svelte-check --tsconfig assets/snapzap/tsconfig.json && svelte-check --tsconfig assets/snapsort/tsconfig.json && svelte-check --tsconfig assets/snapline/tsconfig.json && bun run check:solid && bun run check:adapter-fixtures",
     "typecheck": "tsc --noEmit",
     "ci": "bun run validate:packages && bun run check:snapsort-api && bun run check:runtime-api && bun test && bun run typecheck && bun run lint && bun run check:adapters && bun run check:website && bun run build && bun run build:website",
     "prepublishOnly": "bun run lint",
-    "check:runtime-api": "tsc -p tests/types/tsconfig.runtime-query.json"
+    "check:runtime-api": "tsc -p tests/types/tsconfig.runtime-query.json",
+    "check:solid": "tsc -p tsconfig.solid.json --noEmit",
+    "test:solid": "E2E_ADAPTERS=solid playwright test --config tests/playwright.config.ts",
+    "test:adapters": "E2E_ADAPTERS=all playwright test --config tests/playwright.config.ts",
+    "check:adapter-fixtures": "svelte-check --tsconfig tsconfig.adapter-fixtures.json"
   },
   "keywords": [
     "ui",
@@ -150,18 +162,24 @@
     "svelte": "^5.0.0",
     "svelte-check": "^4.7.3",
     "typescript": "^5.5.3",
-    "vite": "^6.0.0"
+    "vite": "^6.0.0",
+    "solid-js": "^1.9.17",
+    "vite-plugin-solid": "^2.11.14"
   },
   "packageManager": "bun@1.4.4-canary.20261023.1",
   "peerDependencies": {
     "react": "^18.0.0 || ^19.0.0",
-    "svelte": "^5.0.0"
+    "svelte": "^5.0.0",
+    "solid-js": "^1.9.17"
   },
   "peerDependenciesMeta": {
     "react": {
       "optional": true
     },
     "svelte": {
+      "optional": true
+    },
+    "solid-js": {
       "optional": true
     }
   }
