@@ -1,6 +1,6 @@
 # Project roadmap
 
-Reconciled against the working tree on 2026-10-25. This is the canonical list
+Reconciled against the working tree on 2026-10-27. This is the canonical list
 of open work. Design documents explain contracts and proposals; they do not
 maintain parallel task lists or authorize deferred implementation.
 
@@ -12,25 +12,28 @@ maintain parallel task lists or authorize deferred implementation.
       default to zero; stylesheet minimums can make north/west resize anchors
       drift. Decide between computed CSS defaults and post-gesture geometry
       reconciliation before changing the contract.
-- [ ] Review connector responsibilities, adapter symmetry, callback tense, and
-      snapshot naming in SnapLine. Separate genuine improvements from stale
+- [ ] Finish reviewing connector responsibilities, adapter symmetry, and
+      callback tense in SnapLine. State/controller and snapshot naming have
+      already been standardized. Separate remaining improvements from stale
       findings about removed virtual connector surfaces and old package paths.
 - [ ] Choose SnapLine's public type exports deliberately rather than exporting
-      every internal declaration. Preserve the supported public contract until
-      a specific API change is approved.
+      every internal declaration. Explicit export lists are already in place;
+      the remaining work is reviewing which types belong to the supported
+      public contract before approving any further API change.
 - [ ] Consider moving duplicate placement input policy from the framework
       wrappers into PlacementController, keeping DOM listener ownership in the
       adapters.
-- [ ] Broaden lint and direct type-check coverage of asset implementations.
-      The current lint gate covers Core and SnapLine; other asset code is checked
-      through the adapter/consumer checks. Resolve existing lint findings before
-      expanding the gate.
+- [ ] Broaden lint coverage of asset implementations. The current lint gate
+      covers Core and SnapLine; SnapSort and SnapZap remain outside it.
+      Package-level source type checks are already included in CI through
+      `check:adapters`. Resolve existing lint findings before expanding the gate.
 - [ ] Review the insertion demo's animation quality; simplify its presentation
       if needed without changing placement semantics.
 - [ ] Verify package release communication and npm deprecations for the unified
       framework subpaths using the release procedure in [AGENTS.md](AGENTS.md).
       Deprecating old packages is a separate registry operation after release
-      verification, not an automatic consequence of this cleanup.
+      verification, not an automatic consequence of this cleanup. Registry
+      publication and deprecation status were not verified in this audit.
 
 ## Engine backlog
 
@@ -47,10 +50,29 @@ maintain parallel task lists or authorize deferred implementation.
 
 ## SnapSort backlog
 
+- [ ] Review SnapSort docs one page at a time, following Learn then Develop.
+      Verify snippets against the implementation and plan API or naming changes
+      when each mismatch is found; keep runtime contract changes deliberate.
+      The Quickstart callback/helper review and its implementation are complete;
+      the full page-by-page review remains open.
+- [ ] Complete dedicated Develop references for the framework-neutral Container/Item API,
+      sort-state helpers, insertion geometry, Handle, and keyboard controller.
+      Overview guidance and examples embedded in component pages already exist;
+      they do not yet form a complete shared API reference.
+      Decide how shared APIs and framework component pages should be grouped;
+      review the current React-only overview and names such as
+      `defaultAnimations` (an opt-in preset) and `Standard Callbacks` (drop policies).
+- [ ] Migrate the retained, hidden `docs/snapsort/03_examples` content: keep basic
+      recipes as learning examples and move complete interfaces and advanced
+      session examples into a future gallery. Review the commented-out advanced
+      session draft before publishing it.
 - [ ] Design mixed candidate-selection algorithms within one tree: nested
       priorities, algorithm boundaries, and ghost placement need explicit rules.
 - [ ] Clarify insertItemAt and index conventions before any API change; do not
       silently change live versus pre-move indices in existing callbacks.
+      The callback/helper cutover preserved and tested the current pre-removal
+      destination convention for programmatic moves; the broader API and
+      documentation decision remains open.
 - [ ] Decide whether detached Items may be rehomed between independent roots.
       The old scratch review raised this as a contract question; current
       cross-root guards must not be removed based on that historical note.
@@ -65,13 +87,13 @@ maintain parallel task lists or authorize deferred implementation.
 
 ## SnapLine backlog
 
-- [ ] Resolve and schedule the [NodeGraph composition proposal](docs/snapline/design/nodegraph-composition.md):
-      graph containers, named topology commands, history, and graph-scoped
-      composition. Keep its unresolved interfaces unimplemented until their
-      decisions are complete. SSR presentation and graph-owned line rendering
-      are implemented through ControlledGraph.
+- [ ] Design whole nodes positioned by SnapSort, CSS, or another external layout
+      only when a concrete use case needs it. Keep callback/scheduled-geometry
+      seams available; ordinary SnapLine nodes remain engine-positioned without
+      edit/view or geometry ownership modes.
 - [ ] Consider direction-neutral connector interactions where callbacks choose
       create/reconnect/no-op semantics instead of inferred connector roles.
+      Also need additional callbacks to decide handling for connectors with multiple lines.
 - [ ] Add a maintained worked example and browser coverage for spawning a node
       after an empty-space line drop. Unit behavior already covers the outcome;
       the remaining work is the complete application workflow.
@@ -82,6 +104,32 @@ maintain parallel task lists or authorize deferred implementation.
       whether hitboxes should exist only during line drags.
 
 ## Implemented references
+
+- [SnapLine NodeGraph composition](docs/snapline/design/nodegraph-composition.md):
+  explicit graph scopes, component-declared lines, synchronous named render
+  handlers, stable keyed rendering, and committed geometry capture/restore.
+  The cutover includes both framework bindings, application-owned history,
+  retained custom rendering, and SSR. CI and the complete browser acceptance
+  matrix passed; whole-node external layout remains a separate backlog item.
+
+- [SnapSort documentation organization](docs/snapsort/02_develop/01_index.mdx):
+  Learn combines the former introduction and guides; Develop replaces reference.
+  The old examples remain available at their direct URLs but are hidden from
+  navigation and discovery. Their content migration remains in the backlog.
+
+- [SnapSort state ownership](docs/snapsort/design/current-architecture.md):
+  explicit `onItemMove` and unified `onGhostChange` callbacks, optional
+  `SortTree` / `applySortChange` helpers, and synchronous adapter commits.
+  The `createSortEntry`, `createSortEntries`, and `createSortTree` names replace
+  their former render-state names throughout code, docs, demos, and tests.
+
+- [Asset source type checks](package.json): CI's `check:adapters` checks Core
+  bindings and each asset's source through its own TypeScript configuration,
+  including Svelte and React bindings. Expanding lint is a separate open task.
+
+- [SnapLine minimap](docs/snapline/reference/vanilla/minimap.mdx): stable node-bound
+  fitting, gesture-held projection, canvas rendering, and Svelte/React bindings.
+  Core camera callbacks support lifecycle-managed view observation.
 
 Completed phase histories and stale file-review checklists have been removed.
 Current behavior and continuing decisions live in:
@@ -94,17 +142,17 @@ Current behavior and continuing decisions live in:
 - [SSR and hydration](docs/snapengine/design/ssr-hydration-plan.md): inert Core
   construction, automatic/manual client activation, server-rendered SnapZap
   and SnapSort content, positioned SnapLine nodes, and optional saved line
-  geometry. ControlledGraph owns the retained line layer in both frameworks.
-  [Camera startup](docs/snapengine/reference/camera.mdx) supports stable centered
+  geometry. NodeGraph composition preserves application-keyed retained line rendering.
+  [Camera startup](docs/snapengine/develop/camera.mdx) supports stable centered
   and top-left world origins through activation.
 
-- [Engine failure isolation](docs/snapengine/reference/engine.mdx#runtime-failure-isolation):
+- [Engine failure isolation](docs/snapengine/develop/engine.mdx#runtime-failure-isolation):
   terminal per-engine runtime boundaries, application-visible failure state,
   framework-owned canvas fallbacks, and centralized idempotent object disposal.
   Retirement releases pending task waits; diagnostic failures cannot interrupt
   cleanup, and fallbacks preserve padded, content-sized canvas dimensions.
 
-- [Shared geometry evaluation](docs/snapengine/reference/layout.mdx#geometry-ownership):
+- [Shared geometry evaluation](docs/snapengine/develop/layout.mdx#geometry-ownership):
   objects, collision, and layout already share geometry types and pure
   calculations. DOM measurements, current collider bounds, and simulated layout
   results retain distinct ownership and lifetimes; no additional interface or
@@ -115,8 +163,11 @@ Current behavior and continuing decisions live in:
 - [SnapLine architecture](docs/snapline/design/current-architecture.md),
   [ownership specification](docs/snapline/design/ownership-specification.md), and
   [migration reference](docs/snapline/design/migration-notes.md).
+  Graph entities use `*State`, tools use `*Controller`, and runtime observations
+  use `snapshot`, `geometrySnapshot`, and `viewSnapshot`; the naming cutover is
+  implemented in both framework bindings.
 
 The completed simplification work includes root-owned framework transactions,
 ghost identity/cleanup, layout simulation in Core, native pointer capture and
-handoff, collision point queries, and controlled SnapLine topology. Recheck
+handoff, collision point queries, and component-declared SnapLine topology. Recheck
 source and behavioral coverage before reviving a historical audit finding.

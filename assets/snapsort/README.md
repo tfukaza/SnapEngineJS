@@ -28,7 +28,7 @@ their bindings from `@snap-engine/snapsort/svelte` or
 - Event types: `ItemInsertEvent`, `ItemRemoveEvent`, `ItemMoveEvent`, `ItemSwapEvent`, `GhostCreateEvent`, `GhostInsertEvent`, `GhostMoveEvent`, `GhostRemoveEvent`, `DragStartEvent`, `DragEndEvent`, `DropTargetChangeEvent`, `DropPriorityEvent`, `ItemHitboxEvent`, `VisualGeometryInvalidationEvent`, `DragLocation`
 - `DROP_REJECT_PRIORITY` - the `-1` effective priority that rejects a destination
 - Ghost and insertion render state: `GhostState`, `InsertionMarkerState`, `InsertionGapSegment`, and `InsertionMarkerNeighbor`
-- Framework render state: `RenderEntry`, `RenderTree`, `RenderTreeEvent`, `createRenderEntry`, `createRenderEntries`, `createRenderTree`, and `reduceRenderTree`
+- Framework render state: `SortEntry`, `SortTree`, `SortChange`, `createSortEntry`, `createSortEntries`, `createSortTree`, and `applySortChange`
 - Insertion presentation: `InsertionMarkerRectOptions`, `insertionMarkerRect`, `toContainerLocalRect`, and `stockInsertionMarkerRectOptions`
 - Geometry values (`Rect`, `Circle`, `Point`) use the shared types from `@snap-engine/core/geometry`
 - `createVanillaAdapter` and `CreateVanillaAdapterOptions`
@@ -56,9 +56,9 @@ means creating a replacement object. IDs are unique across one independent
 SnapSort root, including nested containers and live ghosts; separate roots may
 reuse the same IDs.
 
-RenderTree reducers use that identity to locate nested logical trees. The root
-component itself must stay mounted for the lifetime of its RenderTree state.
-If the root is destroyed, discard that state and create a fresh RenderTree for
+SortTree helpers use that identity to locate nested logical trees. The root
+component itself must stay mounted for the lifetime of its SortTree state.
+If the root is destroyed, discard that state and create a fresh SortTree for
 the replacement root.
 
 ## Drop policy
@@ -164,7 +164,7 @@ second insert/remove event back into the state that already made the decision.
 
 ## Framework-owned render state
 
-`RenderTree` is an optional immutable scaffold for one independent SnapSort
+`SortTree` is an optional immutable scaffold for one independent SnapSort
 root. Its `entries` contain ordinary application values and transient ghosts
 in render order. Every ordinary entry has one required `itemId`; a non-null
 `childTree` means that entry renders as a nested `Container`, while a null
@@ -172,7 +172,7 @@ in render order. Every ordinary entry has one required `itemId`; a non-null
 sortable Item and must not be wrapped in another Item. Keep an empty child tree
 mounted when it should remain a valid drop destination.
 
-`reduceRenderTree` routes nested Containers by their required `itemId` and
+`applySortChange` routes nested Containers by their required `itemId` and
 applies SnapSort-originated item moves, swaps, removals, and all three ghost
 lifecycle events across the complete tree. It intentionally excludes
 `ItemInsertEvent`, because a core Item cannot manufacture an application value.
@@ -183,28 +183,26 @@ callbacks themselves.
 
 ```ts
 import {
-  createRenderEntries,
-  createRenderTree,
-  reduceRenderTree,
+  createSortEntries,
+  createSortTree,
+  applySortChange,
   type ContainerCallbacks,
-  type RenderTreeEvent,
+  type SortChange,
 } from "@snap-engine/snapsort";
 
 let tasks = $state.raw(
-  createRenderTree(createRenderEntries(initialTasks, (task) => task.id)),
+  createSortTree(createSortEntries(initialTasks, (task) => task.id)),
 );
 
-const applyRenderEvent = (event: RenderTreeEvent) => {
-  tasks = reduceRenderTree(tasks, event);
+const applyChange = (event: SortChange) => {
+  tasks = applySortChange(tasks, event);
 };
 
 const callbacks = {
-  onItemMove: applyRenderEvent,
-  onItemRemove: applyRenderEvent,
-  onItemSwap: applyRenderEvent,
-  onGhostInsert: applyRenderEvent,
-  onGhostMove: applyRenderEvent,
-  onGhostRemove: applyRenderEvent,
+  onItemMove: applyChange,
+  onItemRemove: applyChange,
+  onItemSwap: applyChange,
+  onGhostChange: applyChange,
 } satisfies ContainerCallbacks;
 ```
 
@@ -268,14 +266,37 @@ pointer Y for a column and pointer X for a row. Cross-axis center distance does
 not affect this primary rank.
 
 When candidates have the same main-axis distance, SnapSort compares the
-virtual dragged item's leading cross-axis edge with the leading edges of each
-candidate's adjacent item rectangles. The virtual rectangle preserves the
-initial pointer-to-item grab offset. Stable tree traversal order breaks any
-remaining tie, including candidates without neighbors. Default insertion has
-no implicit depth preference; `getDropPriority` and helpers such as
-`prioritizeTreeDepth` remain available when an application explicitly wants
-depth-based destination policy. Physical indentation can affect the
-leading-edge tie-breaker, but never candidate eligibility or primary distance.
+pointer's cross-axis coordinate with the leading edges of each candidate's
+adjacent item rectangles. The nearest neighbor wins; remaining ties, including
+neighborless candidates, retain stable tree traversal order.
+
+Configure this alignment on the independent root Container:
+
+```ts
+const config = {
+  mode: "insertion",
+  insertionTargeting: { reference: "pointer", anchor: "top-left" },
+} satisfies ContainerConfig;
+```
+
+`reference` defaults to `"pointer"`; `"item"` instead uses the selected anchor
+on the primary dragged item's virtual rectangle, preserving its initial grab
+offset. `anchor` selects the corresponding point on adjacent item rectangles:
+`"top-left"`, `"top"`, `"top-right"`, `"left"`, `"center"`, `"right"`,
+`"bottom-left"`, `"bottom"`, or `"bottom-right"`. Its default is `"top-left"`.
+Only the cross-axis coordinate participates: left/top-left/bottom-left are
+equivalent for columns; top/top-left/top-right are equivalent for rows.
+
+This changes the former item-leading-edge default to pointer positioning.
+Use `{ reference: "item", anchor: "top-left" }` to request item-edge alignment.
+The root's settings are read at each resolution; nested settings are ignored.
+Direct/keyboard movement still selects explicit destinations.
+
+Default insertion has no implicit depth preference. `getDropPriority` and
+helpers such as `prioritizeTreeDepth` remain explicit destination policies;
+only destinations tied at the highest priority reach geometric ranking. Use
+rejection-only callbacks when the shared alignment rule should select depth.
+Physical indentation affects alignment; renderer marker insets do not.
 
 For wrapped rows or columns, a gap's cross-axis span is the measured band of
 the selected visual line. A boundary that wraps uses the next line's leading
@@ -289,7 +310,7 @@ world-space `gap`, frozen `previous` and `next` neighbor records, and
 `isCurrentPlacement`. The last field tells a renderer that committing the
 candidate would preserve the dragged run's present placement. A marker can
 change geometry or that flag while its container and index stay unchanged;
-SnapSort reports that presentation update through `onGhostMove`. It does not
+SnapSort reports that presentation update through `onGhostChange`. It does not
 multiplex presentation changes into `onDropTargetChange`.
 
 Framework components can turn the state into a positioned line by supplying
@@ -369,7 +390,7 @@ the ordinary non-null `event.from`/`event.to` move-and-backfill recipe above.
 Install Svelte and the shared Engine binding alongside SnapSort:
 
 ```bash
-npm install @snap-engine/snapsort @snap-engine/snapzap svelte
+npm install @snap-engine/snapsort @snap-engine/core svelte
 ```
 
 ```svelte
@@ -390,7 +411,7 @@ supported.
 Install the React peers and shared Engine binding alongside SnapSort:
 
 ```bash
-npm install @snap-engine/snapsort @snap-engine/snapzap react react-dom
+npm install @snap-engine/snapsort @snap-engine/core react react-dom
 ```
 
 ```tsx
@@ -492,7 +513,7 @@ never fight over the same DOM nodes. The contract:
 1. **The framework owns the DOM tree.** Core never inserts, removes, or
    reparents an element the framework rendered. All structural intent flows
    through `ContainerCallbacks` (`onItemMove`, `onItemInsert`, `onItemRemove`,
-   `onGhostInsert`, `onGhostMove`, `onGhostRemove`), which carry everything an
+   `onGhostChange`), which carry everything an
    adapter needs as immutable item or ghost render state. Direct DOM mutation
    exists only behind `createVanillaAdapter`; framework bindings never inherit
    it as a parallel mutation path.
@@ -536,3 +557,11 @@ never observes a node outside the parent it rendered it under.
 - **Inner scroll containers:** core does not track scroll offsets. Dragging
   within a container that itself scrolls mid-drag is unhandled today (this
   predates the ownership contract and is a separate, open limitation).
+
+## SolidJS
+
+Import native components and their prop types from `@snap-engine/snapsort/solid`,
+with `Engine` from `@snap-engine/core/solid`. Install `solid-js` and compile raw
+TSX with Solid's compiler. Use native `class`, CSS object styles, and synchronous
+signal/store updates for framework-owned collections. SSR and hydration are
+supported. See the [Solid API](../../docs/snapsort/02_develop/solid/index.mdx).

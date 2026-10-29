@@ -16,7 +16,12 @@ src/
 ├── engine.ts         # Engine class
 ├── global.ts         # GlobalManager singleton
 ├── frame-controller.ts # Engine-owned frame callbacks
-├── object.ts         # BaseObject & ElementObject
+├── object.ts         # CoreObject, BaseObject & ElementObject
+├── object-transform.ts # Local/world transform composition and cache revision
+├── object-events.ts  # Object-owned input, DOM, and camera slots
+├── frame-task.ts     # Scheduled tasks, queue types, and stage contracts
+├── callback-slots.ts # Named callbacks and private ordered registrations
+├── runtime-events.ts # Private cross-module observation plumbing
 ├── svelte/           # Engine binding and context
 ├── react/            # Engine binding and context
 ├── internal/         # Unsupported cross-package binding lifecycle support
@@ -40,7 +45,7 @@ Derived from `package.json` exports by `scripts/build.ts`:
 - **Main:** `index.ts` → `dist/index.mjs`
   - Core exports: Engine, BaseObject, ElementObject, Camera, input types, utilities
 - **Animation:** `animation.ts` → `dist/animation.mjs`
-  - AnimationObject, SequenceObject
+  - AnimationObject, AnimationGroup
 - **Collision:** `collision.ts` → `dist/collision.mjs`
   - CollisionEngine, RectCollider, CircleCollider, etc.
 - **Geometry:** `geometry.ts` → `dist/geometry.mjs`
@@ -61,8 +66,8 @@ Public API entry point. All external-facing exports.
 
 - `Engine`, `BaseObject`, `ElementObject`, `Camera`, and the `FrameController`
   interface
-- Input types (dragProp, pointerDownProp, etc.)
-- Utilities (measureElementBox, EventProxyFactory)
+- Input types (DragEventPayload, PointerDownEventPayload, etc.)
+- Utilities (measureElementBox, mergeDefined)
 
 ### `engine.ts`
 
@@ -99,7 +104,7 @@ share SnapEngine's single animation-frame clock. Consumers obtain it from
 - Runs callbacks synchronously at `IDLE`, before `READ_1` is snapshotted
 - Passes through the shared browser animation-frame timestamp
 - Uses snapshot iteration; new callbacks begin on the next tick
-- Supports explicit unsubscribe and `AbortSignal` cleanup
+- Named `callbacks[key] = { callback, signal? }` entries support null removal and `AbortSignal` cleanup
 - Aborts all callbacks before Engine input teardown
 - Retires the owning Engine on thrown errors or returned thenable rejections;
   other Engines continue through the shared frame loop
@@ -155,7 +160,7 @@ legal and defers programmatic changes requested during a read stage).
 **Features:**
 
 - Coordinate conversions
-- Pan and zoom
+- View state, zoom, and bounds; gesture interpretation belongs to SnapZap
 - Transform management
 
 ### `input.ts`
@@ -250,9 +255,9 @@ Web Animations API wrapper.
 - Custom variables
 - Easing per keyframe
 
-**SequenceObject:**
+**AnimationGroup:**
 
-- Sequential animation chain
+- Simultaneous playback control; time/progress reads use the first member
 
 ### `debug.ts`
 
@@ -298,8 +303,8 @@ object.schedule(callback, { stage: "WRITE_2" });
 **Stage guards:** writes (`writeDom`, `writeTransform`, `writeTransformRecursive`)
 are legal in the three WRITE stages _and_ at `IDLE` — the gap between frames,
 where pointer handlers run — because a style write only invalidates layout.
-Reads (`readDom`, `readDomRecursive`) are frame-only: they force layout, so
-reading at `IDLE` thrashes. Calling a write synchronously from an input handler
+`readDom` permits `IDLE` with a warning; `readDomRecursive` requires a READ
+stage. Both force layout, so reading at `IDLE` can thrash. Calling a write synchronously from an input handler
 is therefore supported; calling a recursive read there is not.
 
 ## Build Configuration
@@ -364,3 +369,53 @@ import { Engine } from "../../../src/index";
 - Published packages export source; `dist/` is a local build check only
 
 For API documentation, see `docs/` directory.
+
+### Active camera observation
+
+`engine.event.camera.viewChanged` and `object.event.camera.viewChanged`
+observe effective view changes independently of input. Core dispatches the engine
+slot first, then active object slots; assignment/null and hydration manage object
+subscriptions. `Camera.viewSnapshot` copies viewport CSS dimensions, zoom, and
+visible world bounds without layout reads. Observers choose their scheduling
+stage; invalidation does not promise completed DOM painting. CameraControl keeps
+its existing state/transform commit contract.
+
+### Callback API boundaries
+
+Public event hooks use property assignment. Object input/global/DOM/camera hooks
+are single callback slots; container events are named dictionaries under
+`engine.event.container.{assigned,resized,moved}`. Frame callbacks are named
+records under `engine.frameController.callbacks`. Assignment replaces a slot;
+null removes it. Frame records optionally carry an AbortSignal.
+
+Internal lifecycle, container, camera, and raw-input observers live behind
+private state and `runtime-events.ts`. Framework bindings and asset integrations
+may import the unsupported helpers through `@snap-engine/core/internal`.
+Application slots cannot overwrite private engine service registrations.
+`createEventCallbackProxy` is internal; it is not a root export.
+
+Scheduling accepts work directly through `schedule(callback, { stage, taskId })`
+and `FrameTask.addCallback`. These are work APIs rather than event subscriptions.
+
+
+## Runtime object discovery
+
+Engine.query owns typed active-only discovery (get/all/subscribe) across Core
+and assets. CoreObject owns generated readonly runtime id and lifecycle
+publication. Complete active ancestry is required; remove membership before
+teardown callbacks. Camera follows the active engine slot. Scheduler indexes
+are internal and do not define public discovery. Both bindings expose
+useSnapEngine; framework-owned asset objects use queries instead of output refs.
+
+## SolidJS bindings
+
+Solid bindings ship as raw TSX from `/solid` subpath exports. Core owns the
+Engine provider; each asset owns its Solid components. Use native Solid
+reactivity, contexts, and lifecycle hooks. Solid owns rendered collections;
+mutation callbacks update signals/stores synchronously and keyed `<For>`
+rendering reconciles items and ghosts. Do not directly mutate their structure.
+
+`bun run check:solid` checks the isolated Solid JSX compilation configuration.
+`bun run test:adapters` runs the same package-owned browser specs against native
+Svelte, React, and Solid fixtures in `tests/fixtures`. `bun run test:solid`
+selects the Solid matrix entries. These fixtures are not a demo gallery.

@@ -295,3 +295,16 @@ The two legacy semicolon/indentation lint rules are covered by the formatter che
 Do not install ESLint, its TypeScript plugins, or Prettier for these commands.
 The npm package version pins an exact canary artifact; `bun --revision` reports
 `1.4.4-canary.1+5c6d4e24c`. Do not replace the pin with a moving `canary` tag.
+
+## SolidJS bindings
+
+Solid bindings ship as raw TSX from `/solid` subpath exports. Core owns the
+Engine provider; each asset owns its Solid components. Use native Solid
+reactivity, contexts, and lifecycle hooks. Solid owns rendered collections;
+mutation callbacks update signals/stores synchronously and keyed `<For>`
+rendering reconciles items and ghosts. Do not directly mutate their structure.
+
+`bun run check:solid` checks the isolated Solid JSX compilation configuration.
+`bun run test:adapters` runs the same package-owned browser specs against native
+Svelte, React, and Solid fixtures in `tests/fixtures`. `bun run test:solid`
+selects the Solid matrix entries. These fixtures are not a demo gallery.

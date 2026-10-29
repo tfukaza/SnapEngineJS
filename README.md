@@ -17,7 +17,7 @@ interaction tools for the web. It provides:
 - Zero-dependency, framework-agnostic APIs.
 
 Most application developers should start with
-[SnapSort](https://snapengine.dev/docs/snapsort/introduction), an
+[SnapSort](https://snapengine.dev/docs/snapsort/learn), an
 unstyled drag-and-drop toolkit built on SnapEngine. See the
 [website](https://snapengine.dev) to explore the ecosystem.
 
@@ -97,3 +97,16 @@ To pin the same build tool on Vercel, set its Install Command to
 `bunx bun@1.4.4-canary.20261023.1 install --frozen-lockfile`, following
 [Vercel's version-pinning guide](https://vercel.com/kb/guide/how-to-pin-a-specific-bun-version-for-vercel-builds).
 The website retains its SvelteKit adapter and production runtime.
+
+## SolidJS
+
+Core and all three assets provide native Solid bindings through `/solid`:
+`@snap-engine/core/solid`, `@snap-engine/snapzap/solid`,
+`@snap-engine/snapsort/solid`, and `@snap-engine/snapline/solid`.
+They use Solid contexts, reactive props, lifecycle cleanup, and SSR hydration.
+See [Solid setup and API](docs/snapengine/develop/solid.mdx).
+
+Run `bun run check:solid` for compiler/API checks and `bun run test:solid`
+for its focused browser acceptance entries. `bun run test:adapters` runs the
+identical behavior specs against Svelte, React, and Solid. The fixture application is for
+acceptance testing; there is no separate Solid demo gallery.

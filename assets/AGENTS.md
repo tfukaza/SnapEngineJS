@@ -64,7 +64,7 @@ SnapZap, SnapSort, and SnapLine ship all bindings from one package:
 - **Bindings:** `@snap-engine/snapline/svelte`, `@snap-engine/snapline/react`
 - **Purpose:** Node-based graph UI
 - **Components:** Node, Connector, Line, Select
-- **Classes:** NodeMirror, ConnectorMirror, LineMirror, RectSelectController
+- **Classes:** NodeState, ConnectorState, LineState, RectSelectController
 - **Status:** 📋 Work In Progress
 
 ## Design Principles
@@ -103,3 +103,16 @@ Unified asset packages:
     ├── /svelte (optional Svelte peer)
     └── /react  (optional React peers)
 ```
+
+## SolidJS bindings
+
+Solid bindings ship as raw TSX from `/solid` subpath exports. Core owns the
+Engine provider; each asset owns its Solid components. Use native Solid
+reactivity, contexts, and lifecycle hooks. Solid owns rendered collections;
+mutation callbacks update signals/stores synchronously and keyed `<For>`
+rendering reconciles items and ghosts. Do not directly mutate their structure.
+
+`bun run check:solid` checks the isolated Solid JSX compilation configuration.
+`bun run test:adapters` runs the same package-owned browser specs against native
+Svelte, React, and Solid fixtures in `tests/fixtures`. `bun run test:solid`
+selects the Solid matrix entries. These fixtures are not a demo gallery.

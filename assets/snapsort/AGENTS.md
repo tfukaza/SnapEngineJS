@@ -20,7 +20,7 @@ A single `Container`/`Item` class pair (per framework) whose drag/drop behavior 
 - `DROP_REJECT_PRIORITY` - the effective `-1` destination rejection value.
 - Drag presentation types: `DragVisual` (`"item" | "preview" | "none"`) and `DropEffect` (`"move" | "none"`).
 - Ghost/insertion render types: `GhostState`, `InsertionMarkerState`, `InsertionGapSegment`, and `InsertionMarkerNeighbor`.
-- Render-state types and helpers: `RenderEntry`, `RenderTree`, `RenderTreeEvent`, `createRenderEntry`, `createRenderEntries`, `createRenderTree`, and `reduceRenderTree`.
+- Render-state types and helpers: `SortEntry`, `SortTree`, `SortChange`, `createSortEntry`, `createSortEntries`, `createSortTree`, and `applySortChange`.
 - Insertion presentation types and helpers: `InsertionMarkerRectOptions`, `insertionMarkerRect`, `toContainerLocalRect`, and `stockInsertionMarkerRectOptions`.
 - Geometry values use core's `@snap-engine/core/geometry` types (`Rect`, `Circle`, `Point`) and helpers; SnapSort declares no rectangle types of its own.
 - `createVanillaAdapter` and `CreateVanillaAdapterOptions`.
@@ -60,10 +60,10 @@ snapsort/
     ├── container.ts        # Container class + ContainerConfig
     ├── item.ts             # Item class: tree membership, FLIP animation, dispatchers
     ├── events.ts           # Callback event interfaces + ContainerCallbacks
-    ├── event-builders.ts   # Immutable item/ghost event and render-state builders
+    ├── event-builders.ts   # Immutable item/ghost event and sort-state builders
     ├── mutation.ts         # Mutation, ghost, and hover dispatch helpers
     ├── adapter.ts          # Renderer boundary and Vanilla implementation
-    ├── render-state.ts     # Framework-owned nested render-tree reducer
+    ├── sort-state.ts     # Framework-owned nested sort-tree reducer
     ├── insertion-geometry.ts # Marker rectangle and world/local projection helpers
     ├── algorithm.ts        # Candidate generation, drop policy, and placement
     ├── callbacks.ts        # Standard drop-policy callbacks
@@ -123,6 +123,11 @@ rectangles with the destination Container's `animation.reorder` channel.
 Position, width, and height share one progress value. A queued drop waits for
 that transition; cancel and teardown stop it.
 
+Pointer movement during pending activation coalesces to the latest owning
+endpoint. Activation replays it after representation setup; a newer active move
+supersedes it. A successful active release flushes it before queuing the drop,
+while cancellation, veto, and retirement must not replay it.
+
 The public type exposes read-only root, participant, source, status, and input
 state plus the phase-checked `dragVisual` and `dropEffect` controls. Its arrays,
 locations, and coordinate objects are immutable. `DragSession` remains a
@@ -134,8 +139,8 @@ This module centralizes item/ghost mutations and item-hover dispatch; it is not
 the dispatch point for every `ContainerCallbacks` entry.
 The drag session/lifecycle strategies dispatch root lifecycle callbacks, the
 drop algorithm invokes destination policy, and `Container` publishes visual
-geometry invalidation. `fireItemMove` fires `onItemMove` on the destination
-container if defined, else falls back to destination `onItemInsert`. The
+geometry invalidation. `fireItemMove` resolves root `onItemMove`, falling back to root
+`onItemInsert` or the root adapter. Event locations identify semantic owners. The
 Vanilla callbacks live behind `createVanillaAdapter` in `adapter.ts` and own
 its DOM mutations. Framework adapters must not install or inherit them:
 Svelte/React state is the single source of truth, structural callbacks must
@@ -148,9 +153,8 @@ item/ghost structure.
   structural callbacks fall back to its adapter. Descendants cannot configure
   `STRUCTURAL_CALLBACKS`; event locations identify the semantic containers.
 - Root-dispatched structural callbacks: `onItemMove`, `onItemInsert`,
-  `onItemRemove`, `onItemSwap`, `onGhostInsert`, `onGhostMove`, and
-  `onGhostRemove`. They execute through the root adapter's synchronous
-  `commit` boundary.
+  `onItemRemove`, `onItemSwap`, and `onGhostChange`. They execute through the
+  root adapter's synchronous `commit` boundary.
 - Root-owned lifecycle/integration callbacks: `onDragStart`,
   `onDropTargetChange`, `onDragEnd`, and `onVisualGeometryInvalidated`.
 - Direct-container callbacks are limited to destination drop policy and the
@@ -219,8 +223,8 @@ no pre-mutation FLIP rectangle and must be ignored safely by animation code.
   not callback receiver identity.
 - Callbacks update Svelte/React state synchronously. Adapter-provided `commit`
   publishes the framework render before SnapSort reads geometry.
-- Svelte and React consumers may keep one immutable `RenderTree` per root.
-  `reduceRenderTree` routes nested Containers by `itemId`, applies item
+- Svelte and React consumers may keep one immutable `SortTree` per root.
+  `applySortChange` routes nested Containers by `itemId`, applies item
   moves/swaps/removals and ghost lifecycle events, and deliberately excludes
   `ItemInsertEvent`, which lacks the application value to materialize.
 - Ordinary entries with a null `childTree` render `Item`; non-null child trees
@@ -231,6 +235,26 @@ no pre-mutation FLIP rectangle and must be ignored safely by animation code.
   adapter-owned ghost collection or hidden renderer outlet. The Vanilla
   adapter owns its structural DOM commands.
 
+### Progressive geometry ownership
+
+Progressive mode projects one ghost-free frozen tree, excluding all dragged
+participants. Within each reachable destination, the first projected ordinary
+item with positive rectangle overlap against any dragged member selects its
+legal before-boundary. Collision wins over center-based whitespace placement;
+touching edges and holes between dragged members do not collide.
+
+Without a legal collision, the pressed member's center selects a boundary in
+projected flow order. Empty destinations select zero. Cross-line distance ties
+and exact main-axis midpoint ties choose the earlier boundary, subject to the
+existing locked-neighbor eligibility rules.
+
+Each destination proposes one slot. Destination policy and cross-container
+ranking remain separate. The final local projection inserts one ghost per
+member, so unequal sizes and wrapping remain independent. Current ghosts and
+pending ancestor growth never feed back into selection; committed layout and
+FLIP still own the rendered geometry. Euclidean mode retains its independent
+all-slot prediction and current-spacer dimension accounting.
+
 ### Insertion geometry ownership
 
 - The insertion algorithm owns candidate geometry. It creates zero-thickness
@@ -240,23 +264,24 @@ no pre-mutation FLIP rectangle and must be ignored safely by animation code.
 - Rank candidates first by absolute main-axis distance from the pointer to the
   gap: pointer Y for a column and pointer X for a row. Cross-axis center
   distance is not part of the primary score.
-- Exact main-axis-distance ties compare the virtual dragged item's leading
-  cross-axis edge with the leading edges of adjacent frozen item rectangles,
-  then preserve stable tree traversal order if that helper cannot decide. The
-  virtual rectangle retains the initial pointer-to-item offset. There is no
-  implicit deepest-container preference; an application may opt into
-  `prioritizeTreeDepth` through `getDropPriority` when it wants explicit
-  virtual-X/pointer-Y depth policy. Because the cross axis never enters the
-  score, side-by-side destinations (columns of a board) opt into
-  `prioritizePointerContainer` so the column under the pointer wins over a
-  neighbor whose gap merely lines up on the main axis.
+- Exact main-axis-distance ties compare cross-axis alignment with adjacent
+  frozen item rectangles. Root `insertionTargeting` defaults to pointer reference
+  and the `top-left` anchor. Item reference uses the same anchor on the virtual
+  dragged rectangle, preserving its grab offset. Nine physical CSS-style anchor
+  names project onto the destination's cross axis. Choose the smaller neighbor
+  distance; unresolved and neighborless ties retain stable traversal order.
+  Read root settings at each resolution; nested settings are ignored, and direct
+  input keeps explicit destinations. Priorities filter destinations before this
+  ranking: depth-based helpers remain explicit policies, while rejection-only
+  callbacks let geometry choose depth. Side-by-side boards may opt into
+  `prioritizePointerContainer` to prefer the column under the pointer.
 - Wrapped rows and columns use the selected visual line's measured cross-axis
   band. A boundary that wraps uses the next line's leading edge and band;
   append uses the previous line's trailing edge and band.
 - `InsertionMarkerState` exposes `gap`, frozen `previous`/`next` neighbors,
   `isCurrentPlacement`, identity, and slot location. A geometry or
   current-placement change at the same container/index is still an
-  `onGhostMove`; `onDropTargetChange` remains reserved for location changes.
+  `onGhostChange`; `onDropTargetChange` remains reserved for location changes.
 - Renderer code owns line thickness, color, and along-line insets. Framework
   `Ghost` components accept an `insertionMarker` option object. Vanilla accepts
   the same object through `createVanillaAdapter({ insertionMarker: ... })`.
@@ -285,12 +310,12 @@ components require the same prop for owned and adopted objects and reject a
 changed or mismatched ID. Replacing an identity requires a keyed remount.
 
 Uniqueness is a committed logical-tree invariant. Enforce it at placement,
-reconciliation, RenderTree, FLIP, and active-session boundaries rather than in
+reconciliation, SortTree, FLIP, and active-session boundaries rather than in
 the raw constructor: one synchronous framework commit may briefly contain a
-retiring object and its same-ID replacement. Retiring `isDeleteRequested`
+retiring object and its same-ID replacement. Retiring `destroyed`
 objects do not participate in the committed-tree check.
 
-RenderTree state belongs to one stable root component. Reducers recognize that
+SortTree state belongs to one stable root component. Reducers recognize that
 root structurally and route nested Containers by `itemId`; they intentionally
 trust that a root callback is paired with its own state. Destroying the root
 ends that state lifetime, so callers must discard it and create a fresh tree
@@ -326,3 +351,16 @@ Resolved from the root container's config at drag start; nested containers shoul
     ├── /svelte (optional Svelte peer)
     └── /react  (optional React peers)
 ```
+
+## SolidJS bindings
+
+Solid bindings ship as raw TSX from `/solid` subpath exports. Core owns the
+Engine provider; each asset owns its Solid components. Use native Solid
+reactivity, contexts, and lifecycle hooks. Solid owns rendered collections;
+mutation callbacks update signals/stores synchronously and keyed `<For>`
+rendering reconciles items and ghosts. Do not directly mutate their structure.
+
+`bun run check:solid` checks the isolated Solid JSX compilation configuration.
+`bun run test:adapters` runs the same package-owned browser specs against native
+Svelte, React, and Solid fixtures in `tests/fixtures`. `bun run test:solid`
+selects the Solid matrix entries. These fixtures are not a demo gallery.

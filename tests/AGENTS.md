@@ -27,6 +27,12 @@ package once, including its intentional browser/framework combinations.
 package. `test:layout` is a focused convenience command, not an additional
 acceptance job.
 
+Browser acceptance uses two workers, with tests inside each file kept sequential.
+Each test retains a fresh browser context; frame sampling, input pacing, retries,
+and the browser/framework matrix stay unchanged. Use Playwright's `--workers=1`
+override when diagnosing a failure on a constrained machine. Unit suites remain
+sequential because their DOM globals and engine singleton are process-owned.
+
 Core browser contracts run on Chromium, Firefox, and WebKit. SnapZap,
 SnapLine, and SnapSort exercise applicable Svelte/React bindings on Chromium.
 SnapSort suites tagged `@layout` also run on Firefox/WebKit with Svelte.
@@ -76,3 +82,17 @@ structural stand-in or TypeScript cannot observe callback mutation.
 Browser project names include package, framework, and browser (for example,
 `snapsort-react-chromium`; Core projects omit the framework). Promotional
 recording keeps a separate config and is never discovered by acceptance.
+
+## Shared framework acceptance
+
+Package-owned `adapters/*.adapters.spec.ts` cases run unchanged against Svelte,
+React, and Solid on Chromium, using identical viewport settings and native
+fixture apps in `tests/fixtures/<framework>`. The shared demo-server launcher
+uses `adapters` mode for these fixture roots. Existing demo projects exclude
+adapter specs and retain their separate focused coverage.
+
+`bun run test:adapters` selects the entire shared matrix; `bun run test:solid`
+selects its Solid entries. Package filters (`E2E_SUITE`) also apply. The full
+`test:e2e` command includes each case/framework pair exactly once. Add common
+behavior assertions to the shared spec, with framework differences expressed
+through native fixture code rather than conditional assertions or skips.
