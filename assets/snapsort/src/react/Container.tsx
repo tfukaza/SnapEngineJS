@@ -166,6 +166,7 @@ export const Container = forwardRef<ContainerObject, ContainerProps>(
       container.mode = config.mode ?? container.mode;
       container.config.name = config.name ?? container.config.name;
       container.config.animation = config.animation;
+      container.config.insertionTargeting = config.insertionTargeting;
       container.callbacks = callbacks;
       container.direction = direction;
       container.mainAxisAlign = mainAxisAlign;

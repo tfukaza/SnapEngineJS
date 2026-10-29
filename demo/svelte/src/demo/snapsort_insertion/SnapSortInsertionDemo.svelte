@@ -2,22 +2,22 @@
   import { Engine } from "@snap-engine/core/svelte";
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
   import {
-    createRenderEntry,
-    createRenderTree,
+    createSortEntry,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
     type ContainerCallbacks,
     type ItemMoveEvent,
-    type RenderEntry,
-    type RenderTree,
-    type RenderTreeEvent,
+    type SortEntry,
+    type SortTree,
+    type SortChange,
   } from "@snap-engine/snapsort";
   import {
     prioritizePointerContainer,
     rejectDrop,
   } from "@snap-engine/snapsort/callbacks";
   import type { DragStartEvent } from "@snap-engine/snapsort";
-  import { renderTreeCallbacks } from "../snapsort-render-tree";
+  import { sortTreeCallbacks } from "../snapsort-tree";
 
   type DemoItem = {
     id: string;
@@ -64,15 +64,15 @@
   ];
 
   let nextId = $state(8);
-  function createBoard(): RenderTree<BoardValue> {
-    return createRenderTree(
+  function createBoard(): SortTree<BoardValue> {
+    return createSortTree(
       initialColumns.map((column) =>
-        createRenderEntry<BoardValue>(
+        createSortEntry<BoardValue>(
           { id: column.id, kind: "column", title: column.title },
           column.id,
-          createRenderTree(
+          createSortTree(
             column.items.map((item) =>
-              createRenderEntry<BoardValue>({ ...item }, item.id),
+              createSortEntry<BoardValue>({ ...item }, item.id),
             ),
           ),
         ),
@@ -104,7 +104,7 @@
     const id = `task-${nextId++}`;
     board = updateColumn(board, "today", (entries) => [
       ...entries,
-      createRenderEntry<BoardValue>(
+      createSortEntry<BoardValue>(
         {
           id,
           kind: "file",
@@ -117,12 +117,12 @@
   }
 
   function updateColumn(
-    tree: RenderTree<BoardValue>,
+    tree: SortTree<BoardValue>,
     columnId: string,
     update: (
-      entries: readonly RenderEntry<BoardValue>[],
-    ) => readonly RenderEntry<BoardValue>[],
-  ): RenderTree<BoardValue> {
+      entries: readonly SortEntry<BoardValue>[],
+    ) => readonly SortEntry<BoardValue>[],
+  ): SortTree<BoardValue> {
     return {
       ...tree,
       entries: tree.entries.map((entry) =>
@@ -140,9 +140,9 @@
   }
 
   function findEntry(
-    tree: RenderTree<BoardValue>,
+    tree: SortTree<BoardValue>,
     itemId: string,
-  ): Exclude<RenderEntry<BoardValue>, { isGhost: true }> | null {
+  ): Exclude<SortEntry<BoardValue>, { isGhost: true }> | null {
     for (const column of tree.entries) {
       if (column.isGhost || !column.childTree) continue;
       const item = column.childTree.entries.find(
@@ -162,13 +162,13 @@
   function handleMove(event: ItemMoveEvent) {
     const before = board;
     const original = findEntry(before, event.itemId);
-    board = reduceRenderTree(board, event);
+    board = applySortChange(board, event);
     if (!duplicateMode || !original || original.value.kind === "column") return;
 
     const sourceColumnId = event.from.container.itemId;
     const targetColumnId = event.to.container.itemId;
     const replacementId = `task-${nextId++}`;
-    const replacement = createRenderEntry<BoardValue>(
+    const replacement = createSortEntry<BoardValue>(
       { ...original.value, id: replacementId },
       replacementId,
     );
@@ -192,7 +192,7 @@
     const base = sourceBefore.childTree.entries.filter(
       (entry) => entry.isGhost || entry.itemId !== event.itemId,
     );
-    const combined: RenderEntry<BoardValue>[] = [];
+    const combined: SortEntry<BoardValue>[] = [];
     for (let index = 0; index <= base.length; index += 1) {
       if (index === event.from.index) combined.push(replacement);
       if (index === event.to.index) combined.push(original);
@@ -201,13 +201,13 @@
     board = updateColumn(board, sourceColumnId, () => combined);
   }
 
-  function applyBoardEvent(event: RenderTreeEvent) {
+  function applyBoardEvent(event: SortChange) {
     if ("froms" in event) handleMove(event);
-    else board = reduceRenderTree(board, event);
+    else board = applySortChange(board, event);
   }
 
   const callbacks = {
-    ...renderTreeCallbacks(applyBoardEvent),
+    ...sortTreeCallbacks(applyBoardEvent),
     getDropPriority: rejectDrop,
     onDragStart: handleDragStart,
   } satisfies ContainerCallbacks;

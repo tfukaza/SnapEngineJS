@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { testEnvironment } from "../../_support/engine";
 import { type Rect } from "@snap-engine/core/geometry";
 import {
+  Container,
   DROP_REJECT_PRIORITY,
   type DropPriorityEvent,
 } from "@snap-engine/snapsort";
@@ -601,4 +602,33 @@ test("swap collects every hovered container before applying priority", () => {
   expect(() =>
     determineSwapDropTarget(dragged as never, root as never, session as never),
   ).toThrow(/getItemHitbox/);
+});
+
+test("containers retain insertion targeting at construction and allow later replacement", () => {
+  const engine = testEnvironment().createEngine();
+  const configured = new Container(engine, null, {
+    itemId: "configured",
+    mode: "insertion",
+    insertionTargeting: { reference: "item", anchor: "bottom-right" },
+  });
+  expect(configured.config.insertionTargeting).toEqual({
+    reference: "item",
+    anchor: "bottom-right",
+  });
+  configured.config.insertionTargeting = {
+    reference: "pointer",
+    anchor: "center",
+  };
+  expect(configured.config.insertionTargeting).toEqual({
+    reference: "pointer",
+    anchor: "center",
+  });
+  const defaults = new Container(engine, null, {
+    itemId: "defaults",
+    mode: "insertion",
+  });
+  defaults.config.insertionTargeting = { reference: "item" };
+  expect(defaults.config.insertionTargeting).toEqual({ reference: "item" });
+  defaults.config.insertionTargeting = undefined;
+  expect(defaults.config.insertionTargeting).toBeUndefined();
 });

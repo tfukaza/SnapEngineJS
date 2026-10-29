@@ -2,16 +2,16 @@
     import { Engine } from "@snap-engine/core/svelte";
     import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
     import {
-        createRenderEntries,
-        createRenderEntry,
-        createRenderTree,
+        createSortEntries,
+        createSortEntry,
+        createSortTree,
         defaultAnimations,
-        reduceRenderTree,
+        applySortChange,
         type ContainerCallbacks,
     } from "@snap-engine/snapsort";
     import { rejectDrop } from "@snap-engine/snapsort/callbacks";
     import type { Engine as EngineClass } from "@snap-engine/core";
-    import { renderTreeCallbacks } from "../snapsort-render-tree";
+    import { sortTreeCallbacks } from "../snapsort-tree";
 
     let engineInstance: EngineClass | null = $state(null);
     let debugMode = $state(false);
@@ -82,10 +82,10 @@
         | { kind: "area"; area: Area }
         | { kind: "item"; label: string };
 
-    let verticalTree = $state.raw(createRenderTree(createRenderEntries([1, 2, 3, 4], (n) => `vertical-${n}`)));
-    let horizontalTree = $state.raw(createRenderTree(createRenderEntries([1, 2, 3, 4], (n) => `horizontal-${n}`)));
-    let doubleRowTree = $state.raw(createRenderTree(createRenderEntries(Array.from({ length: 28 }, (_, i) => i + 1), (n) => `double-row-${n}`)));
-    let sizedTree = $state.raw(createRenderTree(createRenderEntries<SizedItem>([
+    let verticalTree = $state.raw(createSortTree(createSortEntries([1, 2, 3, 4], (n) => `vertical-${n}`)));
+    let horizontalTree = $state.raw(createSortTree(createSortEntries([1, 2, 3, 4], (n) => `horizontal-${n}`)));
+    let doubleRowTree = $state.raw(createSortTree(createSortEntries(Array.from({ length: 28 }, (_, i) => i + 1), (n) => `double-row-${n}`)));
+    let sizedTree = $state.raw(createSortTree(createSortEntries<SizedItem>([
         { label: "Small", width: 60 },
         { label: "Medium", width: 100 },
         { label: "Large", width: 140 },
@@ -98,12 +98,12 @@
             ["area1", ["Item A", "Item B", "Item C"]],
             ["area2", ["Item X", "Item Y", "Item Z"]],
         ];
-        return createRenderTree<AreaEntry>(areas.map(([area, labels]) =>
-            createRenderEntry(
+        return createSortTree<AreaEntry>(areas.map(([area, labels]) =>
+            createSortEntry(
                 { kind: "area", area },
                 `${prefix}-${area}`,
-                createRenderTree(labels.map((label) =>
-                    createRenderEntry<AreaEntry>({ kind: "item", label }, label),
+                createSortTree(labels.map((label) =>
+                    createSortEntry<AreaEntry>({ kind: "item", label }, label),
                 )),
             ),
         ));
@@ -112,16 +112,16 @@
     let areaTree = $state.raw(createAreaTree("multi"));
     let rowAreaTree = $state.raw(createAreaTree("multi-row"));
 
-    const verticalCallbacks = renderTreeCallbacks((event) => verticalTree = reduceRenderTree(verticalTree, event));
-    const horizontalCallbacks = renderTreeCallbacks((event) => horizontalTree = reduceRenderTree(horizontalTree, event));
-    const doubleRowCallbacks = renderTreeCallbacks((event) => doubleRowTree = reduceRenderTree(doubleRowTree, event));
-    const sizedCallbacks = renderTreeCallbacks((event) => sizedTree = reduceRenderTree(sizedTree, event));
+    const verticalCallbacks = sortTreeCallbacks((event) => verticalTree = applySortChange(verticalTree, event));
+    const horizontalCallbacks = sortTreeCallbacks((event) => horizontalTree = applySortChange(horizontalTree, event));
+    const doubleRowCallbacks = sortTreeCallbacks((event) => doubleRowTree = applySortChange(doubleRowTree, event));
+    const sizedCallbacks = sortTreeCallbacks((event) => sizedTree = applySortChange(sizedTree, event));
     const areaCallbacks = {
-        ...renderTreeCallbacks((event) => areaTree = reduceRenderTree(areaTree, event)),
+        ...sortTreeCallbacks((event) => areaTree = applySortChange(areaTree, event)),
         getDropPriority: rejectDrop,
     } satisfies ContainerCallbacks;
     const rowAreaCallbacks = {
-        ...renderTreeCallbacks((event) => rowAreaTree = reduceRenderTree(rowAreaTree, event)),
+        ...sortTreeCallbacks((event) => rowAreaTree = applySortChange(rowAreaTree, event)),
         getDropPriority: rejectDrop,
     } satisfies ContainerCallbacks;
 </script>

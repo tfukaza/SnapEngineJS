@@ -3,14 +3,14 @@
   import type {
     Container as SnapSortContainer,
     ContainerCallbacks,
-    GhostLifecycleEvent,
+    GhostChangeEvent,
     ItemMoveEvent,
   } from "@snap-engine/snapsort";
   import {
-    createRenderEntry,
-    createRenderTree,
+    createSortEntry,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
   } from "@snap-engine/snapsort";
   import { rejectDrop } from "@snap-engine/snapsort/callbacks";
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
@@ -31,18 +31,18 @@
   };
   const doneColumn: Column = { kind: "column", id: "done", label: "Done" };
   const cardEntry = (id: string, label: string) =>
-    createRenderEntry<BoardValue>({ kind: "card", id, label }, id);
+    createSortEntry<BoardValue>({ kind: "card", id, label }, id);
   let board = $state.raw(
-    createRenderTree<BoardValue>([
-      createRenderEntry(
+    createSortTree<BoardValue>([
+      createSortEntry(
         backlogColumn,
         backlogColumn.id,
-        createRenderTree([
+        createSortTree([
           cardEntry("draft", "Draft copy"),
           cardEntry("review", "Review changes"),
         ]),
       ),
-      createRenderEntry(doneColumn, doneColumn.id, createRenderTree()),
+      createSortEntry(doneColumn, doneColumn.id, createSortTree()),
     ]),
   );
   let lastMove = $state("No moves yet");
@@ -58,7 +58,7 @@
       (entry) =>
         !entry.isGhost && entry.itemId === event.to.container.itemId,
     );
-    board = reduceRenderTree(board, event);
+    board = applySortChange(board, event);
     if (
       card &&
       !card.isGhost &&
@@ -69,8 +69,8 @@
     }
   }
 
-  function onGhostMove(event: GhostLifecycleEvent) {
-    board = reduceRenderTree(board, event);
+  function onGhostChange(event: GhostChangeEvent) {
+    board = applySortChange(board, event);
   }
 
   function moveCard(id: string, source: BoardValue) {
@@ -99,9 +99,7 @@
 
   const callbacks = {
     onItemMove,
-    onGhostInsert: onGhostMove,
-    onGhostMove,
-    onGhostRemove: onGhostMove,
+    onGhostChange,
     getDropPriority: rejectDrop,
   } satisfies ContainerCallbacks;
 </script>

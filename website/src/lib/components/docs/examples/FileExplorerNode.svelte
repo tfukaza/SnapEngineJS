@@ -14,7 +14,7 @@
     Ghost,
     Item,
   } from "@snap-engine/snapsort/svelte";
-  import type { ContainerCallbacks, RenderEntry } from "@snap-engine/snapsort";
+  import type { ContainerCallbacks, SortEntry } from "@snap-engine/snapsort";
   import { rejectDrop } from "@snap-engine/snapsort/callbacks";
   import FileExplorerNode from "./FileExplorerNode.svelte";
 
@@ -26,7 +26,7 @@
     selectedIds,
     onSelectNode,
   }: {
-    entry: Extract<RenderEntry<FileExplorerNodeData>, { isGhost: false }>;
+    entry: Extract<SortEntry<FileExplorerNodeData>, { isGhost: false }>;
     depth?: number;
     callbacks: Pick<ContainerCallbacks, "getDropPriority">;
     onToggleFolder: (nodeId: string) => void;

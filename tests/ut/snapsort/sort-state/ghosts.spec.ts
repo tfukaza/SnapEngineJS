@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { reduceRenderTree } from "@snap-engine/snapsort";
+import { applySortChange } from "@snap-engine/snapsort";
 import {
   buildDragLocation,
   buildGhostInsertEvent,
@@ -13,19 +13,19 @@ import {
   createMoveEvent,
   createPointerPreview,
   createRemoveEvent,
-  createRenderTreeHarness,
+  createSortTreeHarness,
   createSourceSpacer,
   createSpacer,
   moveSpacer,
   requireItem,
-} from "../_support/render-state";
+} from "../_support/sort-state";
 
 test("ghost insert routes by logical Container ID and preserves unrelated branches", () => {
-  const harness = createRenderTreeHarness();
+  const harness = createSortTreeHarness();
   try {
     const board = createBoardState(["dragged"], ["remaining"]);
     const ghost = createSpacer(harness, harness.destination, 0);
-    const next = reduceRenderTree(
+    const next = applySortChange(
       board.tree,
       buildGhostInsertEvent(ghost, null),
     );
@@ -45,16 +45,16 @@ test("ghost insert routes by logical Container ID and preserves unrelated branch
 });
 
 test("ghost move relocates state across nested Containers and validates identity", () => {
-  const harness = createRenderTreeHarness();
+  const harness = createSortTreeHarness();
   try {
     const board = createBoardState([], ["remaining"]);
     const previous = createSpacer(harness, harness.source, 0);
-    const inserted = reduceRenderTree(
+    const inserted = applySortChange(
       board.tree,
       buildGhostInsertEvent(previous, null),
     );
     const moved = moveSpacer(previous, harness.destination, 1);
-    const next = reduceRenderTree(
+    const next = applySortChange(
       inserted,
       buildGhostMoveEvent(previous, moved, null),
     );
@@ -66,7 +66,7 @@ test("ghost move relocates state across nested Containers and validates identity
 
     const stale = moveSpacer(moved, harness.destination, 0);
     expect(() =>
-      reduceRenderTree(
+      applySortChange(
         next,
         buildGhostMoveEvent(stale, moveSpacer(stale, harness.source, 0), null),
       ),
@@ -77,17 +77,17 @@ test("ghost move relocates state across nested Containers and validates identity
 });
 
 test("one flow move atomically synchronizes a live multi-ghost run", () => {
-  const harness = createRenderTreeHarness(["a", "b"]);
+  const harness = createSortTreeHarness(["a", "b"]);
   try {
     const board = createBoardState(["a", "b"], ["tail"]);
     const first = createSpacer(harness, harness.destination, 0, "a");
     const second = createSpacer(harness, harness.destination, 1, "b");
 
-    const withFirst = reduceRenderTree(
+    const withFirst = applySortChange(
       board.tree,
       buildGhostInsertEvent(first, null),
     );
-    const inserted = reduceRenderTree(
+    const inserted = applySortChange(
       withFirst,
       buildGhostInsertEvent(second, null),
     );
@@ -96,7 +96,7 @@ test("one flow move atomically synchronizes a live multi-ghost run", () => {
     first.ghostItem.ghostState = movedFirst;
     second.ghostItem.ghostState = movedSecond;
 
-    const moved = reduceRenderTree(
+    const moved = applySortChange(
       inserted,
       buildGhostMoveEvent(first, movedFirst, null),
     );
@@ -113,14 +113,14 @@ test("one flow move atomically synchronizes a live multi-ghost run", () => {
       value: { ...movedSecond, location: { ...movedSecond.location } },
     });
     expect(
-      reduceRenderTree(moved, buildGhostMoveEvent(second, movedSecond, null)),
+      applySortChange(moved, buildGhostMoveEvent(second, movedSecond, null)),
     ).toBe(moved);
 
     const crossFirst = moveSpacer(movedFirst, harness.source, 0);
     const crossSecond = moveSpacer(movedSecond, harness.source, 1);
     first.ghostItem.ghostState = crossFirst;
     second.ghostItem.ghostState = crossSecond;
-    const crossed = reduceRenderTree(
+    const crossed = applySortChange(
       moved,
       buildGhostMoveEvent(movedFirst, crossFirst, null),
     );
@@ -131,20 +131,20 @@ test("one flow move atomically synchronizes a live multi-ghost run", () => {
       childTree(crossed, "source").entries.map((entry) => entry.itemId),
     ).toEqual(["a", "b", first.ghostItemId, second.ghostItemId]);
     expect(
-      reduceRenderTree(
+      applySortChange(
         crossed,
         buildGhostMoveEvent(movedSecond, crossSecond, null),
       ),
     ).toBe(crossed);
 
-    const removed = reduceRenderTree(
+    const removed = applySortChange(
       crossed,
       buildGhostRemoveEvent(crossFirst),
     );
     expect(
       childTree(removed, "source").entries.map((entry) => entry.itemId),
     ).toEqual(["a", "b"]);
-    expect(reduceRenderTree(removed, buildGhostRemoveEvent(crossSecond))).toBe(
+    expect(applySortChange(removed, buildGhostRemoveEvent(crossSecond))).toBe(
       removed,
     );
   } finally {
@@ -153,11 +153,11 @@ test("one flow move atomically synchronizes a live multi-ghost run", () => {
 });
 
 test("ghost removal globally and idempotently purges stale copies", () => {
-  const harness = createRenderTreeHarness();
+  const harness = createSortTreeHarness();
   try {
     const board = createBoardState();
     const ghost = createSpacer(harness, harness.source, 0);
-    const inserted = reduceRenderTree(
+    const inserted = applySortChange(
       board.tree,
       buildGhostInsertEvent(ghost, null),
     );
@@ -181,11 +181,11 @@ test("ghost removal globally and idempotently purges stale copies", () => {
       value: [{ ...ghostEntry, ghost: misroutedCopy }],
     });
 
-    const removed = reduceRenderTree(inserted, buildGhostRemoveEvent(ghost));
+    const removed = applySortChange(inserted, buildGhostRemoveEvent(ghost));
     expect(childTree(removed, "source").entries).toEqual([]);
     expect(childTree(removed, "destination").entries).toEqual([]);
     expect(childTree(removed, "unrelated").entries).toEqual([]);
-    expect(reduceRenderTree(removed, buildGhostRemoveEvent(ghost))).toBe(
+    expect(applySortChange(removed, buildGhostRemoveEvent(ghost))).toBe(
       removed,
     );
   } finally {
@@ -194,16 +194,16 @@ test("ghost removal globally and idempotently purges stale copies", () => {
 });
 
 test("ghost materialization preserves source anchors and retained dragged entries", () => {
-  const harness = createRenderTreeHarness(["B"]);
+  const harness = createSortTreeHarness(["B"]);
   try {
     const board = createBoardState(["A", "B", "C"]);
     const source = createSourceSpacer(harness, harness.source, 1, "B");
-    const withSource = reduceRenderTree(
+    const withSource = applySortChange(
       board.tree,
       buildGhostInsertEvent(source, null),
     );
     const target = createSpacer(harness, harness.source, 0, "B");
-    const withTarget = reduceRenderTree(
+    const withTarget = applySortChange(
       withSource,
       buildGhostInsertEvent(target, null),
     );
@@ -217,11 +217,11 @@ test("ghost materialization preserves source anchors and retained dragged entrie
 });
 
 test("ghost materialization appends overlays and rejects invalid slots", () => {
-  const harness = createRenderTreeHarness(["a", "b"]);
+  const harness = createSortTreeHarness(["a", "b"]);
   try {
     const board = createBoardState([], ["remaining"]);
     const preview = createPointerPreview(harness, harness.destination);
-    const withPreview = reduceRenderTree(
+    const withPreview = applySortChange(
       board.tree,
       buildGhostInsertEvent(preview, null),
     );
@@ -232,18 +232,18 @@ test("ghost materialization appends overlays and rejects invalid slots", () => {
     ).toEqual(["remaining", preview.ghostItemId]);
 
     const first = createSpacer(harness, harness.destination, 0, "a");
-    const withFirst = reduceRenderTree(
+    const withFirst = applySortChange(
       board.tree,
       buildGhostInsertEvent(first, null),
     );
     const collision = createSpacer(harness, harness.destination, 0, "b");
     expect(() =>
-      reduceRenderTree(withFirst, buildGhostInsertEvent(collision, null)),
+      applySortChange(withFirst, buildGhostInsertEvent(collision, null)),
     ).toThrow(/share slot 0/);
 
     const unreachable = createSpacer(harness, harness.destination, 2, "a");
     expect(() =>
-      reduceRenderTree(board.tree, buildGhostInsertEvent(unreachable, null)),
+      applySortChange(board.tree, buildGhostInsertEvent(unreachable, null)),
     ).toThrow(/invalid slot 2/);
   } finally {
     harness.cleanup();
@@ -251,12 +251,12 @@ test("ghost materialization appends overlays and rejects invalid slots", () => {
 });
 
 test("item move rejects stale sources, active ghosts, and recursive destinations", () => {
-  const harness = createRenderTreeHarness(["a"]);
+  const harness = createSortTreeHarness(["a"]);
   try {
     const board = createBoardState(["a"]);
     const a = requireItem(harness, "a");
     expect(() =>
-      reduceRenderTree(
+      applySortChange(
         board.tree,
         createMoveEvent(
           [a],
@@ -267,12 +267,12 @@ test("item move rejects stale sources, active ghosts, and recursive destinations
     ).toThrow(/stale location/);
 
     const ghost = createSpacer(harness, harness.source, 0, "a");
-    const withGhost = reduceRenderTree(
+    const withGhost = applySortChange(
       board.tree,
       buildGhostInsertEvent(ghost, null),
     );
     expect(() =>
-      reduceRenderTree(
+      applySortChange(
         withGhost,
         createMoveEvent(
           [a],
@@ -283,7 +283,7 @@ test("item move rejects stale sources, active ghosts, and recursive destinations
     ).toThrow(/still renders ghosts/);
 
     expect(() =>
-      reduceRenderTree(
+      applySortChange(
         board.tree,
         createMoveEvent(
           [harness.source],
@@ -298,19 +298,19 @@ test("item move rejects stale sources, active ghosts, and recursive destinations
 });
 
 test("item removal rematerializes ghosts around remaining ordinary entries", () => {
-  const harness = createRenderTreeHarness(["a"]);
+  const harness = createSortTreeHarness(["a"]);
   try {
     const b = requireItem(harness, "b");
     const board = createBoardState(["a", "b"]);
     const ghost = createSpacer(harness, harness.source, 0, "a");
-    const withGhost = reduceRenderTree(
+    const withGhost = applySortChange(
       board.tree,
       buildGhostInsertEvent(ghost, null),
     );
     const ghostEntry = childTree(withGhost, "source").entries.find(
       (entry) => entry.isGhost,
     );
-    const next = reduceRenderTree(
+    const next = applySortChange(
       withGhost,
       createRemoveEvent(harness.source, [b]),
     );

@@ -4,12 +4,12 @@
   import type { Engine as SnapEngine } from "@snap-engine/core";
   import { Container, Ghost, Handle, Item } from "@snap-engine/snapsort/svelte";
   import {
-    createRenderEntries,
-    createRenderTree,
+    createSortEntries,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
     type ContainerCallbacks,
-    type GhostLifecycleEvent,
+    type GhostChangeEvent,
     type ItemMoveEvent,
   } from "@snap-engine/snapsort";
   import SnapSortContextBoundary from "$lib/components/SnapSortContextBoundary.svelte";
@@ -25,8 +25,8 @@
   const title = "SnapSort";
   const gripDots = Array.from({ length: 6 }, (_, i) => i);
   let titleChars = $state.raw(
-    createRenderTree(
-      createRenderEntries(
+    createSortTree(
+      createSortEntries(
         title.split("").map((char, i) => ({
           char,
           id: `snapsort-letter-${i}`,
@@ -38,8 +38,8 @@
 
   type HeroStackEntry = "title" | "copy" | "cta";
   let heroStackEntries = $state.raw(
-    createRenderTree(
-      createRenderEntries<HeroStackEntry>(
+    createSortTree(
+      createSortEntries<HeroStackEntry>(
         ["title", "copy", "cta"],
         (kind) => kind,
       ),
@@ -59,33 +59,29 @@
   );
 
   function handleHeroStackMove(event: ItemMoveEvent) {
-    heroStackEntries = reduceRenderTree(heroStackEntries, event);
+    heroStackEntries = applySortChange(heroStackEntries, event);
   }
 
   function handleTitleMove(event: ItemMoveEvent) {
-    titleChars = reduceRenderTree(titleChars, event);
+    titleChars = applySortChange(titleChars, event);
   }
 
-  function handleHeroStackGhost(event: GhostLifecycleEvent) {
-    heroStackEntries = reduceRenderTree(heroStackEntries, event);
+  function handleHeroStackGhost(event: GhostChangeEvent) {
+    heroStackEntries = applySortChange(heroStackEntries, event);
   }
 
-  function handleTitleGhost(event: GhostLifecycleEvent) {
-    titleChars = reduceRenderTree(titleChars, event);
+  function handleTitleGhost(event: GhostChangeEvent) {
+    titleChars = applySortChange(titleChars, event);
   }
 
   const heroStackCallbacks = {
     onItemMove: handleHeroStackMove,
-    onGhostInsert: handleHeroStackGhost,
-    onGhostMove: handleHeroStackGhost,
-    onGhostRemove: handleHeroStackGhost,
+    onGhostChange: handleHeroStackGhost,
   } satisfies ContainerCallbacks;
 
   const titleCallbacks = {
     onItemMove: handleTitleMove,
-    onGhostInsert: handleTitleGhost,
-    onGhostMove: handleTitleGhost,
-    onGhostRemove: handleTitleGhost,
+    onGhostChange: handleTitleGhost,
   } satisfies ContainerCallbacks;
 </script>
 

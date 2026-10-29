@@ -5,13 +5,13 @@ import {
   DROP_REJECT_PRIORITY,
   Item,
   KeyboardDragController,
-  createRenderEntries,
-  createRenderEntry,
-  createRenderTree,
+  createSortEntries,
+  createSortEntry,
+  createSortTree,
   createVanillaAdapter,
   defaultAnimations,
   insertionMarkerRect,
-  reduceRenderTree,
+  applySortChange,
   stockInsertionMarkerRectOptions,
   toContainerLocalRect,
   type ContainerAnimations,
@@ -23,11 +23,13 @@ import {
   type DragSession,
   type DropPriorityEvent,
   type GhostInsertEvent,
-  type GhostLifecycleEvent,
+  type GhostChangeEvent,
   type GhostMoveEvent,
   type GhostRemoveEvent,
   type GhostState,
   type InsertionGapSegment,
+  type InsertionAnchor,
+  type InsertionTargetingOptions,
   type InsertionMarkerNeighbor,
   type InsertionMarkerRectOptions,
   type InsertionMarkerState,
@@ -38,9 +40,9 @@ import {
   type ItemSwapEvent,
   type KeyboardDragBindings,
   type KeyboardDragControllerOptions,
-  type RenderEntry,
-  type RenderTree,
-  type RenderTreeEvent,
+  type SortEntry,
+  type SortTree,
+  type SortChange,
   type SnapSortAdapter,
   type SortMode,
 } from "@snap-engine/snapsort";
@@ -116,6 +118,16 @@ const reactContainerProps: reactBinding.ContainerProps = {
 
 container.attachItem(item);
 const publicConfig: ContainerConfig = container.config;
+const insertionAnchor: InsertionAnchor = "bottom-right";
+const insertionTargeting: InsertionTargetingOptions = {
+  reference: "pointer",
+  anchor: insertionAnchor,
+};
+publicConfig.insertionTargeting = insertionTargeting;
+// @ts-expect-error Only pointer and item references are supported.
+insertionTargeting.reference = "viewport";
+// @ts-expect-error Anchor names use the nine physical box positions.
+insertionTargeting.anchor = "start";
 const mode: SortMode = publicConfig.mode ?? "euclidean";
 const moveAnimation = animations.move ?? defaultAnimations.move;
 const containerOptions: ContainerOptions = {
@@ -124,23 +136,56 @@ const containerOptions: ContainerOptions = {
 };
 const observedAdapter: SnapSortAdapter = container.adapter;
 container.callbacks = callbacks;
-const leafEntries = createRenderEntries(
-  [{ id: "item-a" }],
-  (value) => value.id,
-);
-const childTree = createRenderTree(leafEntries);
-const parentEntry = createRenderEntry({ id: "group" }, "group", childTree);
-let renderTree: RenderTree<{ id: string }> = createRenderTree([parentEntry]);
-const entries: readonly RenderEntry<{ id: string }>[] = renderTree.entries;
+const leafEntries = createSortEntries([{ id: "item-a" }], (value) => value.id);
+const childTree = createSortTree(leafEntries);
+const parentEntry = createSortEntry({ id: "group" }, "group", childTree);
+let sortTree: SortTree<{ id: string }> = createSortTree([parentEntry]);
+const entries: readonly SortEntry<{ id: string }>[] = sortTree.entries;
 const observedRenderItemId: string = entries[0].itemId;
-const ghostLifecycleEvent: GhostLifecycleEvent = ghostMoveEvent;
-const renderTreeEvent: RenderTreeEvent = ghostLifecycleEvent;
-renderTree = reduceRenderTree(renderTree, ghostInsertEvent);
-renderTree = reduceRenderTree(renderTree, ghostMoveEvent);
-renderTree = reduceRenderTree(renderTree, ghostRemoveEvent);
-renderTree = reduceRenderTree(renderTree, moveEvent);
-renderTree = reduceRenderTree(renderTree, swapEvent);
-renderTree = reduceRenderTree(renderTree, removeEvent);
+const ghostChangeEvent: GhostChangeEvent = ghostMoveEvent;
+const sortChange: SortChange = ghostChangeEvent;
+const ghostChanges: readonly SortChange[] = [
+  ghostInsertEvent,
+  ghostMoveEvent,
+  ghostRemoveEvent,
+];
+const unifiedGhostCallbacks: ContainerCallbacks = {
+  onGhostChange(event) {
+    const operation: "insert" | "move" | "remove" = event.operation;
+    if (event.operation === "insert") {
+      const insertion: GhostInsertEvent = event;
+      const anchor: HTMLElement | null = event.beforeElement;
+      // @ts-expect-error An insertion has no previous location.
+      event.from;
+      void [insertion, anchor, event.to];
+    } else if (event.operation === "move") {
+      const movement: GhostMoveEvent = event;
+      void [movement, event.from, event.to, event.beforeElement];
+    } else {
+      const removal: GhostRemoveEvent = event;
+      // @ts-expect-error A removal has no destination.
+      event.to;
+      // @ts-expect-error A removal has no insertion anchor.
+      event.beforeElement;
+      void [removal, event.from];
+    }
+    // @ts-expect-error Ghost operation identity is read-only.
+    event.operation = "move";
+    // @ts-expect-error Ghost state identity is read-only.
+    event.ghost = ghost;
+    void operation;
+  },
+};
+unifiedGhostCallbacks.onGhostChange?.(ghostInsertEvent);
+unifiedGhostCallbacks.onGhostChange?.(ghostMoveEvent);
+unifiedGhostCallbacks.onGhostChange?.(ghostRemoveEvent);
+void ghostChanges;
+sortTree = applySortChange(sortTree, ghostInsertEvent);
+sortTree = applySortChange(sortTree, ghostMoveEvent);
+sortTree = applySortChange(sortTree, ghostRemoveEvent);
+sortTree = applySortChange(sortTree, moveEvent);
+sortTree = applySortChange(sortTree, swapEvent);
+sortTree = applySortChange(sortTree, removeEvent);
 const observedGhost: GhostState = ghostProps.ghost;
 const horizontalGap: InsertionGapSegment = {
   orientation: "horizontal",
@@ -158,6 +203,11 @@ const stockMarkerOptions: InsertionMarkerRectOptions =
   stockInsertionMarkerRectOptions;
 const vanillaOptions: CreateVanillaAdapterOptions = {
   insertionMarker: markerOptions,
+  createGhostElement(event) {
+    const operation: "create" = event.operation;
+    void [operation, event.ghost];
+    return document.createElement("div");
+  },
 };
 const vanillaAdapter: SnapSortAdapter = createVanillaAdapter(vanillaOptions);
 const worldRect: Rect = { x: 10, y: 20, width: 30, height: 40 };
@@ -192,8 +242,8 @@ void [
   observedAdapter,
   entries,
   observedRenderItemId,
-  renderTree,
-  renderTreeEvent,
+  sortTree,
+  sortChange,
   observedGhost,
   ghost,
   horizontalGap,
@@ -297,7 +347,7 @@ insertionNeighbor.rect.x = 0;
 // @ts-expect-error the stock renderer contract is immutable.
 stockInsertionMarkerRectOptions.thickness = 4;
 // @ts-expect-error a true insertion cannot materialize an application value.
-renderTree = reduceRenderTree(renderTree, insertEvent);
+sortTree = applySortChange(sortTree, insertEvent);
 
 const circleHitbox: ItemHitbox = {
   shape: "circle",

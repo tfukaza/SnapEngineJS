@@ -1,10 +1,8 @@
 import type {
   ContainerCallbacks,
   GhostCreateEvent,
-  GhostInsertEvent,
-  GhostMoveEvent,
+  GhostChangeEvent,
   GhostState,
-  GhostRemoveEvent,
   ItemInsertEvent,
   ItemRemoveEvent,
   ItemSwapEvent,
@@ -23,9 +21,7 @@ export const STRUCTURAL_CALLBACKS = [
   "onItemInsert",
   "onItemRemove",
   "onItemSwap",
-  "onGhostInsert",
-  "onGhostMove",
-  "onGhostRemove",
+  "onGhostChange",
 ] as const;
 
 export type SnapSortAdapterCallbacks = Readonly<
@@ -220,14 +216,12 @@ function createVanillaCallbacks(
       for (const item of event.items) item.element?.remove();
     },
     onItemSwap: swapItemElements,
-    onGhostInsert: (event: GhostInsertEvent) => {
-      insertGhost(event.ghost, event.beforeElement);
-    },
-    onGhostMove: (event: GhostMoveEvent) => {
-      insertGhost(event.ghost, event.beforeElement);
-    },
-    onGhostRemove: (event: GhostRemoveEvent) => {
-      event.ghost.ghostItem.element?.remove();
+    onGhostChange: (event: GhostChangeEvent) => {
+      if (event.operation === "remove") {
+        event.ghost.ghostItem.element?.remove();
+      } else {
+        insertGhost(event.ghost, event.beforeElement);
+      }
     },
   };
 }

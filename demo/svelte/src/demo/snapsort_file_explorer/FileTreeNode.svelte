@@ -12,7 +12,7 @@
 <script lang="ts">
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
   import { rejectDrop } from "@snap-engine/snapsort/callbacks";
-  import type { RenderTree } from "@snap-engine/snapsort";
+  import type { SortTree } from "@snap-engine/snapsort";
   import FileTreeNode from "./FileTreeNode.svelte";
 
   let {
@@ -22,7 +22,7 @@
     onToggleFolder,
   }: {
     node: TreeNodeData;
-    tree: RenderTree<TreeNodeData> | null;
+    tree: SortTree<TreeNodeData> | null;
     depth?: number;
     onToggleFolder: (nodeId: string) => void;
   } = $props();

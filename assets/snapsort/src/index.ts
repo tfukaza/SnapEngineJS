@@ -5,6 +5,8 @@ export type {
   ContainerRuntimeConfig,
   AnimationConfig,
   ContainerAnimations,
+  InsertionAnchor,
+  InsertionTargetingOptions,
 } from "./container";
 export type {
   ContainerCallbacks,
@@ -21,7 +23,7 @@ export type {
   InsertionMarkerState,
   GhostEvent,
   GhostCreateEvent,
-  GhostLifecycleEvent,
+  GhostChangeEvent,
   GhostInsertEvent,
   GhostMoveEvent,
   GhostRemoveEvent,
@@ -53,13 +55,13 @@ export type {
   CreateVanillaAdapterOptions,
 } from "./adapter";
 export { createVanillaAdapter } from "./adapter";
-export type { RenderEntry, RenderTree, RenderTreeEvent } from "./render-state";
+export type { SortEntry, SortTree, SortChange } from "./sort-state";
 export {
-  createRenderEntries,
-  createRenderEntry,
-  createRenderTree,
-  reduceRenderTree,
-} from "./render-state";
+  createSortEntries,
+  createSortEntry,
+  createSortTree,
+  applySortChange,
+} from "./sort-state";
 export { Item } from "./item";
 export type { ItemOptions } from "./item";
 export type { ItemId, ItemMetadata, ItemSnapshot } from "./snapshot";

@@ -102,7 +102,7 @@
             "inside root adapter commit",
             "root",
             "app",
-            "The root callback can synchronously pass the event to reduceRenderTree, replacing the application-owned RenderTree with one that includes the source spacer at its payload location.",
+            "The root callback can synchronously pass the event to applySortChange, replacing the application-owned SortTree with one that includes the source spacer at its payload location.",
           ),
           message(
             "1.3c",
@@ -162,7 +162,7 @@
             "inside root adapter commit",
             "root",
             "app",
-            "The root callback can synchronously pass the event to reduceRenderTree, adding the pointer preview to the root node's keyed entries.",
+            "The root callback can synchronously pass the event to applySortChange, adding the pointer preview to the root node's keyed entries.",
           ),
           message(
             "1.4c",
@@ -225,7 +225,7 @@
             "inside root adapter commit",
             "root",
             "app",
-            "The root callback can synchronously pass the event to reduceRenderTree, adding the ghost to the keyed entries at its payload location.",
+            "The root callback can synchronously pass the event to applySortChange, adding the ghost to the keyed entries at its payload location.",
             { rowKind: "short" },
           ),
           message(
@@ -304,7 +304,7 @@
             "inside root adapter commit",
             "root",
             "app",
-            "The root callback can pass the event to the public immutable reduceRenderTree helper, which relocates the same keyed ghost across the whole RenderTree.",
+            "The root callback can pass the event to the public immutable applySortChange helper, which relocates the same keyed ghost across the whole SortTree.",
           ),
           message(
             "2.3c",
@@ -372,7 +372,7 @@
             "inside root adapter commit",
             "root",
             "app",
-            "The root callback can pass the event to reduceRenderTree to remove that temporary Ghost from its keyed entries.",
+            "The root callback can pass the event to applySortChange to remove that temporary Ghost from its keyed entries.",
             { rowKind: "short" },
           ),
           message(
@@ -417,7 +417,7 @@
             "inside root adapter commit",
             "root",
             "app",
-            "An onItemMove callback can pass the event to reduceRenderTree to update the source and destination in one immutable transaction. An onItemInsert fallback must materialize its application value itself. The source receives no onItemRemove callback.",
+            "An onItemMove callback can pass the event to applySortChange to update the source and destination in one immutable transaction. An onItemInsert fallback must materialize its application value itself. The source receives no onItemRemove callback.",
             { rowKind: "short" },
           ),
           message(
@@ -462,7 +462,7 @@
             "inside root adapter commit",
             "root",
             "app",
-            "The root callback can pass the event to reduceRenderTree to update both swap participants in framework state.",
+            "The root callback can pass the event to applySortChange to update both swap participants in framework state.",
           ),
           message(
             "3.3c",
@@ -561,7 +561,7 @@
             "container.removeItem(id)",
             "app",
             "source",
-            "Application code asks the item's current direct owner to remove it. This diagram shows the synchronous path used without animation.move. When animation.move is configured, true reports acceptance immediately and SnapSort runs this commit in the next coordinated frame before animating the surviving layout. A framework-owned deletion that starts by removing the RenderTree entry does not echo through this path.",
+            "Application code asks the item's current direct owner to remove it. This diagram shows the synchronous path used without animation.move. When animation.move is configured, true reports acceptance immediately and SnapSort runs this commit in the next coordinated frame before animating the surviving layout. A framework-owned deletion that starts by removing the SortTree entry does not echo through this path.",
             { branch: "Programmatic · session: null" },
           ),
           message(
@@ -578,7 +578,7 @@
             "inside root adapter commit",
             "root",
             "app",
-            "The root callback can pass the event to reduceRenderTree to delete the item from framework state.",
+            "The root callback can pass the event to applySortChange to delete the item from framework state.",
           ),
           message(
             "5.1d",
@@ -787,7 +787,7 @@
             "createVanillaAdapter({ createGhostElement })",
             "target",
             "root",
-            "The Vanilla adapter constructs feedback DOM. Framework applications render the ghost from their application-owned RenderTree state.",
+            "The Vanilla adapter constructs feedback DOM. Framework applications render the ghost from their application-owned SortTree state.",
             { kind: "return", rowKind: "short" },
           ),
           message(
@@ -865,7 +865,7 @@
             "insertBefore",
             "root",
             "dom",
-            "The default Vanilla adapter callback moves the existing ghost element to the payload's new slot. Framework applications can pass the same event to reduceRenderTree.",
+            "The default Vanilla adapter callback moves the existing ghost element to the payload's new slot. Framework applications can pass the same event to applySortChange.",
           ),
           message(
             "2.3c",

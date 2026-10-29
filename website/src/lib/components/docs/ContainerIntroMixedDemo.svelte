@@ -3,15 +3,15 @@
   import type {
     ContainerCallbacks,
     DropPriorityEvent,
-    GhostLifecycleEvent,
+    GhostChangeEvent,
     ItemMoveEvent,
   } from "@snap-engine/snapsort";
   import { rejectDrop } from "@snap-engine/snapsort/callbacks";
   import {
-    createRenderEntry,
-    createRenderTree,
+    createSortEntry,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
   } from "@snap-engine/snapsort";
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
 
@@ -24,34 +24,34 @@
   type BoardEntry = Task | TaskGroup;
 
   const taskEntry = (id: string, label: string) =>
-    createRenderEntry<BoardEntry>({ kind: "task", id, label }, id);
+    createSortEntry<BoardEntry>({ kind: "task", id, label }, id);
 
   let board = $state.raw(
-    createRenderTree<BoardEntry>([
+    createSortTree<BoardEntry>([
       taskEntry("inbox", "Inbox zero"),
-      createRenderEntry(
+      createSortEntry(
         { kind: "group", id: "today", label: "Today" },
         "today",
-        createRenderTree([
+        createSortTree([
           taskEntry("draft", "Draft update"),
           taskEntry("review", "Review changes"),
         ]),
       ),
       taskEntry("notes", "Archive notes"),
-      createRenderEntry(
+      createSortEntry(
         { kind: "group", id: "later", label: "Later" },
         "later",
-        createRenderTree([taskEntry("publish", "Publish update")]),
+        createSortTree([taskEntry("publish", "Publish update")]),
       ),
     ]),
   );
 
   function onItemMove(event: ItemMoveEvent) {
-    board = reduceRenderTree(board, event);
+    board = applySortChange(board, event);
   }
 
-  function onGhostMove(event: GhostLifecycleEvent) {
-    board = reduceRenderTree(board, event);
+  function onGhostChange(event: GhostChangeEvent) {
+    board = applySortChange(board, event);
   }
 
   function prioritizeWithinGroup(event: DropPriorityEvent) {
@@ -63,9 +63,7 @@
 
   const callbacks = {
     onItemMove,
-    onGhostInsert: onGhostMove,
-    onGhostMove,
-    onGhostRemove: onGhostMove,
+    onGhostChange,
     getDropPriority: prioritizeWithinGroup,
   } satisfies ContainerCallbacks;
 </script>

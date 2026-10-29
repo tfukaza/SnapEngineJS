@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { DROP_REJECT_PRIORITY } from "@snap-engine/snapsort";
+import {
+  DROP_REJECT_PRIORITY,
+  type InsertionAnchor,
+} from "@snap-engine/snapsort";
 import {
   mockDragLocation,
   mockInsertionSession,
@@ -515,6 +518,7 @@ test("equal column-axis distances align the virtual dragged leading edge", () =>
     { x: 0, y: 0, width: 300, height: 200 },
     { children: [farPrevious, farNext, nested], container: true },
   );
+  root.config.insertionTargeting = { reference: "item" };
   const session = mockInsertionSession(
     [dragged],
     [mockDragLocation(source, 0)],
@@ -599,6 +603,7 @@ test("equal row-axis distances align the virtual dragged leading edge", () => {
       direction: "row",
     },
   );
+  root.config.insertionTargeting = { reference: "item" };
   const session = mockInsertionSession(
     [dragged],
     [mockDragLocation(source, 0)],
@@ -821,3 +826,265 @@ test("wrapped-row insertion gaps use the selected visual line's measured band", 
   expect(target.insertion.previous?.item).toBe<unknown>(c);
   expect(target.insertion.next?.item).toBe<unknown>(d);
 });
+
+/** Two destinations share a main-axis gap at 100 but have different cross-axis sizes. */
+function alignmentFixture(
+  direction: "column" | "row",
+  pointerCross = 90,
+  itemCross = 20,
+  itemCrossSize = 200,
+) {
+  const rect = (
+    cross: number,
+    main: number,
+    crossSize: number,
+    mainSize: number,
+  ) =>
+    direction === "column"
+      ? { x: cross, y: main, width: crossSize, height: mainSize }
+      : { x: main, y: cross, width: mainSize, height: crossSize };
+  const dragged = mockItem("dragged", rect(itemCross, 300, itemCrossSize, 20));
+  const source = mockItem("source", rect(0, 300, 300, 40), {
+    container: true,
+    children: [dragged],
+    direction,
+  });
+  const firstItem = mockItem("first-item", rect(0, 100, 200, 20));
+  const secondItem = mockItem("second-item", rect(100, 100, 60, 20));
+  const first = mockItem("first", rect(0, 100, 200, 20), {
+    container: true,
+    children: [firstItem],
+    direction,
+  });
+  const second = mockItem("second", rect(100, 100, 60, 20), {
+    container: true,
+    children: [secondItem],
+    direction,
+  });
+  const root = mockItem("root", rect(0, 0, 300, 400), {
+    container: true,
+    children: [first, second],
+    direction,
+  });
+  root.callbacks = { getDropPriority: () => DROP_REJECT_PRIORITY };
+  const pointer =
+    direction === "column"
+      ? { x: pointerCross, y: 100 }
+      : { x: 100, y: pointerCross };
+  const session = mockInsertionSession(
+    [dragged],
+    [mockDragLocation(source, 0)],
+    pointer,
+  );
+  return { dragged, root, first, second, session };
+}
+
+// Literal categories describe CSS positions independently of the implementation.
+const anchorCases: Array<{
+  anchor: InsertionAnchor;
+  column: number;
+  row: number;
+}> = [
+  { anchor: "top-left", column: 0, row: 0 },
+  { anchor: "top", column: 1, row: 0 },
+  { anchor: "top-right", column: 2, row: 0 },
+  { anchor: "left", column: 0, row: 1 },
+  { anchor: "center", column: 1, row: 1 },
+  { anchor: "right", column: 2, row: 1 },
+  { anchor: "bottom-left", column: 0, row: 2 },
+  { anchor: "bottom", column: 1, row: 2 },
+  { anchor: "bottom-right", column: 2, row: 2 },
+];
+
+for (const direction of ["column", "row"] as const) {
+  for (const anchorCase of anchorCases) {
+    test(`${direction} pointer alignment uses ${anchorCase.anchor} on unequal neighbors`, () => {
+      // Neighbor start/center/end coordinates are [0,100,200] and [100,130,160].
+      const probes = [
+        { pointer: 90, expected: ["second", "first", "second"] },
+        { pointer: 40, expected: ["first", "first", "second"] },
+      ];
+      for (const probe of probes) {
+        const { dragged, root, session } = alignmentFixture(
+          direction,
+          probe.pointer,
+        );
+        root.config.insertionTargeting = { anchor: anchorCase.anchor };
+        const target = requireInsertionTarget(
+          resolveMockInsertionTarget(dragged, root, session),
+        );
+        expect(target.container.itemId).toBe(
+          probe.expected[anchorCase[direction]],
+        );
+        expect(target.index).toBe(0);
+        expect(target.insertion.next?.itemId).toBe(
+          `${target.container.itemId}-item`,
+        );
+        expect(
+          direction === "column"
+            ? target.insertion.gap.y
+            : target.insertion.gap.x,
+        ).toBe(100);
+      }
+    });
+
+    test(`${direction} item alignment uses ${anchorCase.anchor} on both boxes`, () => {
+      // Item anchors are [20,120,220] and [40,90,140], with the pointer fixed at 90.
+      const probes = [
+        { start: 20, size: 200, expected: ["first", "second", "first"] },
+        { start: 40, size: 100, expected: ["first", "first", "second"] },
+      ];
+      for (const probe of probes) {
+        const { dragged, root, session } = alignmentFixture(
+          direction,
+          90,
+          probe.start,
+          probe.size,
+        );
+        root.config.insertionTargeting = {
+          reference: "item",
+          anchor: anchorCase.anchor,
+        };
+        const target = requireInsertionTarget(
+          resolveMockInsertionTarget(dragged, root, session),
+        );
+        expect(target.container.itemId).toBe(
+          probe.expected[anchorCase[direction]],
+        );
+        expect(target.index).toBe(0);
+        expect(
+          direction === "column"
+            ? target.insertion.gap.y
+            : target.insertion.gap.x,
+        ).toBe(100);
+      }
+    });
+  }
+
+  test(`${direction} defaults to pointer alignment independent of the grab offset`, () => {
+    const { dragged, root, session } = alignmentFixture(direction);
+    expect(
+      resolveMockInsertionTarget(dragged, root, session)?.container.itemId,
+    ).toBe("second");
+    dragged.dragPositionX = -500;
+    dragged.dragPositionY = -500;
+    expect(
+      resolveMockInsertionTarget(dragged, root, session)?.container.itemId,
+    ).toBe("second");
+  });
+
+  test(`${direction} root targeting controls nested destinations and is read on each resolution`, () => {
+    const { dragged, root, first, second, session } =
+      alignmentFixture(direction);
+    first.config.insertionTargeting = second.config.insertionTargeting = {
+      reference: "item",
+      anchor: "center",
+    };
+    expect(
+      resolveMockInsertionTarget(dragged, root, session)?.container.itemId,
+    ).toBe("second");
+    root.config.insertionTargeting = { reference: "pointer", anchor: "center" };
+    expect(
+      resolveMockInsertionTarget(dragged, root, session)?.container.itemId,
+    ).toBe("first");
+    root.config.insertionTargeting = { reference: "item", anchor: "center" };
+    expect(
+      resolveMockInsertionTarget(dragged, root, session)?.container.itemId,
+    ).toBe("second");
+  });
+
+  test(`${direction} an unresolved alignment tie preserves traversal order`, () => {
+    const { dragged, root, session } = alignmentFixture(direction, 50);
+    expect(
+      resolveMockInsertionTarget(dragged, root, session)?.container.itemId,
+    ).toBe("first");
+  });
+}
+
+for (const direction of ["column", "row"] as const) {
+  for (const scenario of [
+    {
+      name: "previous neighbor can supply the closest anchor",
+      cross: 0,
+      rivalGap: 100,
+      expected: "staggered",
+    },
+    {
+      name: "next neighbor can supply the closest anchor",
+      cross: 100,
+      rivalGap: 100,
+      expected: "staggered",
+    },
+    {
+      name: "closer main-axis gap wins despite worse alignment",
+      cross: 0,
+      rivalGap: 98,
+      expected: "rival",
+    },
+  ]) {
+    test(`${direction} ${scenario.name}`, () => {
+      const rect = (
+        cross: number,
+        main: number,
+        crossSize = 20,
+        mainSize = 10,
+      ) =>
+        direction === "column"
+          ? { x: cross, y: main, width: crossSize, height: mainSize }
+          : { x: main, y: cross, width: mainSize, height: crossSize };
+      const dragged = mockItem("dragged", rect(0, 300));
+      const source = mockItem("source", rect(0, 300, 120, 40), {
+        container: true,
+        children: [dragged],
+        direction,
+      });
+      const staggered = mockItem("staggered", rect(0, 80, 120, 40), {
+        container: true,
+        direction,
+        wrap: "nowrap",
+        children: [
+          mockItem("previous", rect(0, 80)),
+          mockItem("next", rect(100, 110)),
+        ],
+      });
+      const rival = mockItem(
+        "rival",
+        rect(60, scenario.rivalGap - 20, 20, 40),
+        {
+          container: true,
+          direction,
+          wrap: "nowrap",
+          children: [
+            mockItem("rival-previous", rect(60, scenario.rivalGap - 20)),
+            mockItem("rival-next", rect(60, scenario.rivalGap + 10)),
+          ],
+        },
+      );
+      const root = mockItem("root", rect(0, 0, 200, 400), {
+        container: true,
+        children: [staggered, rival],
+        direction,
+      });
+      root.callbacks = { getDropPriority: () => DROP_REJECT_PRIORITY };
+      const pointer =
+        direction === "column"
+          ? { x: scenario.cross, y: scenario.rivalGap }
+          : { x: scenario.rivalGap, y: scenario.cross };
+      const session = mockInsertionSession(
+        [dragged],
+        [mockDragLocation(source, 0)],
+        pointer,
+      );
+      const target = requireInsertionTarget(
+        resolveMockInsertionTarget(dragged, root, session),
+      );
+      expect(target.container.itemId).toBe(scenario.expected);
+      expect(target.index).toBe(1);
+      expect(
+        direction === "column"
+          ? target.insertion.gap.y
+          : target.insertion.gap.x,
+      ).toBe(scenario.rivalGap);
+    });
+  }
+}

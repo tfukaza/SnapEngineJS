@@ -4,15 +4,15 @@
   import type { Engine as SnapEngine } from "@snap-engine/core";
   import { Container, Ghost } from "@snap-engine/snapsort/svelte";
   import {
-    createRenderEntry,
-    createRenderTree,
-    reduceRenderTree,
+    createSortEntry,
+    createSortTree,
+    applySortChange,
     type ContainerCallbacks,
     type DropPriorityEvent,
-    type GhostLifecycleEvent,
+    type GhostChangeEvent,
     type ItemMoveEvent,
-    type RenderEntry,
-    type RenderTree,
+    type SortEntry,
+    type SortTree,
   } from "@snap-engine/snapsort";
   import { rejectDrop } from "@snap-engine/snapsort/callbacks";
   import FileExplorerNode from "./FileExplorerNode.svelte";
@@ -62,10 +62,10 @@
 
   function createFileTree(
     nodes: readonly FileExplorerNodeInput[],
-  ): RenderTree<FileExplorerNodeData> {
-    return createRenderTree(
+  ): SortTree<FileExplorerNodeData> {
+    return createSortTree(
       nodes.map(({ children, ...node }) =>
-        createRenderEntry(
+        createSortEntry(
           node,
           node.id,
           node.kind === "folder" ? createFileTree(children ?? []) : null,
@@ -80,9 +80,9 @@
   let lastClickedId: string | null = null;
 
   function findEntry(
-    current: RenderTree<FileExplorerNodeData>,
+    current: SortTree<FileExplorerNodeData>,
     nodeId: string,
-  ): Extract<RenderEntry<FileExplorerNodeData>, { isGhost: false }> | null {
+  ): Extract<SortEntry<FileExplorerNodeData>, { isGhost: false }> | null {
     for (const entry of current.entries) {
       if (entry.isGhost) continue;
       if (entry.itemId === nodeId) return entry;
@@ -95,7 +95,7 @@
   }
 
   function containsEntry(
-    entry: Extract<RenderEntry<FileExplorerNodeData>, { isGhost: false }>,
+    entry: Extract<SortEntry<FileExplorerNodeData>, { isGhost: false }>,
     nodeId: string,
   ): boolean {
     return (
@@ -105,9 +105,9 @@
   }
 
   function updateNode(
-    current: RenderTree<FileExplorerNodeData>,
+    current: SortTree<FileExplorerNodeData>,
     nodeId: string,
-  ): RenderTree<FileExplorerNodeData> {
+  ): SortTree<FileExplorerNodeData> {
     let changed = false;
     const entries = current.entries.map((entry) => {
       if (entry.isGhost) return entry;
@@ -131,7 +131,7 @@
 
   /** Visible node ids in on-screen order (collapsed folders' children excluded), for shift-click range selection. */
   function flattenVisibleIds(
-    current: RenderTree<FileExplorerNodeData>,
+    current: SortTree<FileExplorerNodeData>,
   ): string[] {
     const ids: string[] = [];
     for (const entry of current.entries) {
@@ -178,11 +178,11 @@
   }
 
   function handleMove(event: ItemMoveEvent) {
-    tree = reduceRenderTree(tree, event);
+    tree = applySortChange(tree, event);
   }
 
-  function handleGhost(event: GhostLifecycleEvent) {
-    tree = reduceRenderTree(tree, event);
+  function handleGhost(event: GhostChangeEvent) {
+    tree = applySortChange(tree, event);
   }
 
   /** Block dropping a folder into its own descendant (or itself), for every dragged item. */
@@ -207,9 +207,7 @@
 
   const rootCallbacks = {
     onItemMove: handleMove,
-    onGhostInsert: handleGhost,
-    onGhostMove: handleGhost,
-    onGhostRemove: handleGhost,
+    onGhostChange: handleGhost,
     ...nestedCallbacks,
   } satisfies ContainerCallbacks;
 </script>

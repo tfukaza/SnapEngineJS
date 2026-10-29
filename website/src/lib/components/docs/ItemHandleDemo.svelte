@@ -1,13 +1,13 @@
 <script lang="ts">
   import { Engine } from "@snap-engine/core/svelte";
   import {
-    createRenderEntries,
-    createRenderTree,
+    createSortEntries,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
     type ContainerCallbacks,
     type DragStartEvent,
-    type GhostLifecycleEvent,
+    type GhostChangeEvent,
     type ItemMoveEvent,
   } from "@snap-engine/snapsort";
   import { Container, Ghost, Handle, Item } from "@snap-engine/snapsort/svelte";
@@ -15,8 +15,8 @@
   type Task = { id: string; label: string; complete: boolean };
 
   let tasks = $state.raw(
-    createRenderTree(
-      createRenderEntries<Task>(
+    createSortTree(
+      createSortEntries<Task>(
         [
           { id: "plan", label: "Plan release", complete: false },
           { id: "test", label: "Run checks", complete: false },
@@ -40,12 +40,12 @@
     const task = tasks.entries.find(
       (entry) => !entry.isGhost && entry.itemId === event.itemId,
     );
-    tasks = reduceRenderTree(tasks, event);
+    tasks = applySortChange(tasks, event);
     if (task && !task.isGhost) status = `Moved ${task.value.label}`;
   }
 
-  function onGhostMove(event: GhostLifecycleEvent) {
-    tasks = reduceRenderTree(tasks, event);
+  function onGhostChange(event: GhostChangeEvent) {
+    tasks = applySortChange(tasks, event);
   }
 
   function toggleComplete(id: string) {
@@ -66,9 +66,7 @@
   const callbacks = {
     onDragStart,
     onItemMove,
-    onGhostInsert: onGhostMove,
-    onGhostMove,
-    onGhostRemove: onGhostMove,
+    onGhostChange,
   } satisfies ContainerCallbacks;
 </script>
 

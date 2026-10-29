@@ -6,16 +6,16 @@
     rejectDrop,
   } from "@snap-engine/snapsort/callbacks";
   import {
-    createRenderEntry,
-    createRenderTree,
-    reduceRenderTree,
+    createSortEntry,
+    createSortTree,
+    applySortChange,
     type Container as SortContainer,
     type ContainerCallbacks,
     type GhostState,
-    type RenderTree,
-    type RenderTreeEvent,
+    type SortTree,
+    type SortChange,
   } from "@snap-engine/snapsort";
-  import { renderTreeCallbacks } from "../snapsort-render-tree";
+  import { sortTreeCallbacks } from "../snapsort-tree";
 
   type TileZone = "answer" | "bank";
 
@@ -52,19 +52,19 @@
     return "kind" in value;
   }
 
-  function createBoard(): RenderTree<BoardValue> {
-    return createRenderTree([
-      createRenderEntry<BoardValue>(
+  function createBoard(): SortTree<BoardValue> {
+    return createSortTree([
+      createSortEntry<BoardValue>(
         { kind: "zone", zone: "answer" },
         "sentence-zone-answer",
-        createRenderTree(),
+        createSortTree(),
       ),
-      createRenderEntry<BoardValue>(
+      createSortEntry<BoardValue>(
         { kind: "zone", zone: "bank" },
         "sentence-zone-bank",
-        createRenderTree(
+        createSortTree(
           toTileData(exercise.tiles).map((tile) =>
-            createRenderEntry<BoardValue>(tile, tile.id),
+            createSortEntry<BoardValue>(tile, tile.id),
           ),
         ),
       ),
@@ -103,8 +103,8 @@
     }));
   }
 
-  function applyBoardEvent(event: RenderTreeEvent) {
-    board = reduceRenderTree(board, event);
+  function applyBoardEvent(event: SortChange) {
+    board = applySortChange(board, event);
     result = null;
   }
 
@@ -176,7 +176,7 @@
   }
 
   const callbacks = {
-    ...renderTreeCallbacks(applyBoardEvent),
+    ...sortTreeCallbacks(applyBoardEvent),
     getDropPriority: rejectDrop,
   } satisfies ContainerCallbacks;
 

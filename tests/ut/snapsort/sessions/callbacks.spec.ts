@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import type { DragEventPayload, DragStartEventPayload } from "@snap-engine/core";
+import type {
+  DragEventPayload,
+  DragStartEventPayload,
+} from "@snap-engine/core";
 import type { PointerPosition } from "@snap-engine/core/geometry";
 import type { ContainerCallbacks } from "@snap-engine/snapsort";
 import { Container, Item } from "@snap-engine/snapsort";
@@ -166,9 +169,8 @@ function callbackLedger(owner: string, ledger: string[]): ContainerCallbacks {
       ledger.push(`remove:${owner}:${event.itemId}`);
       event.item.element?.remove();
     },
-    onGhostInsert() {},
-    onGhostMove() {},
-    onGhostRemove(event) {
+    onGhostChange(event) {
+      if (event.operation !== "remove") return;
       ledger.push(`ghost-remove:${owner}:${event.ghost.type}`);
       event.ghost.ghostItem.element?.remove();
     },
@@ -265,6 +267,170 @@ test("activation and veto callbacks remain direct and preserve order", async () 
   }
 });
 
+for (const outcome of ["activate", "cancel", "veto"] as const) {
+  test(`pending pointer movement preserves its latest endpoint on ${outcome}`, async () => {
+    const harness = createHarness();
+    try {
+      const resolved: number[] = [];
+      const placed: number[] = [];
+      const root = mountRoot(harness, {
+        onDragStart: () => (outcome === "veto" ? false : undefined),
+      });
+      const item = mountItem(harness, root, "item");
+      const strategy: SortStrategy = {
+        mode: "progressive",
+        dropTarget: {
+          resolve: (dragged) => {
+            resolved.push(dragged.dragPositionX);
+            return { container: root, index: 0 };
+          },
+        },
+        lifecycle: {
+          placementOccupiesFlowSlots: true,
+          validateStart() {},
+          dragStart() {},
+          dragMove() {},
+          currentPlacement: () => null,
+          placementIndexFor: (_session, target) => target.index,
+          syncPlacement: (session) => {
+            placed.push(session.pointer.x);
+          },
+          clearPlacement() {},
+          afterPlacementSync() {},
+          drop() {},
+        },
+      };
+      const session = new DragSession(
+        root,
+        [item],
+        [location(item)],
+        strategy,
+        { inputType: "pointer", prop: dragStartFor(item) },
+        item,
+      );
+      installDragSession(root, session);
+      session.begin();
+      item.drag(dragMoveFor(item, 100, 20));
+      item.drag(dragMoveFor(item, 200, 20));
+      item.drag({
+        ...dragMoveFor(item, 400, 20),
+        pointerId: 2,
+      });
+      if (outcome === "cancel") session.cancel();
+      await drainFrames(harness.global);
+      if (outcome === "activate") {
+        expect(resolved).toEqual([180]);
+        expect(placed).toEqual([200]);
+        expect(session.pointer).toEqual({ x: 200, y: 20 });
+        expect(session.status).toBe("active");
+      } else {
+        expect(resolved).toEqual([]);
+        expect(placed).toEqual([]);
+        expect(session.status).toBe("ended");
+      }
+    } finally {
+      harness.cleanup();
+    }
+  });
+}
+
+for (const outcome of ["newer", "release", "cancel", "retire"] as const) {
+  test(`buffered movement survives asynchronous activation on ${outcome}`, async () => {
+    const harness = createHarness();
+    try {
+      let releaseStart!: () => void;
+      let enteredStart!: () => void;
+      const startGate = new Promise<void>((resolve) => {
+        releaseStart = resolve;
+      });
+      const started = new Promise<void>((resolve) => {
+        enteredStart = resolve;
+      });
+      const resolved: number[] = [];
+      const placed: number[] = [];
+      const dropped: number[] = [];
+      const root = mountRoot(harness);
+      const item = mountItem(harness, root, "item");
+      const strategy: SortStrategy = {
+        mode: "progressive",
+        dropTarget: {
+          resolve: (dragged) => {
+            resolved.push(dragged.dragPositionX);
+            return { container: root, index: 0 };
+          },
+        },
+        lifecycle: {
+          placementOccupiesFlowSlots: true,
+          validateStart() {},
+          dragStart: () => {
+            enteredStart();
+            return startGate;
+          },
+          dragMove() {},
+          currentPlacement: () => null,
+          placementIndexFor: (_session, target) => target.index,
+          syncPlacement: (session) => {
+            placed.push(session.pointer.x);
+          },
+          clearPlacement() {},
+          afterPlacementSync() {},
+          drop: (session) => {
+            session.primaryItem.schedule(
+              () => {
+                dropped.push(session.pointer.x);
+                session.complete(null);
+              },
+              { stage: "WRITE_1", taskId: "test-observe-drop" },
+            );
+          },
+        },
+      };
+      const session = new DragSession(
+        root,
+        [item],
+        [location(item)],
+        strategy,
+        { inputType: "pointer", prop: dragStartFor(item) },
+        item,
+      );
+      installDragSession(root, session);
+      session.begin();
+      item.drag(dragMoveFor(item, 100, 20));
+      const frame = harness.runFrame();
+      await started;
+      expect(session.status).toBe("active");
+      if (outcome === "newer")
+        session.pointerInput!.move(dragMoveFor(item, 200, 20));
+      if (outcome === "release" || outcome === "cancel") {
+        session.pointerInput!.end({
+          pointerId: 1,
+          canceled: outcome === "cancel",
+        } as never);
+      }
+      if (outcome === "retire") harness.engine.destroy();
+      releaseStart();
+      await frame;
+      await drainFrames(harness.global);
+      if (outcome === "newer") {
+        expect(resolved).toEqual([180]);
+        expect(placed).toEqual([200]);
+        expect(dropped).toEqual([]);
+      } else if (outcome === "release") {
+        expect(resolved).toEqual([80]);
+        expect(placed).toEqual([100]);
+        expect(dropped).toEqual([100]);
+        expect(session.status).toBe("ended");
+      } else {
+        expect(resolved).toEqual([]);
+        expect(placed).toEqual([]);
+        expect(session.status).toBe("ended");
+      }
+    } finally {
+      harness.cleanup();
+    }
+  });
+}
+
 test("a queued final move stays publicly active while internal drop ownership remains closed", async () => {
   const harness = createHarness();
   try {
@@ -333,7 +499,7 @@ test("a queued final move stays publicly active while internal drop ownership re
 
     expect(publicStatuses).toEqual(["active"]);
     expect(internalStatuses).toEqual(["dropping"]);
-    expect(session.canceled).toBe(false);
+    expect(session.cancelled).toBe(false);
     expect(session.dropEffect).toBe<unknown>("move");
     expect(dragEndCount).toBe(1);
     expect(item.parent).toBe(destination);
@@ -560,21 +726,17 @@ test("failed ghost teardown reports once and clears ownership when the engine re
     const root = mountRoot(harness, callbacks);
     root.callbacks = {
       ...callbacks,
-      onGhostInsert: (event) => {
-        const rootElement = root.element;
-        if (!rootElement) throw new Error("Test root is not mounted.");
-        renderedGhosts.add(event.ghost.ghostItemId);
-        bindElement(
-          harness,
-          event.ghost.ghostItem,
-          rootElement,
-          event.ghost.ghostItemId,
-        );
-      },
-      onGhostRemove: (event) => {
-        removeAttempts += 1;
-        renderedGhosts.delete(event.ghost.ghostItemId);
-        if (removeAttempts === 1) throw sentinel;
+      onGhostChange: (event) => {
+        if (event.operation === "remove") {
+          removeAttempts += 1;
+          renderedGhosts.delete(event.ghost.ghostItemId);
+          if (removeAttempts === 1) throw sentinel;
+        } else if (event.operation === "insert") {
+          const rootElement = root.element;
+          if (!rootElement) throw new Error("Test root is not mounted.");
+          renderedGhosts.add(event.ghost.ghostItemId);
+          bindElement(harness, event.ghost.ghostItem, rootElement, event.ghost.ghostItemId);
+        }
       },
     };
     const item = mountItem(harness, root, "first");

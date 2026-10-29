@@ -2,17 +2,17 @@
   import { sessionPointerId } from "./session-pointer";
   import type { Engine } from "@snap-engine/core";
   import {
-    createRenderEntries,
-    createRenderEntry,
-    createRenderTree,
+    createSortEntries,
+    createSortEntry,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
   } from "@snap-engine/snapsort";
   import type {
     Container as SnapSortContainer,
     ContainerCallbacks,
-    RenderTree,
-    RenderTreeEvent,
+    SortTree,
+    SortChange,
   } from "@snap-engine/snapsort";
   import {
     Container,
@@ -81,16 +81,16 @@
   const galleryEngine = requireGalleryEngine();
 
   function createList<T>(values: readonly T[], getId: (value: T) => string) {
-    return createRenderTree(createRenderEntries(values, getId));
+    return createSortTree(createSortEntries(values, getId));
   }
 
-  function createNestedTree(): RenderTree<NestedEntry> {
-    return createRenderTree<NestedEntry>([
-      createRenderEntry(
+  function createNestedTree(): SortTree<NestedEntry> {
+    return createSortTree<NestedEntry>([
+      createSortEntry(
         { kind: "item", id: INBOX_ID, label: "Inbox" },
         INBOX_ID,
       ),
-      createRenderEntry(
+      createSortEntry(
         { kind: "group", id: PLANNING_ID },
         PLANNING_ID,
         createList<NestedEntry>(
@@ -102,21 +102,21 @@
           (item) => item.id,
         ),
       ),
-      createRenderEntry(
+      createSortEntry(
         { kind: "item", id: ARCHIVE_ID, label: "Archive" },
         ARCHIVE_ID,
       ),
     ]);
   }
 
-  function entryOrder(tree: RenderTree<NestedEntry>): string {
+  function entryOrder(tree: SortTree<NestedEntry>): string {
     return tree.entries
       .filter((entry) => !entry.isGhost)
       .map((entry) => entry.itemId)
       .join(",");
   }
 
-  function planningTree(tree: RenderTree<NestedEntry>): RenderTree<NestedEntry> {
+  function planningTree(tree: SortTree<NestedEntry>): SortTree<NestedEntry> {
     const planning = tree.entries.find(
       (entry) => !entry.isGhost && entry.itemId === PLANNING_ID,
     );
@@ -160,16 +160,14 @@
     return null;
   }
 
-  function applyNestedEvent(event: RenderTreeEvent) {
-    nested = reduceRenderTree(nested, event);
+  function applyNestedEvent(event: SortChange) {
+    nested = applySortChange(nested, event);
   }
 
   const nestedCallbacks = {
     onItemMove: applyNestedEvent,
     onItemRemove: applyNestedEvent,
-    onGhostInsert: applyNestedEvent,
-    onGhostMove: applyNestedEvent,
-    onGhostRemove: applyNestedEvent,
+    onGhostChange: applyNestedEvent,
     onDropTargetChange(event) {
       lastTargetOwner = ownerForContainer(event.current?.container);
       lastTargetIndex = event.current?.index ?? null;

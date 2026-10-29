@@ -3,13 +3,13 @@
   import { Engine } from "@snap-engine/core/svelte";
   import type { Engine as SnapEngine } from "@snap-engine/core";
   import {
-    createRenderEntries,
-    createRenderTree,
-    reduceRenderTree,
+    createSortEntries,
+    createSortTree,
+    applySortChange,
     type ContainerCallbacks,
     type DragItemHoverEvent,
     type ItemSwapEvent,
-    type RenderTreeEvent,
+    type SortChange,
   } from "@snap-engine/snapsort";
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
 
@@ -22,8 +22,8 @@
   let engine: SnapEngine | null = $state(createSingleDragEngine());
   let hoveredId: string | null = $state(null);
   let tiles = $state.raw(
-    createRenderTree(
-      createRenderEntries<SwapTile>(
+    createSortTree(
+      createSortEntries<SwapTile>(
         [
           { id: "swap-1", label: "A1", color: "#ff7a59" },
           { id: "swap-2", label: "A2", color: "#ffb703" },
@@ -41,7 +41,7 @@
   );
 
   function handleSwap(event: ItemSwapEvent) {
-    tiles = reduceRenderTree(tiles, event);
+    tiles = applySortChange(tiles, event);
   }
 
   function handleHoverEnter(event: DragItemHoverEvent) {
@@ -52,8 +52,8 @@
     if (hoveredId === event.overItemId) hoveredId = null;
   }
 
-  function handleGhost(event: RenderTreeEvent) {
-    tiles = reduceRenderTree(tiles, event);
+  function handleGhost(event: SortChange) {
+    tiles = applySortChange(tiles, event);
   }
 
   function ghostTile(itemId: string): SwapTile | null {
@@ -65,9 +65,7 @@
 
   const callbacks = {
     onItemSwap: handleSwap,
-    onGhostInsert: handleGhost,
-    onGhostMove: handleGhost,
-    onGhostRemove: handleGhost,
+    onGhostChange: handleGhost,
     onDragItemEnter: handleHoverEnter,
     onDragItemLeave: handleHoverLeave,
   } satisfies ContainerCallbacks;

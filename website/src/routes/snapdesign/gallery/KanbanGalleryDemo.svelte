@@ -1,13 +1,13 @@
 <script lang="ts">
   import {
-    createRenderEntries,
-    createRenderEntry,
-    createRenderTree,
-    reduceRenderTree,
+    createSortEntries,
+    createSortEntry,
+    createSortTree,
+    applySortChange,
   } from "@snap-engine/snapsort";
   import type {
     ContainerCallbacks,
-    RenderTreeEvent,
+    SortChange,
   } from "@snap-engine/snapsort";
   import { rejectDrop } from "@snap-engine/snapsort/callbacks";
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
@@ -115,17 +115,17 @@
   ] satisfies KanbanCard[];
 
   function columnEntry(column: KanbanColumn, cards: readonly KanbanCard[]) {
-    return createRenderEntry<KanbanValue>(
+    return createSortEntry<KanbanValue>(
       column,
       column.id,
-      createRenderTree(
-        createRenderEntries<KanbanValue>(cards, (card) => card.id),
+      createSortTree(
+        createSortEntries<KanbanValue>(cards, (card) => card.id),
       ),
     );
   }
 
   let board = $state.raw(
-    createRenderTree<KanbanValue>([
+    createSortTree<KanbanValue>([
       columnEntry(
         { kind: "column", id: "kanban-todo", title: "To Do" },
         TODO_CARDS,
@@ -146,17 +146,15 @@
     return () => cancelAnimationFrame(frame);
   });
 
-  function applyBoardEvent(event: RenderTreeEvent) {
-    board = reduceRenderTree(board, event);
+  function applyBoardEvent(event: SortChange) {
+    board = applySortChange(board, event);
   }
 
   const callbacks = {
     onItemMove: applyBoardEvent,
     onItemRemove: applyBoardEvent,
     onItemSwap: applyBoardEvent,
-    onGhostInsert: applyBoardEvent,
-    onGhostMove: applyBoardEvent,
-    onGhostRemove: applyBoardEvent,
+    onGhostChange: applyBoardEvent,
     getDropPriority: rejectDrop,
   } satisfies ContainerCallbacks;
 </script>

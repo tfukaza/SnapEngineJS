@@ -9,8 +9,7 @@ import {
   type ItemPlacement,
 } from "../internal/tree-mutation";
 import {
-  assertCanFireGhostInsert,
-  assertCanFireGhostRemove,
+  assertCanFireGhostChange,
   fireMutation,
   settleMutation,
 } from "../mutation";
@@ -30,8 +29,7 @@ export function validateItemVisual(session: DragSession): void {
     session.activeSources.map((source) => source.container),
   );
   for (const container of containers) {
-    assertCanFireGhostInsert(container);
-    assertCanFireGhostRemove(container);
+    assertCanFireGhostChange(container);
   }
 }
 
@@ -106,6 +104,7 @@ export async function startItemVisual(session: DragSession): Promise<void> {
       container.insertGhost(ghost);
       detachItem(container, member);
 
+      captureItemVisualStyle(session, member);
       member.style = {
         cursor: "grabbing",
         position: "absolute",
@@ -122,6 +121,25 @@ export async function startItemVisual(session: DragSession): Promise<void> {
   await settleMutation();
 }
 
+/** @internal Saves authored declarations before either lifecycle hoists a real Item. */
+export function captureItemVisualStyle(
+  session: DragSession,
+  member: Item,
+): void {
+  const style = member.element?.style;
+  if (style && !session.itemVisualStyles.has(member)) {
+    session.itemVisualStyles.set(member, {
+      cursor: style.cursor,
+      position: style.position,
+      zIndex: style.zIndex,
+      top: style.top,
+      left: style.left,
+      width: style.width,
+      height: style.height,
+    });
+  }
+}
+
 /** @internal Move every member of a real-item pointer visual. */
 export function updateItemVisual(session: DragSession): void {
   for (const member of session.items) member.writeDraggedTransform();
@@ -130,15 +148,8 @@ export function updateItemVisual(session: DragSession): void {
 /** @internal Reset real-item drag styling without writing through unmounted DOM. */
 export function resetItemVisual(session: DragSession): void {
   for (const member of session.items) {
-    member.style = {
-      cursor: "grab",
-      position: "relative",
-      zIndex: "",
-      top: "",
-      left: "",
-      width: "",
-      height: "",
-    };
+    const authoredStyle = session.itemVisualStyles.get(member);
+    if (authoredStyle) member.style = authoredStyle;
     member.transformMode = "none";
     member.transformOrigin = null;
     const element = member.element;

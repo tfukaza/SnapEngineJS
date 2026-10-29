@@ -12,11 +12,11 @@ import type {
 } from "@snap-engine/snapsort";
 import {
   Container,
-  createRenderEntries,
-  createRenderEntry,
-  createRenderTree,
+  createSortEntries,
+  createSortEntry,
+  createSortTree,
   Item,
-  type RenderTree,
+  type SortTree,
 } from "@snap-engine/snapsort";
 import { builtinStrategies } from "../../../../assets/snapsort/src/drag/drop-strategy";
 import {
@@ -30,7 +30,7 @@ import {
 } from "../../../../assets/snapsort/src/event-builders";
 import { createEngineEnvironment } from "../../_support/engine";
 
-export interface RenderTreeHarness {
+export interface SortTreeHarness {
   engine: Engine;
   root: Container;
   source: Container;
@@ -43,15 +43,15 @@ export interface RenderTreeHarness {
 }
 
 export interface BoardState {
-  tree: RenderTree<string>;
-  sourceTree: RenderTree<string>;
-  destinationTree: RenderTree<string>;
-  unrelatedTree: RenderTree<string>;
+  tree: SortTree<string>;
+  sourceTree: SortTree<string>;
+  destinationTree: SortTree<string>;
+  unrelatedTree: SortTree<string>;
 }
 
-export function createRenderTreeHarness(
+export function createSortTreeHarness(
   itemIds = ["dragged"],
-): RenderTreeHarness {
+): SortTreeHarness {
   const environment = createEngineEnvironment();
   const engine = environment.createEngine();
   const root = new Container(engine, null, { itemId: "root" });
@@ -100,7 +100,7 @@ export function stubMeasuredBox(object: object, box: ElementBox): void {
   Object.defineProperty(object, "box", { configurable: true, value: box });
 }
 
-export function requireItem(harness: RenderTreeHarness, itemId: string): Item {
+export function requireItem(harness: SortTreeHarness, itemId: string): Item {
   const existing = harness.items.get(itemId);
   if (existing) return existing;
   const item = new Item(harness.engine, harness.source, { itemId });
@@ -114,38 +114,38 @@ export function createBoardState(
   destinationValues: readonly string[] = [],
   unrelatedValues: readonly string[] = [],
 ): BoardState {
-  const sourceTree = createRenderTree(
-    createRenderEntries(sourceValues, (value) => value),
+  const sourceTree = createSortTree(
+    createSortEntries(sourceValues, (value) => value),
   );
-  const destinationTree = createRenderTree(
-    createRenderEntries(destinationValues, (value) => value),
+  const destinationTree = createSortTree(
+    createSortEntries(destinationValues, (value) => value),
   );
-  const unrelatedTree = createRenderTree(
-    createRenderEntries(unrelatedValues, (value) => value),
+  const unrelatedTree = createSortTree(
+    createSortEntries(unrelatedValues, (value) => value),
   );
-  const tree = createRenderTree([
-    createRenderEntry("Source", "source", sourceTree),
-    createRenderEntry("Destination", "destination", destinationTree),
-    createRenderEntry("Unrelated", "unrelated", unrelatedTree),
+  const tree = createSortTree([
+    createSortEntry("Source", "source", sourceTree),
+    createSortEntry("Destination", "destination", destinationTree),
+    createSortEntry("Unrelated", "unrelated", unrelatedTree),
   ]);
   return { tree, sourceTree, destinationTree, unrelatedTree };
 }
 
-export function ordinaryIds<T>(tree: RenderTree<T>): string[] {
+export function ordinaryIds<T>(tree: SortTree<T>): string[] {
   return tree.entries
     .filter((entry) => !entry.isGhost)
     .map((entry) => entry.itemId);
 }
 
 export function childTree<T>(
-  tree: RenderTree<T>,
+  tree: SortTree<T>,
   itemId: string,
-): RenderTree<T> {
+): SortTree<T> {
   const entry = tree.entries.find(
     (candidate) => !candidate.isGhost && candidate.itemId === itemId,
   );
   if (!entry || entry.isGhost || entry.childTree === null) {
-    throw new Error(`Missing child RenderTree "${itemId}".`);
+    throw new Error(`Missing child SortTree "${itemId}".`);
   }
   return entry.childTree;
 }
@@ -162,7 +162,7 @@ export function requireGhost<State extends GhostState["type"]>(
 }
 
 export function createSpacer(
-  harness: RenderTreeHarness,
+  harness: SortTreeHarness,
   container: Container,
   index: number,
   originalId = "dragged",
@@ -177,7 +177,7 @@ export function createSpacer(
 }
 
 export function createSourceSpacer(
-  harness: RenderTreeHarness,
+  harness: SortTreeHarness,
   container: Container,
   index: number,
   originalId = "dragged",
@@ -200,7 +200,7 @@ export function moveSpacer(
 }
 
 export function createPointerPreview(
-  harness: RenderTreeHarness,
+  harness: SortTreeHarness,
   container: Container,
 ): Extract<GhostState, { type: "pointer-preview" }> {
   const original = harness.session.primaryItem;
@@ -220,7 +220,7 @@ export interface InsertionMarkerFixtureOptions {
 }
 
 export function createInsertionMarker(
-  harness: RenderTreeHarness,
+  harness: SortTreeHarness,
   container: Container,
   index: number,
   options: InsertionMarkerFixtureOptions,

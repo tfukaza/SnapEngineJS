@@ -3,7 +3,7 @@ import type { Item } from "./item";
 import type {
   GhostInsertEvent,
   InsertionMarkerState,
-  GhostLifecycleEvent,
+  GhostChangeEvent,
   GhostMoveEvent,
   GhostRemoveEvent,
   GhostState,
@@ -16,7 +16,7 @@ import { isFlowSpacerState } from "./internal/flow-slots";
 import type { ItemId } from "./snapshot";
 import {
   assertItemId,
-  indexRenderTree,
+  indexSortTree,
   materializeEntries,
   ordinaryEntries,
   ghostStates,
@@ -28,40 +28,40 @@ import {
   assertNoSelectedAncestor,
   assertDestinationOutsideSelection,
   type GhostRecord,
-  type RenderTreeIndex,
-} from "./internal/render-tree";
+  type SortTreeIndex,
+} from "./internal/sort-tree";
 
 /** One framework-owned sortable collection under one independent root. */
-export interface RenderTree<T> {
-  readonly entries: readonly RenderEntry<T>[];
+export interface SortTree<T> {
+  readonly entries: readonly SortEntry<T>[];
 }
 
-export type OrdinaryRenderEntry<T> = {
+export type OrdinarySortEntry<T> = {
   readonly isGhost: false;
   readonly itemId: ItemId;
   readonly value: T;
-  readonly childTree: RenderTree<T> | null;
+  readonly childTree: SortTree<T> | null;
 };
 
-export type GhostRenderEntry = {
+export type GhostSortEntry = {
   readonly isGhost: true;
   readonly itemId: ItemId;
   readonly ghost: GhostState;
 };
 
 /** One framework render entry. Nested Containers are ordinary entries. */
-export type RenderEntry<T> = OrdinaryRenderEntry<T> | GhostRenderEntry;
+export type SortEntry<T> = OrdinarySortEntry<T> | GhostSortEntry;
 
-type RenderTreeItemRemoveEvent = ItemRemoveEvent & {
+type SortTreeItemRemoveEvent = ItemRemoveEvent & {
   readonly index?: never;
 };
 
 /** Events whose application state transition is fully described by SnapSort. */
-export type RenderTreeEvent =
-  | GhostLifecycleEvent
+export type SortChange =
+  | GhostChangeEvent
   | ItemMoveEvent
   | ItemSwapEvent
-  | RenderTreeItemRemoveEvent;
+  | SortTreeItemRemoveEvent;
 
 interface GhostTransition<T> {
   readonly record: GhostRecord<T>;
@@ -69,11 +69,11 @@ interface GhostTransition<T> {
 }
 
 /** Create one ordinary render entry. A non-null child tree renders a Container. */
-export function createRenderEntry<T>(
+export function createSortEntry<T>(
   value: T,
   itemId: ItemId,
-  childTree: RenderTree<T> | null = null,
-): OrdinaryRenderEntry<T> {
+  childTree: SortTree<T> | null = null,
+): OrdinarySortEntry<T> {
   assertItemId(itemId);
   return {
     isGhost: false,
@@ -84,13 +84,13 @@ export function createRenderEntry<T>(
 }
 
 /** Create ordinary leaf entries from one flat application collection. */
-export function createRenderEntries<T>(
+export function createSortEntries<T>(
   values: readonly T[],
   getId: (value: T) => ItemId,
-): OrdinaryRenderEntry<T>[] {
+): OrdinarySortEntry<T>[] {
   const ids = new Set<ItemId>();
   return values.map((value) => {
-    const entry = createRenderEntry(value, getId(value));
+    const entry = createSortEntry(value, getId(value));
     if (ids.has(entry.itemId)) {
       throw new Error(`SnapSort: duplicate Item ID "${entry.itemId}".`);
     }
@@ -103,13 +103,13 @@ export function createRenderEntries<T>(
  * Copies the initial entry list and validates one framework-owned tree. Values,
  * entries, and child collections retain their identities and are not deep-frozen.
  */
-export function createRenderTree<T = never>(
-  entries: readonly OrdinaryRenderEntry<T>[] = [],
-): RenderTree<T> {
-  const tree: RenderTree<T> = {
+export function createSortTree<T = never>(
+  entries: readonly OrdinarySortEntry<T>[] = [],
+): SortTree<T> {
+  const tree: SortTree<T> = {
     entries: [...entries],
   };
-  indexRenderTree(tree, null, null);
+  indexSortTree(tree, null, null);
   return tree;
 }
 
@@ -237,7 +237,7 @@ function assertItemEventRoot(
 
 /** Checks every event participant against the independent root that owns the event. */
 function assertEventItemRoots(
-  event: RenderTreeEvent,
+  event: SortChange,
   expectedRoot: Container,
 ): void {
   if ("operation" in event) {
@@ -267,10 +267,10 @@ function assertEventItemRoots(
 
 /** Inserts one transient representation while preserving ordinary application entries. */
 function reduceGhostInsert<T>(
-  tree: RenderTree<T>,
-  index: RenderTreeIndex<T>,
+  tree: SortTree<T>,
+  index: SortTreeIndex<T>,
   event: GhostInsertEvent,
-): RenderTree<T> {
+): SortTree<T> {
   assertGhostAtLocation(event.ghost, event.to);
   if (index.ghostsById.has(event.ghost.ghostItemId)) {
     throw new Error(
@@ -279,12 +279,12 @@ function reduceGhostInsert<T>(
   }
   if (index.itemsById.has(event.ghost.ghostItemId)) {
     throw new Error(
-      `SnapSort: duplicate RenderEntry ID "${event.ghost.ghostItemId}".`,
+      `SnapSort: duplicate SortEntry ID "${event.ghost.ghostItemId}".`,
     );
   }
   const destination = requireTreeForContainer(index, event.to.container);
   const ghosts = [...ghostStates(destination.entries), event.ghost];
-  const updates = new Map<RenderTree<T>, readonly RenderEntry<T>[]>();
+  const updates = new Map<SortTree<T>, readonly SortEntry<T>[]>();
   setTreeEntries(
     updates,
     destination,
@@ -296,7 +296,7 @@ function reduceGhostInsert<T>(
     ),
   );
   const next = applyTreeUpdates(tree, updates);
-  indexRenderTree(next, index.expectedRoot, null);
+  indexSortTree(next, index.expectedRoot, null);
   return next;
 }
 
@@ -305,7 +305,7 @@ function reduceGhostInsert<T>(
  * synchronizes the entire run so intermediate framework state cannot share slots.
  */
 function ghostTransitionsForMove<T>(
-  index: RenderTreeIndex<T>,
+  index: SortTreeIndex<T>,
   record: GhostRecord<T>,
   next: GhostState,
 ): GhostTransition<T>[] {
@@ -349,10 +349,10 @@ function ghostTransitionsForMove<T>(
  * Equivalent presentation retains the existing tree identity.
  */
 function reduceGhostMove<T>(
-  tree: RenderTree<T>,
-  index: RenderTreeIndex<T>,
+  tree: SortTree<T>,
+  index: SortTreeIndex<T>,
   event: GhostMoveEvent,
-): RenderTree<T> {
+): SortTree<T> {
   assertGhostAtLocation(event.ghost, event.to);
   const source = requireTreeForContainer(index, event.from.container);
   requireTreeForContainer(index, event.to.container);
@@ -408,10 +408,10 @@ function reduceGhostMove<T>(
       transition.next.location.container,
     ),
   }));
-  const ghostsByTree = new Map<RenderTree<T>, GhostState[]>();
+  const ghostsByTree = new Map<SortTree<T>, GhostState[]>();
 
   /** Gets a mutable working copy with all relocating ghosts removed. */
-  function ghostsForTree(affected: RenderTree<T>): GhostState[] {
+  function ghostsForTree(affected: SortTree<T>): GhostState[] {
     let ghosts = ghostsByTree.get(affected);
     if (!ghosts) {
       ghosts = ghostStates(affected.entries).filter(
@@ -427,7 +427,7 @@ function reduceGhostMove<T>(
     ghostsForTree(transition.destination).push(transition.next);
   }
 
-  const updates = new Map<RenderTree<T>, readonly RenderEntry<T>[]>();
+  const updates = new Map<SortTree<T>, readonly SortEntry<T>[]>();
   for (const [affected, ghosts] of ghostsByTree) {
     setTreeEntries(
       updates,
@@ -442,7 +442,7 @@ function reduceGhostMove<T>(
   }
 
   const next = applyTreeUpdates(tree, updates);
-  indexRenderTree(next, index.expectedRoot, null);
+  indexSortTree(next, index.expectedRoot, null);
   return next;
 }
 
@@ -451,12 +451,12 @@ function reduceGhostMove<T>(
  * teardown callbacks for ghosts that the earlier callback already removed.
  */
 function reduceGhostRemove<T>(
-  tree: RenderTree<T>,
+  tree: SortTree<T>,
   event: GhostRemoveEvent,
   expectedRoot: Container,
-): RenderTree<T> {
+): SortTree<T> {
   assertGhostAtLocation(event.ghost, event.from);
-  const index = indexRenderTree(tree, expectedRoot, event.ghost.ghostItemId);
+  const index = indexSortTree(tree, expectedRoot, event.ghost.ghostItemId);
   requireTreeForContainer(index, event.from.container);
   const records = index.ghostsById.get(event.ghost.ghostItemId) ?? [];
   if (records.length === 0) return tree;
@@ -479,7 +479,7 @@ function reduceGhostRemove<T>(
     }
   }
 
-  const updates = new Map<RenderTree<T>, readonly RenderEntry<T>[]>();
+  const updates = new Map<SortTree<T>, readonly SortEntry<T>[]>();
   const affectedTrees = new Set(
     [...index.ghostsById]
       .filter(([id]) => removedIds.has(id))
@@ -503,7 +503,7 @@ function reduceGhostRemove<T>(
     );
   }
   const next = applyTreeUpdates(tree, updates);
-  indexRenderTree(next, expectedRoot, null);
+  indexSortTree(next, expectedRoot, null);
   return next;
 }
 
@@ -512,10 +512,10 @@ function reduceGhostRemove<T>(
  * ancestry. All moved entries and unchanged subtrees retain their identities.
  */
 function reduceItemMove<T>(
-  tree: RenderTree<T>,
-  index: RenderTreeIndex<T>,
+  tree: SortTree<T>,
+  index: SortTreeIndex<T>,
   event: ItemMoveEvent,
-): RenderTree<T> {
+): SortTree<T> {
   assertItemRun(event);
   const selectedIds = new Set(event.itemIds);
   const records = event.itemIds.map((id) => {
@@ -543,7 +543,7 @@ function reduceItemMove<T>(
 
   const affectedTrees = new Set(records.map((record) => record.tree));
   affectedTrees.add(destination);
-  const ordinaryByTree = new Map<RenderTree<T>, OrdinaryRenderEntry<T>[]>();
+  const ordinaryByTree = new Map<SortTree<T>, OrdinarySortEntry<T>[]>();
   for (const affected of affectedTrees) {
     ordinaryByTree.set(affected, ordinaryEntries(affected.entries));
   }
@@ -556,7 +556,7 @@ function reduceItemMove<T>(
 
   const destinationEntries = ordinaryByTree.get(destination);
   if (!destinationEntries) {
-    throw new Error("SnapSort: destination RenderTree state is unavailable.");
+    throw new Error("SnapSort: destination SortTree state is unavailable.");
   }
   if (
     !Number.isInteger(event.to.index) ||
@@ -573,12 +573,12 @@ function reduceItemMove<T>(
     ...records.map((record) => record.entry),
   );
 
-  const updates = new Map<RenderTree<T>, readonly RenderEntry<T>[]>();
+  const updates = new Map<SortTree<T>, readonly SortEntry<T>[]>();
   for (const [affected, entries] of ordinaryByTree) {
     setTreeEntries(updates, affected, entries);
   }
   const next = applyTreeUpdates(tree, updates);
-  indexRenderTree(next, index.expectedRoot, null);
+  indexSortTree(next, index.expectedRoot, null);
   return next;
 }
 
@@ -587,10 +587,10 @@ function reduceItemMove<T>(
  * source locations and rejecting ancestor/descendant pairs.
  */
 function reduceItemSwap<T>(
-  tree: RenderTree<T>,
-  index: RenderTreeIndex<T>,
+  tree: SortTree<T>,
+  index: SortTreeIndex<T>,
   event: ItemSwapEvent,
-): RenderTree<T> {
+): SortTree<T> {
   if (event.a.itemId === event.b.itemId) {
     throw new Error("SnapSort: ItemSwapEvent requires two different Items.");
   }
@@ -625,7 +625,7 @@ function reduceItemSwap<T>(
   const selectedIds = new Set([a.entry.itemId, b.entry.itemId]);
   assertNoSelectedAncestor(selectedIds, [a, b], index);
 
-  const updates = new Map<RenderTree<T>, readonly RenderEntry<T>[]>();
+  const updates = new Map<SortTree<T>, readonly SortEntry<T>[]>();
   if (aTree === bTree) {
     const entries = ordinaryEntries(aTree.entries);
     entries[a.index] = b.entry;
@@ -641,16 +641,16 @@ function reduceItemSwap<T>(
   }
 
   const next = applyTreeUpdates(tree, updates);
-  indexRenderTree(next, index.expectedRoot, null);
+  indexSortTree(next, index.expectedRoot, null);
   return next;
 }
 
 /** Removes application entries from their declared owner and rematerializes its ghosts. */
 function reduceItemRemove<T>(
-  tree: RenderTree<T>,
-  index: RenderTreeIndex<T>,
+  tree: SortTree<T>,
+  index: SortTreeIndex<T>,
   event: ItemRemoveEvent,
-): RenderTree<T> {
+): SortTree<T> {
   const source = requireTreeForContainer(index, event.container);
   const removedIds = new Set(event.itemIds);
   for (const id of event.itemIds) {
@@ -667,19 +667,19 @@ function reduceItemRemove<T>(
   const entries = ordinaryEntries(source.entries).filter(
     (entry) => !removedIds.has(entry.itemId),
   );
-  const updates = new Map<RenderTree<T>, readonly RenderEntry<T>[]>();
+  const updates = new Map<SortTree<T>, readonly SortEntry<T>[]>();
   setTreeEntries(
     updates,
     source,
     materializeEntries(index, source, entries, ghostStates(source.entries)),
   );
   const next = applyTreeUpdates(tree, updates);
-  indexRenderTree(next, index.expectedRoot, null);
+  indexSortTree(next, index.expectedRoot, null);
   return next;
 }
 
 /** Resolves the independent root from the session or the event's semantic containers. */
-function eventRoot(event: RenderTreeEvent): Container {
+function eventRoot(event: SortChange): Container {
   if ("operation" in event) return event.ghost.session.root;
   if ("a" in event)
     return event.session?.root ?? event.a.container.rootContainer;
@@ -694,19 +694,19 @@ function eventRoot(event: RenderTreeEvent): Container {
  * Changed ancestor paths are copied; unaffected subtrees keep their identities.
  * Insert events cannot be reduced because they carry no application value.
  */
-export function reduceRenderTree<T>(
-  tree: RenderTree<T>,
-  event: RenderTreeEvent,
-): RenderTree<T> {
+export function applySortChange<T>(
+  tree: SortTree<T>,
+  event: SortChange,
+): SortTree<T> {
   if ("index" in event) {
     throw new Error(
-      "SnapSort: reduceRenderTree cannot materialize an ItemInsertEvent application value.",
+      "SnapSort: applySortChange cannot materialize an ItemInsertEvent application value.",
     );
   }
   const expectedRoot = eventRoot(event);
   if (expectedRoot.rootContainer !== expectedRoot) {
     throw new Error(
-      "SnapSort: a RenderTree event root must be an independent root Container.",
+      "SnapSort: a SortTree event root must be an independent root Container.",
     );
   }
   assertEventItemRoots(event, expectedRoot);
@@ -715,7 +715,7 @@ export function reduceRenderTree<T>(
     if (event.operation === "remove") {
       return reduceGhostRemove(tree, event, expectedRoot);
     }
-    const index = indexRenderTree(tree, expectedRoot, null);
+    const index = indexSortTree(tree, expectedRoot, null);
     if (event.operation === "insert") {
       return reduceGhostInsert(tree, index, event);
     }
@@ -725,18 +725,18 @@ export function reduceRenderTree<T>(
   if ("a" in event) {
     return reduceItemSwap(
       tree,
-      indexRenderTree(tree, expectedRoot, null),
+      indexSortTree(tree, expectedRoot, null),
       event,
     );
   }
   if ("froms" in event) {
     return reduceItemMove(
       tree,
-      indexRenderTree(tree, expectedRoot, null),
+      indexSortTree(tree, expectedRoot, null),
       event,
     );
   }
   assertItemRun(event);
-  const index = indexRenderTree(tree, expectedRoot, null);
+  const index = indexSortTree(tree, expectedRoot, null);
   return reduceItemRemove(tree, index, event);
 }

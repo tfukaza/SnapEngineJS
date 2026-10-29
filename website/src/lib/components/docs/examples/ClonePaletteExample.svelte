@@ -3,16 +3,16 @@
   import { Engine } from "@snap-engine/core/svelte";
   import type { Engine as SnapEngine } from "@snap-engine/core";
   import {
-    createRenderEntries,
-    createRenderEntry,
-    createRenderTree,
+    createSortEntries,
+    createSortEntry,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
     type ContainerCallbacks,
     type DragStartEvent,
     type ItemMoveEvent,
-    type RenderTree,
-    type RenderTreeEvent,
+    type SortTree,
+    type SortChange,
   } from "@snap-engine/snapsort";
   import { prioritizeIntersectingContainer, rejectDrop } from "@snap-engine/snapsort/callbacks";
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
@@ -63,13 +63,13 @@
 
   let engine: SnapEngine | null = $state(createSingleDragEngine());
   let workspace = $state.raw(
-    createRenderTree<CloneValue>([
-      createRenderEntry(
+    createSortTree<CloneValue>([
+      createSortEntry(
         { zone: "palette" },
         "clone-palette",
-        createRenderTree(createRenderEntries<CloneValue>(initialBlocks, (value) => "id" in value ? value.id : `clone-${value.zone}`)),
+        createSortTree(createSortEntries<CloneValue>(initialBlocks, (value) => "id" in value ? value.id : `clone-${value.zone}`)),
       ),
-      createRenderEntry({ zone: "canvas" }, "clone-canvas", createRenderTree()),
+      createSortEntry({ zone: "canvas" }, "clone-canvas", createSortTree()),
     ]),
   );
 
@@ -79,7 +79,7 @@
       : null;
   }
 
-  function zoneTree(zone: CloneZone): RenderTree<CloneValue> | null {
+  function zoneTree(zone: CloneZone): SortTree<CloneValue> | null {
     const entry = workspace.entries.find(
       (candidate) =>
         !candidate.isGhost &&
@@ -91,7 +91,7 @@
 
   function updateZone(
     zone: CloneZone,
-    update: (tree: RenderTree<CloneValue>) => RenderTree<CloneValue>,
+    update: (tree: SortTree<CloneValue>) => SortTree<CloneValue>,
   ) {
     workspace = {
       ...workspace,
@@ -122,7 +122,7 @@
       );
       if (!original || original.isGhost || !("template" in original.value)) return;
 
-      workspace = reduceRenderTree(workspace, event);
+      workspace = applySortChange(workspace, event);
       const replacement: CloneBlock = {
         ...original.value,
         id: `palette-${type}-${instanceCount++}`,
@@ -133,18 +133,18 @@
         entries.splice(
           Math.max(0, Math.min(event.from.index, entries.length)),
           0,
-          createRenderEntry<CloneValue>(replacement, replacement.id),
+          createSortEntry<CloneValue>(replacement, replacement.id),
         );
         return { ...tree, entries };
       });
       return;
     }
 
-    workspace = reduceRenderTree(workspace, event);
+    workspace = applySortChange(workspace, event);
   }
 
-  function handleGhost(event: RenderTreeEvent) {
-    workspace = reduceRenderTree(workspace, event);
+  function handleGhost(event: SortChange) {
+    workspace = applySortChange(workspace, event);
   }
 
   function removeCanvasBlock(itemId: string) {
@@ -158,9 +158,7 @@
 
   const callbacks = {
     onItemMove: handleMove,
-    onGhostInsert: handleGhost,
-    onGhostMove: handleGhost,
-    onGhostRemove: handleGhost,
+    onGhostChange: handleGhost,
     getDropPriority: rejectDrop,
     onDragStart: handleDragStart,
   } satisfies ContainerCallbacks;

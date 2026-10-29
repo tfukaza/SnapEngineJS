@@ -58,7 +58,7 @@ export class DirectDragController {
   readonly initiatingItemId: ItemId;
   readonly #session: DragSessionController;
   readonly #participantIndexById: ReadonlyMap<ItemId, number>;
-  readonly #queueIdPrefix = `direct-drag-${++directDragGeneration}`;
+  readonly #taskIdPrefix = `direct-drag-${++directDragGeneration}`;
 
   #candidates: readonly DirectCandidate[] = Object.freeze([]);
   #candidateLocations: readonly DragLocation[] = Object.freeze([]);
@@ -126,7 +126,7 @@ export class DirectDragController {
       },
       {
         stage: "WRITE_3",
-        taskId: `${this.#queueIdPrefix}-focus`,
+        taskId: `${this.#taskIdPrefix}-focus`,
       },
     );
   }
@@ -319,7 +319,7 @@ export class DirectDragController {
   ): void {
     const session = this.#session;
     const item = session.primaryItem;
-    const taskId = `${this.#queueIdPrefix}-move-${item.id}`;
+    const taskId = `${this.#taskIdPrefix}-move-${item.id}`;
 
     const placementTarget =
       candidate.kind === "swap" && candidateIndex === this.#homeCandidateIndex

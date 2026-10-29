@@ -8,6 +8,7 @@ import {
 } from "@snap-engine/core/geometry";
 import type { Container } from "../container";
 import type { Item } from "../item";
+import { placeItemAt } from "../internal/tree-mutation";
 import { reconcileRootTreeState, rootHasItemId } from "../internal/tree-state";
 import {
   prepareReorderAnimation,
@@ -34,6 +35,7 @@ import type {
 import { sameInsertionMarkerPresentation } from "../insertion-geometry";
 import type { ItemId } from "../snapshot";
 import {
+  fireGhostRemove,
   fireDragItemEnter,
   fireDragItemLeave,
   fireDragItemMove,
@@ -142,19 +144,21 @@ export class DragSessionController implements DragSession {
   readonly #touchedItems = new Set<Item>();
   /** Direction-aware bounding size of the whole dragged group, computed once drag snapshots are captured. Degenerates to the single item's box when `items.length === 1`. */
   groupDims: GroupDimensions | null = null;
-  /** Per-item constant visual offset (relative to `pressedItem`) so companions preview the collapsed run while hoisted. */
+  /** Authored inline declarations temporarily replaced by real-item drag presentation. */
+  readonly itemVisualStyles = new Map<Item, Record<string, string>>();
+  /** Per-item constant visual offset while the group is hoisted. */
   readonly groupVisualOffsets: Map<Item, { x: number; y: number }> = new Map();
   readonly strategy: SortStrategy;
   phase: DragSessionStatus = "pending";
   /** @internal True when a lifecycle is dropping only to unwind a failed drag. */
-  canceled = false;
+  cancelled = false;
   #preparedFlowReorderAnimation: PreparedReorderAnimation | null = null;
 
   /** Status exposed during a logically pre-drop move. */
   get status(): DragSessionStatus {
     const finishingPointerMove =
       this.pointerInput?.applyingScheduledMove === true;
-    if (finishingPointerMove && this.phase === "dropping" && !this.canceled) {
+    if (finishingPointerMove && this.phase === "dropping" && !this.cancelled) {
       return "active";
     }
     return this.phase;
@@ -279,7 +283,7 @@ export class DragSessionController implements DragSession {
   /**
    * Flow-mode target ghosts: one logical anchor per dragged member, ordered
    * to parallel `items`, inserted as a contiguous run at the prospective drop
-   * slot. Each anchor fires its own `onGhostInsert` (with the
+   * slot. Each anchor fires its own `onGhostChange` (with the
    * full `items` list), so the renderer adapter decides whether to render
    * them as separate ghosts, one merged ghost, or none — the core never
    * forces a single group-sized spacer. Empty for insertion/swap modes, which
@@ -513,6 +517,7 @@ export class DragSessionController implements DragSession {
         completed = true;
         return;
       }
+      this.pointerInput?.flushPendingMove();
       for (const member of this.items) {
         if (member.element) member.element.dataset.snapsortDragging = "true";
       }
@@ -563,7 +568,7 @@ export class DragSessionController implements DragSession {
     if (this.phase === "dropping" || this.phase === "ended") return;
 
     this.#cancelInputAnimation();
-    this.canceled = true;
+    this.cancelled = true;
     if (this.phase === "pending") {
       this.#clearSessionState();
       return;
@@ -584,17 +589,79 @@ export class DragSessionController implements DragSession {
 
   /** Releases a disappearing participant while allowing replacements inside adapter commits. @internal */
   releaseParticipant(item: Item): void {
+    if (this.phase === "ended") return;
     if (
       (this.root as Item) === item ||
       (this.items.includes(item) && !this.root.committingMutation)
-    )
-      this.retire();
+    ) {
+      const ghosts = new Set([
+        ...this.flowGhostRun,
+        ...this.sourceGhostRun,
+        ...this.ghostsByChannel.values(),
+      ]);
+      const failures: unknown[] = [];
+      try {
+        resetItemVisual(this);
+      } catch (error) {
+        failures.push(error);
+      } finally {
+        this.retire();
+      }
+      for (const ghost of ghosts) {
+        try {
+          if (this.root.engine.hydrated && ghost.ghostState)
+            fireGhostRemove(ghost);
+        } catch (error) {
+          failures.push(error);
+        }
+        try {
+          ghost.destroy(false);
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+      if (this.root.engine.hydrated) {
+        for (const [index, member] of this.items.entries()) {
+          const source = this.activeSources[index];
+          if (
+            member === item ||
+            member.destroyed ||
+            !source ||
+            source.container.destroyed
+          )
+            continue;
+          try {
+            if (!source.container.hydrated) member.dehydrate();
+            if (!member.parent) {
+              const removedBefore = this.activeSources.filter(
+                (location, index) =>
+                  location.container === source.container &&
+                  location.index < source.index &&
+                  (this.items[index] === item || this.items[index].destroyed),
+              ).length;
+              placeItemAt(
+                source.container,
+                member,
+                source.index - removedBefore,
+              );
+            }
+          } catch (error) {
+            failures.push(error);
+          }
+        }
+      }
+      if (failures.length)
+        throw new AggregateError(
+          failures,
+          "SnapSort participant cleanup failed.",
+        );
+    }
   }
 
   /** Ends runtime ownership on engine retirement without invoking application lifecycle callbacks. @internal */
   retire(): void {
     if (this.phase === "ended") return;
-    this.canceled = true;
+    this.cancelled = true;
     this.#dropEffect = "none";
     this.#clearSessionState();
   }
@@ -616,7 +683,7 @@ export class DragSessionController implements DragSession {
   #markFailedDrop(): void {
     if (this.#isEnded()) return;
     this.#cancelInputAnimation();
-    this.canceled = true;
+    this.cancelled = true;
     this.phase = "dropping";
     this.#dropEffect = "none";
     this.dragTransformSyncAnimation?.cancel();
@@ -634,6 +701,7 @@ export class DragSessionController implements DragSession {
     this.dragLayoutPosition.clear();
     this.dragVisualStart.clear();
     this.groupVisualOffsets.clear();
+    this.itemVisualStyles.clear();
     this.groupDims = null;
     this.#preparedFlowReorderAnimation = null;
     this.pendingPlacement = null;

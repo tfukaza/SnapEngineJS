@@ -2,11 +2,11 @@ import type { Container } from "../container";
 import type { GhostState } from "../events";
 import type { ItemId } from "../snapshot";
 import type {
-  OrdinaryRenderEntry,
-  GhostRenderEntry,
-  RenderEntry,
-  RenderTree,
-} from "../render-state";
+  OrdinarySortEntry,
+  GhostSortEntry,
+  SortEntry,
+  SortTree,
+} from "../sort-state";
 import { isFlowSpacerState } from "./flow-slots";
 
 type FlowSpacerState = Extract<
@@ -15,28 +15,28 @@ type FlowSpacerState = Extract<
 >;
 
 export interface ItemRecord<T> {
-  readonly entry: OrdinaryRenderEntry<T>;
-  readonly tree: RenderTree<T>;
+  readonly entry: OrdinarySortEntry<T>;
+  readonly tree: SortTree<T>;
   readonly index: number;
 }
 
 export interface GhostRecord<T> {
-  readonly entry: GhostRenderEntry;
-  readonly tree: RenderTree<T>;
+  readonly entry: GhostSortEntry;
+  readonly tree: SortTree<T>;
 }
 
 interface TreeParent<T> {
-  readonly tree: RenderTree<T>;
-  readonly entry: OrdinaryRenderEntry<T>;
+  readonly tree: SortTree<T>;
+  readonly entry: OrdinarySortEntry<T>;
 }
 
-export interface RenderTreeIndex<T> {
-  readonly root: RenderTree<T>;
+export interface SortTreeIndex<T> {
+  readonly root: SortTree<T>;
   readonly expectedRoot: Container | null;
-  readonly childTreesByItemId: ReadonlyMap<ItemId, RenderTree<T>>;
+  readonly childTreesByItemId: ReadonlyMap<ItemId, SortTree<T>>;
   readonly itemsById: ReadonlyMap<ItemId, ItemRecord<T>>;
   readonly ghostsById: ReadonlyMap<ItemId, readonly GhostRecord<T>[]>;
-  readonly parentByTree: ReadonlyMap<RenderTree<T>, TreeParent<T> | null>;
+  readonly parentByTree: ReadonlyMap<SortTree<T>, TreeParent<T> | null>;
 }
 
 /** Rejects missing or empty application identities before indexing a tree. */
@@ -48,27 +48,27 @@ export function assertItemId(itemId: unknown): asserts itemId is ItemId {
 
 /** Indexes one immutable tree snapshot and validates unique identities, tree ownership,
  * and ghost locations. A removal may repair duplicates of its own ghost ID. */
-export function indexRenderTree<T>(
-  root: RenderTree<T>,
+export function indexSortTree<T>(
+  root: SortTree<T>,
   expectedRoot: Container | null,
   removableDuplicateGhostId: ItemId | null,
-): RenderTreeIndex<T> {
+): SortTreeIndex<T> {
   if (expectedRoot && expectedRoot.rootContainer !== expectedRoot) {
     throw new Error(
-      "SnapSort: a RenderTree event root must be an independent root Container.",
+      "SnapSort: a SortTree event root must be an independent root Container.",
     );
   }
 
-  const childTreesByItemId = new Map<ItemId, RenderTree<T>>();
+  const childTreesByItemId = new Map<ItemId, SortTree<T>>();
   const itemsById = new Map<ItemId, ItemRecord<T>>();
   const ghostsById = new Map<ItemId, GhostRecord<T>[]>();
-  const parentByTree = new Map<RenderTree<T>, TreeParent<T> | null>();
+  const parentByTree = new Map<SortTree<T>, TreeParent<T> | null>();
 
   /** Registers one collection and rejects aliases before descending into children. */
-  const visit = (tree: RenderTree<T>, parent: TreeParent<T> | null): void => {
+  const visit = (tree: SortTree<T>, parent: TreeParent<T> | null): void => {
     if (parentByTree.has(tree)) {
       throw new Error(
-        "SnapSort: a RenderTree cannot be reused or contain a recursive cycle.",
+        "SnapSort: a SortTree cannot be reused or contain a recursive cycle.",
       );
     }
     parentByTree.set(tree, parent);
@@ -83,7 +83,7 @@ export function indexRenderTree<T>(
         }
         if (itemsById.has(entry.itemId)) {
           throw new Error(
-            `SnapSort: duplicate RenderEntry ID "${entry.itemId}".`,
+            `SnapSort: duplicate SortEntry ID "${entry.itemId}".`,
           );
         }
         const records = ghostsById.get(entry.itemId) ?? [];
@@ -110,7 +110,7 @@ export function indexRenderTree<T>(
     (itemsById.has(expectedRoot.itemId) || ghostsById.has(expectedRoot.itemId))
   ) {
     throw new Error(
-      `SnapSort: root Container Item ID "${expectedRoot.itemId}" collides with a RenderEntry ID.`,
+      `SnapSort: root Container Item ID "${expectedRoot.itemId}" collides with a SortEntry ID.`,
     );
   }
 
@@ -119,7 +119,7 @@ export function indexRenderTree<T>(
     throw new Error(`SnapSort: ghost "${id}" appears more than once.`);
   }
 
-  const index: RenderTreeIndex<T> = {
+  const index: SortTreeIndex<T> = {
     root,
     expectedRoot,
     childTreesByItemId,
@@ -151,11 +151,11 @@ export function indexRenderTree<T>(
 /** Interleaves a spacer run with ordinary entries using materialized flow slots.
  * Dragged entries remain rendered but do not consume a slot. */
 function materializeFlowSpacers<T>(
-  entries: readonly RenderEntry<T>[],
+  entries: readonly SortEntry<T>[],
   ghosts: readonly FlowSpacerState[],
   draggedIds: ReadonlySet<ItemId>,
-  renderGhost: (ghost: GhostState) => GhostRenderEntry,
-): RenderEntry<T>[] {
+  renderGhost: (ghost: GhostState) => GhostSortEntry,
+): SortEntry<T>[] {
   if (ghosts.length === 0) return [...entries];
 
   const slotsByIndex = new Map<number, FlowSpacerState>();
@@ -175,7 +175,7 @@ function materializeFlowSpacers<T>(
     slotsByIndex.set(index, ghost);
   }
 
-  const result: RenderEntry<T>[] = [];
+  const result: SortEntry<T>[] = [];
   let slotIndex = 0;
   /** Consumes the contiguous spacer run beginning at the next materialized slot. */
   const appendGhostsAtCurrentSlot = (): void => {
@@ -210,7 +210,7 @@ function materializeFlowSpacers<T>(
 }
 
 /** Creates a framework entry retaining the supplied ghost state by identity. */
-function createGhostRenderEntry(ghost: GhostState): GhostRenderEntry {
+function createGhostSortEntry(ghost: GhostState): GhostSortEntry {
   return {
     isGhost: true,
     itemId: ghost.ghostItemId,
@@ -220,30 +220,30 @@ function createGhostRenderEntry(ghost: GhostState): GhostRenderEntry {
 
 /** Returns the ordinary entries in their current rendered order. */
 export function ordinaryEntries<T>(
-  entries: readonly RenderEntry<T>[],
-): OrdinaryRenderEntry<T>[] {
+  entries: readonly SortEntry<T>[],
+): OrdinarySortEntry<T>[] {
   return entries.filter(
-    (entry): entry is OrdinaryRenderEntry<T> => !entry.isGhost,
+    (entry): entry is OrdinarySortEntry<T> => !entry.isGhost,
   );
 }
 
 /** Returns the ghost states represented directly by this collection. */
 export function ghostStates<T>(
-  entries: readonly RenderEntry<T>[],
+  entries: readonly SortEntry<T>[],
 ): GhostState[] {
   return entries
-    .filter((entry): entry is GhostRenderEntry => entry.isGhost)
+    .filter((entry): entry is GhostSortEntry => entry.isGhost)
     .map((entry) => entry.ghost);
 }
 
 /** Builds one container's entries from its ordinary items and ghost states.
  * Source spacers reserve slots before target spacers; overlays consume none. */
 export function materializeEntries<T>(
-  index: RenderTreeIndex<T>,
-  tree: RenderTree<T>,
-  items: readonly OrdinaryRenderEntry<T>[],
+  index: SortTreeIndex<T>,
+  tree: SortTree<T>,
+  items: readonly OrdinarySortEntry<T>[],
   ghosts: readonly GhostState[],
-): RenderEntry<T>[] {
+): SortEntry<T>[] {
   for (const ghost of ghosts) {
     if (requireTreeForContainer(index, ghost.location.container) !== tree) {
       throw new Error(
@@ -253,14 +253,14 @@ export function materializeEntries<T>(
   }
 
   const slots = ghosts.filter(isFlowSpacerState);
-  const existingGhosts = new Map<ItemId, GhostRenderEntry>();
+  const existingGhosts = new Map<ItemId, GhostSortEntry>();
   for (const entry of tree.entries) {
     if (entry.isGhost) existingGhosts.set(entry.itemId, entry);
   }
   /** Retains an existing entry when its ghost state object has not changed. */
-  const renderGhost = (ghost: GhostState): GhostRenderEntry => {
+  const renderGhost = (ghost: GhostState): GhostSortEntry => {
     const existing = existingGhosts.get(ghost.ghostItemId);
-    return existing?.ghost === ghost ? existing : createGhostRenderEntry(ghost);
+    return existing?.ghost === ghost ? existing : createGhostSortEntry(ghost);
   };
   const draggedIds = new Set<ItemId>();
   const representedSessions = new Set<GhostState["session"]>();
@@ -300,17 +300,17 @@ export function materializeEntries<T>(
 
 /** Compares ordered entry identities to detect an unchanged collection. */
 function sameEntries<T>(
-  a: readonly RenderEntry<T>[],
-  b: readonly RenderEntry<T>[],
+  a: readonly SortEntry<T>[],
+  b: readonly SortEntry<T>[],
 ): boolean {
   return a.length === b.length && a.every((entry, index) => entry === b[index]);
 }
 
 /** Records a replacement only when the collection's entry identities change. */
 export function setTreeEntries<T>(
-  updates: Map<RenderTree<T>, readonly RenderEntry<T>[]>,
-  tree: RenderTree<T>,
-  entries: readonly RenderEntry<T>[],
+  updates: Map<SortTree<T>, readonly SortEntry<T>[]>,
+  tree: SortTree<T>,
+  entries: readonly SortEntry<T>[],
 ): void {
   if (sameEntries(tree.entries, entries)) {
     updates.delete(tree);
@@ -322,12 +322,12 @@ export function setTreeEntries<T>(
 /** Applies collection replacements with structural sharing along changed ancestor
  * paths. Unchanged trees and entries retain their original identities. */
 export function applyTreeUpdates<T>(
-  tree: RenderTree<T>,
-  updates: ReadonlyMap<RenderTree<T>, readonly RenderEntry<T>[]>,
-): RenderTree<T> {
+  tree: SortTree<T>,
+  updates: ReadonlyMap<SortTree<T>, readonly SortEntry<T>[]>,
+): SortTree<T> {
   const directEntries = updates.get(tree) ?? tree.entries;
   let childChanged = false;
-  const rebuiltEntries = directEntries.map((entry): RenderEntry<T> => {
+  const rebuiltEntries = directEntries.map((entry): SortEntry<T> => {
     if (entry.isGhost || entry.childTree === null) return entry;
     const childTree = applyTreeUpdates(entry.childTree, updates);
     if (childTree === entry.childTree) return entry;
@@ -343,9 +343,9 @@ export function applyTreeUpdates<T>(
 /** Resolves a runtime container to its framework collection within this event's
  * independent root. Rejects foreign roots and missing container entries. */
 export function requireTreeForContainer<T>(
-  index: RenderTreeIndex<T>,
+  index: SortTreeIndex<T>,
   container: Container,
-): RenderTree<T> {
+): SortTree<T> {
   const expectedRoot = index.expectedRoot;
   if (expectedRoot === null) {
     throw new Error(
@@ -364,17 +364,17 @@ export function requireTreeForContainer<T>(
   if (tree) return tree;
   if (index.itemsById.has(itemId)) {
     throw new Error(
-      `SnapSort: Container "${container.name}" uses Item ID "${itemId}", but that entry has no child RenderTree.`,
+      `SnapSort: Container "${container.name}" uses Item ID "${itemId}", but that entry has no child SortTree.`,
     );
   }
   throw new Error(
-    `SnapSort: Container "${container.name}" with Item ID "${itemId}" is not represented within this RenderTree.`,
+    `SnapSort: Container "${container.name}" with Item ID "${itemId}" is not represented within this SortTree.`,
   );
 }
 
 /** Rejects item movement while this collection still renders transient ghosts. */
 export function assertNoGhosts<T>(
-  tree: RenderTree<T>,
+  tree: SortTree<T>,
   operation: string,
 ): void {
   if (tree.entries.some((entry) => entry.isGhost)) {
@@ -386,7 +386,7 @@ export function assertNoGhosts<T>(
 
 /** Rejects an item operation if any descendant collection still renders ghosts. */
 export function assertSubtreeHasNoGhosts<T>(
-  tree: RenderTree<T> | null,
+  tree: SortTree<T> | null,
   operation: string,
 ): void {
   if (tree === null) return;
@@ -400,7 +400,7 @@ export function assertSubtreeHasNoGhosts<T>(
 export function assertNoSelectedAncestor<T>(
   selectedIds: ReadonlySet<ItemId>,
   records: readonly ItemRecord<T>[],
-  index: RenderTreeIndex<T>,
+  index: SortTreeIndex<T>,
 ): void {
   for (const record of records) {
     let parent = index.parentByTree.get(record.tree) ?? null;
@@ -417,11 +417,11 @@ export function assertNoSelectedAncestor<T>(
 
 /** Rejects moving a container into any collection inside its own subtree. */
 export function assertDestinationOutsideSelection<T>(
-  destination: RenderTree<T>,
+  destination: SortTree<T>,
   selectedIds: ReadonlySet<ItemId>,
-  index: RenderTreeIndex<T>,
+  index: SortTreeIndex<T>,
 ): void {
-  let tree: RenderTree<T> | null = destination;
+  let tree: SortTree<T> | null = destination;
   while (tree) {
     const parent: TreeParent<T> | null = index.parentByTree.get(tree) ?? null;
     if (parent === null) return;

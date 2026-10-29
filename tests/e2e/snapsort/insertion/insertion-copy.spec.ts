@@ -38,15 +38,15 @@ async function overrideInsertionDragVisual(
       };
       state.__snapsortInsertionGhostEvents = [];
       const originalCallbacks = root.callbacks;
-      const originalGhostInsert = originalCallbacks.onGhostInsert;
+      const originalGhostChange = originalCallbacks.onGhostChange;
       const originalDragStart = originalCallbacks.onDragStart;
       root.callbacks = {
         ...originalCallbacks,
-        onGhostInsert: (event: any) => {
-          state.__snapsortInsertionGhostEvents?.push({
-            type: event.ghost.type,
-          });
-          originalGhostInsert?.(event);
+        onGhostChange: (event: any) => {
+          if (event.operation === "insert") {
+            state.__snapsortInsertionGhostEvents?.push({ type: event.ghost.type });
+          }
+          originalGhostChange?.(event);
         },
         onDragStart: (event: any) => {
           const result = originalDragStart?.(event);

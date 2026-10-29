@@ -11,9 +11,7 @@ import {
 import type { DragLocation, GhostState } from "../events";
 import { virtualEntrySizeFor } from "@snap-engine/core/layout";
 import {
-  assertCanFireGhostInsert,
-  assertCanFireGhostMove,
-  assertCanFireGhostRemove,
+  assertCanFireGhostChange,
   assertCanFireItemMove,
   fireGhostInsert,
   fireGhostMove,
@@ -34,6 +32,7 @@ import {
 } from "./pointer-preview";
 import {
   captureDropOriginRects,
+  captureItemVisualStyle,
   computeGroupOffsets,
   resetItemVisual,
   restoreActiveItems,
@@ -63,7 +62,7 @@ import {
  *
  * A multi-item drag creates ONE ghost anchor per dragged member
  * (`DragSession.flowGhostRun`), inserted as a contiguous run at the drop
- * slot. Each anchor fires its own `onGhostInsert` carrying the
+ * slot. Each anchor fires its own `onGhostChange` carrying the
  * full `items` list, so the renderer adapter decides how the run looks —
  * separate ghosts (default), one merged ghost (render only the head, leave
  * the rest elementless), or none. The core never forces a single
@@ -393,9 +392,7 @@ async function syncFlowPlacement(
   }
   // Validate the complete adapter lifecycle before attaching a rendered ghost,
   // so teardown and container crossings always have an owned cleanup path.
-  assertCanFireGhostInsert(container);
-  assertCanFireGhostMove(container);
-  assertCanFireGhostRemove(container);
+  assertCanFireGhostChange(container);
   const rects = session.items.map((member) =>
     anchorRectFor(session, container, member),
   );
@@ -473,7 +470,7 @@ function drop(session: DragSession): void {
         ? { container: pending.container, index: pending.index }
         : live;
 
-      if (session.canceled) {
+      if (session.cancelled) {
         ghostPos = null;
       } else if (!ghostPos?.container) {
         const finalTarget =
@@ -572,8 +569,7 @@ export class FlowGhostLifecycle implements DragLifecycleStrategy {
     const source =
       session.activeSources[pressedIndex] ?? session.activeSources[0];
     if (session.dropEffect !== "none") assertCanFireItemMove(source.container);
-    assertCanFireGhostInsert(source.container);
-    assertCanFireGhostRemove(source.container);
+    assertCanFireGhostChange(source.container);
     if (session.dragVisual === "preview") validatePointerPreview(session);
   }
 
@@ -618,6 +614,7 @@ export class FlowGhostLifecycle implements DragLifecycleStrategy {
       detachItem(sourceContainer, member);
       if (session.dragVisual !== "item") return;
 
+      captureItemVisualStyle(session, member);
       member.style = {
         cursor: "grabbing",
         position: "absolute",

@@ -3,12 +3,12 @@
   import { Engine } from "@snap-engine/core/svelte";
   import type { Engine as SnapEngine } from "@snap-engine/core";
   import {
-    createRenderEntries,
-    createRenderTree,
+    createSortEntries,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
     type ContainerCallbacks,
-    type RenderTreeEvent,
+    type SortChange,
   } from "@snap-engine/snapsort";
   import {
     Container,
@@ -37,11 +37,11 @@
 
   let engine: SnapEngine | null = $state(createSingleDragEngine());
   let items = $state.raw(
-    createRenderTree(createRenderEntries(initialItems, (item) => item.id)),
+    createSortTree(createSortEntries(initialItems, (item) => item.id)),
   );
 
-  function handleRenderEvent(event: RenderTreeEvent) {
-    items = reduceRenderTree(items, event);
+  function handleRenderEvent(event: SortChange) {
+    items = applySortChange(items, event);
   }
 
   function setChecked(itemId: string, checked: boolean) {
@@ -57,9 +57,7 @@
 
   const callbacks = {
     onItemMove: handleRenderEvent,
-    onGhostInsert: handleRenderEvent,
-    onGhostMove: handleRenderEvent,
-    onGhostRemove: handleRenderEvent,
+    onGhostChange: handleRenderEvent,
   } satisfies ContainerCallbacks;
 </script>
 

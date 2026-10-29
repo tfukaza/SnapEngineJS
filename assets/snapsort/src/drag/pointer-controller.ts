@@ -1,5 +1,9 @@
 import { freezePoint } from "@snap-engine/core/geometry";
-import type { DragEndEventPayload, DragEventPayload, DragStartEventPayload } from "@snap-engine/core";
+import type {
+  DragEndEventPayload,
+  DragEventPayload,
+  DragStartEventPayload,
+} from "@snap-engine/core";
 import type { ResolvedDropTarget } from "../algorithm";
 import type { DragSessionController } from "./session";
 
@@ -12,6 +16,7 @@ export class PointerDragController {
   #pointer: Readonly<{ x: number; y: number }>;
   #preparedTarget: ResolvedDropTarget | null = null;
   #applyingScheduledMove = false;
+  #pendingMove: DragEventPayload | null = null;
 
   /** Capture one pointer's immutable starting world coordinates for this session. */
   constructor(session: DragSessionController, prop: DragStartEventPayload) {
@@ -48,13 +53,19 @@ export class PointerDragController {
   }
 
   /**
-   * Coalesce placement preparation in READ_1 and representation updates in WRITE_1.
+   * Retain the latest pending endpoint until activation completes. Active moves
+   * coalesce placement preparation in READ_1 and representation updates in WRITE_1.
    * A successful release may still apply its queued final move before the drop commits.
    */
   move(prop: DragEventPayload): void {
     if (!this.ownsPointer(prop.pointerId)) return;
 
     const session = this.#session;
+    if (session.phase === "pending") {
+      this.#pendingMove = prop;
+      return;
+    }
+    this.#pendingMove = null;
     const item = session.primaryItem;
     const taskId = `drag-${item.id}`;
 
@@ -107,6 +118,14 @@ export class PointerDragController {
     session.root.queueReadTree("READ_2", taskId);
   }
 
+  /** @internal Replays the latest pending endpoint after activation, before any successful drop. */
+  flushPendingMove(): void {
+    if (!this.#pendingMove || !this.#acceptsScheduledMove) return;
+    const pending = this.#pendingMove;
+    this.#pendingMove = null;
+    this.move(pending);
+  }
+
   /**
    * End only the owning pointer stream, canceling pending or canceled gestures
    * and beginning a single drop for an active release.
@@ -116,11 +135,13 @@ export class PointerDragController {
 
     const session = this.#session;
     if (prop.canceled || session.phase === "pending") {
+      this.#pendingMove = null;
       session.cancel();
       return;
     }
     if (session.phase !== "active") return;
 
+    this.flushPendingMove();
     session.beginDrop();
   }
 
@@ -129,7 +150,7 @@ export class PointerDragController {
     const session = this.#session;
     return (
       session.phase === "active" ||
-      (session.phase === "dropping" && !session.canceled)
+      (session.phase === "dropping" && !session.cancelled)
     );
   }
 }

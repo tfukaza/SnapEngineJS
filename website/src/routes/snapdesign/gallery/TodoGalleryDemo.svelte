@@ -7,15 +7,15 @@
     Item,
   } from "@snap-engine/snapsort/svelte";
   import {
-    createRenderEntries,
-    createRenderTree,
+    createSortEntries,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
   } from "@snap-engine/snapsort";
   import type {
     Container as SnapSortContainer,
     ContainerCallbacks,
-    RenderTreeEvent,
+    SortChange,
   } from "@snap-engine/snapsort";
   import type { Engine } from "@snap-engine/core";
   import { getContext, onMount, untrack } from "svelte";
@@ -88,8 +88,8 @@
   const galleryEngine = requireGalleryEngine();
 
   function createTodoTree(values: readonly Todo[] = TODO_ITEMS) {
-    return createRenderTree(
-      createRenderEntries(
+    return createSortTree(
+      createSortEntries(
         values.map((todo) => ({ ...todo })),
         (todo) => todo.id,
       ),
@@ -121,16 +121,14 @@
     prefersReducedMotion ? "reduced" : todoPhase,
   );
 
-  function applyTodoEvent(event: RenderTreeEvent) {
-    todo = reduceRenderTree(todo, event);
+  function applyTodoEvent(event: SortChange) {
+    todo = applySortChange(todo, event);
   }
 
   const todoCallbacks = {
     onItemMove: applyTodoEvent,
     onItemRemove: applyTodoEvent,
-    onGhostInsert: applyTodoEvent,
-    onGhostMove: applyTodoEvent,
-    onGhostRemove: applyTodoEvent,
+    onGhostChange: applyTodoEvent,
     onDropTargetChange(event) {
       const current = event.current;
       lastDropTargetIndex =

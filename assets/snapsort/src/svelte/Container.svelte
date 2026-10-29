@@ -162,6 +162,7 @@
     itemContainer.stretchItems = config.stretchItems ?? false;
     itemContainer.dropPriority = config.dropPriority ?? 0;
     itemContainer.config.animation = config.animation;
+    itemContainer.config.insertionTargeting = config.insertionTargeting;
     itemContainer.callbacks = config.callbacks ?? {};
   });
 

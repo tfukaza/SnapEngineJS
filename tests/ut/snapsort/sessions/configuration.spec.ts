@@ -209,13 +209,11 @@ test("custom adapters never inherit Vanilla DOM callbacks", () => {
   frameworkWithoutMutation.hydrate();
 
   expect(vanilla.adapter.callbacks.onItemInsert).toBeDefined();
-  expect(vanilla.adapter.callbacks.onGhostInsert).toBeDefined();
+  expect(vanilla.adapter.callbacks.onGhostChange).toBeDefined();
   expect(framework.callbacks.onItemMove).toBe(onItemMove);
   expect(framework.callbacks.onItemInsert).toBeUndefined();
   expect(framework.callbacks.onItemRemove).toBeUndefined();
-  expect(framework.callbacks.onGhostInsert).toBeUndefined();
-  expect(framework.callbacks.onGhostMove).toBeUndefined();
-  expect(framework.callbacks.onGhostRemove).toBeUndefined();
+  expect(framework.callbacks.onGhostChange).toBeUndefined();
   expect(() => assertCanFireItemMove(frameworkWithoutMutation)).toThrow(
     /requires callbacks\.onItemMove or callbacks\.onItemInsert/,
   );
@@ -223,6 +221,35 @@ test("custom adapters never inherit Vanilla DOM callbacks", () => {
     /requires callbacks\.onItemSwap/,
   );
   expect(() => assertCanFireItemSwap(vanilla)).not.toThrow();
+});
+
+test("ghost change callbacks belong only to the independent root", () => {
+  const engine = testEnvironment().createEngine();
+  const onGhostChange = () => {};
+  const root = new SnapSortContainer(engine, null, {
+    itemId: "ghost-owner-root",
+    callbacks: { onGhostChange },
+  });
+  root.hydrate();
+  const child = new SnapSortContainer(engine, root, {
+    itemId: "ghost-owner-child",
+  });
+  child.hydrate();
+  root.attachItem(child);
+
+  expect(
+    () =>
+      new SnapSortContainer(engine, root, {
+        itemId: "invalid-ghost-owner",
+        callbacks: { onGhostChange },
+      }),
+  ).toThrow(/callbacks\.onGhostChange is root-dispatched/);
+  expect(() => {
+    child.callbacks = { onGhostChange };
+  }).toThrow(/callbacks\.onGhostChange is root-dispatched/);
+  expect(root.callbacks.onGhostChange).toBe(onGhostChange);
+  expect(child.callbacks.onGhostChange).toBeUndefined();
+  expect(root.itemList).toEqual([child]);
 });
 
 test("visual geometry invalidations coalesce at the root container", async () => {

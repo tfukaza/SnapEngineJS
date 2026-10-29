@@ -4,14 +4,14 @@
   import { rejectDrop } from "@snap-engine/snapsort/callbacks";
   import type { Engine as EngineClass } from "@snap-engine/core";
   import {
-    createRenderEntry,
-    createRenderTree,
+    createSortEntry,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
     type ContainerCallbacks,
-    type RenderTree,
+    type SortTree,
   } from "@snap-engine/snapsort";
-  import { renderTreeCallbacks } from "../snapsort-render-tree";
+  import { sortTreeCallbacks } from "../snapsort-tree";
 
   let engineInstance: EngineClass | null = $state(null);
   let debugMode = $state(false);
@@ -94,9 +94,9 @@
   // Multi-item drag proof: cmd/ctrl-click toggles selection within a list;
   // dragging any selected item drags the whole selected set together.
   let selectedVertical = $state<Set<number>>(new Set());
-  function numberTree(values: readonly number[], prefix: string): RenderTree<number> {
-    return createRenderTree(
-      values.map((value) => createRenderEntry(value, `${prefix}-${value}`)),
+  function numberTree(values: readonly number[], prefix: string): SortTree<number> {
+    return createSortTree(
+      values.map((value) => createSortEntry(value, `${prefix}-${value}`)),
     );
   }
 
@@ -115,13 +115,13 @@
 
   function nestedItemEntries(labels: readonly string[]) {
     return labels.map((label) =>
-      createRenderEntry<NestedValue>({ kind: "item", label }, label),
+      createSortEntry<NestedValue>({ kind: "item", label }, label),
     );
   }
 
   function dragItemEntries(labels: readonly string[]) {
     return labels.map((label) =>
-      createRenderEntry<DragNestedValue>({ kind: "item", label }, label),
+      createSortEntry<DragNestedValue>({ kind: "item", label }, label),
     );
   }
 
@@ -130,12 +130,12 @@
     label: string,
     items: readonly { id: string; label: string }[],
   ) {
-    return createRenderEntry<MultiAreaValue>(
+    return createSortEntry<MultiAreaValue>(
       { kind: "area", area, label },
       `multi-root-${area}`,
-      createRenderTree(
+      createSortTree(
         items.map((item) =>
-          createRenderEntry<MultiAreaValue>({ kind: "item", ...item }, item.id),
+          createSortEntry<MultiAreaValue>({ kind: "item", ...item }, item.id),
         ),
       ),
     );
@@ -149,7 +149,7 @@
     numberTree(Array.from({ length: 28 }, (_, index) => index + 1), "double-row"),
   );
   let sizedTree = $state.raw(
-    createRenderTree<SizedValue>(
+    createSortTree<SizedValue>(
       [
         { label: "Small", width: 72, minHeight: 48 },
         { label: "Medium", width: 128, minHeight: 72 },
@@ -158,11 +158,11 @@
         { label: "Large", width: 168, minHeight: 120 },
         { label: "Narrow", width: 56, minHeight: 64 },
         { label: "Extra Wide", width: 260, minHeight: 72 },
-      ].map((value) => createRenderEntry(value, value.label)),
+      ].map((value) => createSortEntry(value, value.label)),
     ),
   );
   let multiAreaTree = $state.raw(
-    createRenderTree<MultiAreaValue>([
+    createSortTree<MultiAreaValue>([
       createMultiArea("area1", "Area 1", [
         { id: "multi-a", label: "Item A" },
         { id: "multi-b", label: "Item B" },
@@ -176,16 +176,16 @@
     ]),
   );
   let nestedGroupTree = $state.raw(
-    createRenderTree<NestedValue>([
-      createRenderEntry({ kind: "item", label: "Item 1" }, "Item 1"),
-      createRenderEntry({ kind: "item", label: "Item 1.5" }, "Item 1.5"),
-      createRenderEntry(
+    createSortTree<NestedValue>([
+      createSortEntry({ kind: "item", label: "Item 1" }, "Item 1"),
+      createSortEntry({ kind: "item", label: "Item 1.5" }, "Item 1.5"),
+      createSortEntry(
         { kind: "group" },
         "nested-sub-group",
-        createRenderTree(nestedItemEntries(["Sub A1", "Sub A2", "Sub A3"])),
+        createSortTree(nestedItemEntries(["Sub A1", "Sub A2", "Sub A3"])),
       ),
-      createRenderEntry({ kind: "item", label: "Item 2" }, "Item 2"),
-      createRenderEntry({ kind: "item", label: "Item 3" }, "Item 3"),
+      createSortEntry({ kind: "item", label: "Item 2" }, "Item 2"),
+      createSortEntry({ kind: "item", label: "Item 3" }, "Item 3"),
     ]),
   );
 
@@ -194,125 +194,125 @@
   // drop entries to each destination — the nested sub-list is markedly
   // narrower than its parent.
   let stretchTree = $state.raw(
-    createRenderTree<NestedValue>([
-      createRenderEntry({ kind: "item", label: "Task 1" }, "Task 1"),
-      createRenderEntry({ kind: "item", label: "Task 2" }, "Task 2"),
-      createRenderEntry(
+    createSortTree<NestedValue>([
+      createSortEntry({ kind: "item", label: "Task 1" }, "Task 1"),
+      createSortEntry({ kind: "item", label: "Task 2" }, "Task 2"),
+      createSortEntry(
         { kind: "group" },
         "stretch-sub-group",
-        createRenderTree(
+        createSortTree(
           nestedItemEntries(["Sub task 1", "Sub task 2", "Sub task 3"]),
         ),
       ),
-      createRenderEntry({ kind: "item", label: "Task 3" }, "Task 3"),
+      createSortEntry({ kind: "item", label: "Task 3" }, "Task 3"),
     ]),
   );
   let compactTree = $state.raw(
-    createRenderTree<NestedValue>([
-      createRenderEntry({ kind: "item", label: "Overview" }, "Overview"),
-      createRenderEntry({ kind: "item", label: "Components" }, "Components"),
-      createRenderEntry({ kind: "item", label: "Usage" }, "Usage"),
-      createRenderEntry(
+    createSortTree<NestedValue>([
+      createSortEntry({ kind: "item", label: "Overview" }, "Overview"),
+      createSortEntry({ kind: "item", label: "Components" }, "Components"),
+      createSortEntry({ kind: "item", label: "Usage" }, "Usage"),
+      createSortEntry(
         { kind: "group" },
         "compact-sub-group",
-        createRenderTree(nestedItemEntries(["Container", "Item", "Handle"])),
+        createSortTree(nestedItemEntries(["Container", "Item", "Handle"])),
       ),
     ]),
   );
   let dragNestedTree = $state.raw(
-    createRenderTree<DragNestedValue>([
-      createRenderEntry(
+    createSortTree<DragNestedValue>([
+      createSortEntry(
         { kind: "group", id: "group-1" },
         "group-1",
-        createRenderTree(dragItemEntries(["Group 1 - A", "Group 1 - B"])),
+        createSortTree(dragItemEntries(["Group 1 - A", "Group 1 - B"])),
       ),
-      createRenderEntry(
+      createSortEntry(
         { kind: "group", id: "group-2" },
         "group-2",
-        createRenderTree(
+        createSortTree(
           dragItemEntries(["Group 2 - A", "Group 2 - B", "Group 2 - C"]),
         ),
       ),
-      createRenderEntry({ kind: "item", label: "Loose Item" }, "Loose Item"),
+      createSortEntry({ kind: "item", label: "Loose Item" }, "Loose Item"),
     ]),
   );
   let nestedRowTree = $state.raw(
-    createRenderTree<NestedValue>([
-      createRenderEntry({ kind: "item", label: "R1" }, "R1"),
-      createRenderEntry(
+    createSortTree<NestedValue>([
+      createSortEntry({ kind: "item", label: "R1" }, "R1"),
+      createSortEntry(
         { kind: "group" },
         "nested-row-sub-group",
-        createRenderTree(nestedItemEntries(["S1", "S2", "S3"])),
+        createSortTree(nestedItemEntries(["S1", "S2", "S3"])),
       ),
-      createRenderEntry({ kind: "item", label: "R2" }, "R2"),
-      createRenderEntry({ kind: "item", label: "R3" }, "R3"),
+      createSortEntry({ kind: "item", label: "R2" }, "R2"),
+      createSortEntry({ kind: "item", label: "R3" }, "R3"),
     ]),
   );
   let layerTree = $state.raw(
-    createRenderTree<LayerValue>([
-      createRenderEntry(
+    createSortTree<LayerValue>([
+      createSortEntry(
         { kind: "leaf", id: "header", icon: "◻", name: "Header" },
         "header",
       ),
-      createRenderEntry(
+      createSortEntry(
         { kind: "group", id: "hero-section", label: "Hero Section" },
         "hero-section",
-        createRenderTree(
+        createSortTree(
           [
             { id: "Avatar", icon: "○", name: "Avatar" },
             { id: "Title", icon: "T", name: "Title" },
             { id: "Subtitle", icon: "T", name: "Subtitle" },
           ].map((value) =>
-            createRenderEntry<LayerValue>({ kind: "leaf", ...value }, value.id),
+            createSortEntry<LayerValue>({ kind: "leaf", ...value }, value.id),
           ),
         ),
       ),
-      createRenderEntry(
+      createSortEntry(
         { kind: "leaf", id: "card-grid", icon: "◻", name: "Card Grid" },
         "card-grid",
       ),
-      createRenderEntry(
+      createSortEntry(
         { kind: "leaf", id: "footer", icon: "◻", name: "Footer" },
         "footer",
       ),
     ]),
   );
 
-  const verticalCallbacks = renderTreeCallbacks(
-    (event) => (verticalTree = reduceRenderTree(verticalTree, event)),
+  const verticalCallbacks = sortTreeCallbacks(
+    (event) => (verticalTree = applySortChange(verticalTree, event)),
   );
-  const horizontalCallbacks = renderTreeCallbacks(
-    (event) => (horizontalTree = reduceRenderTree(horizontalTree, event)),
+  const horizontalCallbacks = sortTreeCallbacks(
+    (event) => (horizontalTree = applySortChange(horizontalTree, event)),
   );
-  const doubleRowCallbacks = renderTreeCallbacks(
-    (event) => (doubleRowTree = reduceRenderTree(doubleRowTree, event)),
+  const doubleRowCallbacks = sortTreeCallbacks(
+    (event) => (doubleRowTree = applySortChange(doubleRowTree, event)),
   );
-  const sizedCallbacks = renderTreeCallbacks(
-    (event) => (sizedTree = reduceRenderTree(sizedTree, event)),
+  const sizedCallbacks = sortTreeCallbacks(
+    (event) => (sizedTree = applySortChange(sizedTree, event)),
   );
   const multiAreaCallbacks = {
-    ...renderTreeCallbacks(
-      (event) => (multiAreaTree = reduceRenderTree(multiAreaTree, event)),
+    ...sortTreeCallbacks(
+      (event) => (multiAreaTree = applySortChange(multiAreaTree, event)),
     ),
     getDropPriority: rejectDrop,
   } satisfies ContainerCallbacks;
-  const nestedGroupCallbacks = renderTreeCallbacks(
-    (event) => (nestedGroupTree = reduceRenderTree(nestedGroupTree, event)),
+  const nestedGroupCallbacks = sortTreeCallbacks(
+    (event) => (nestedGroupTree = applySortChange(nestedGroupTree, event)),
   );
-  const stretchCallbacks = renderTreeCallbacks(
-    (event) => (stretchTree = reduceRenderTree(stretchTree, event)),
+  const stretchCallbacks = sortTreeCallbacks(
+    (event) => (stretchTree = applySortChange(stretchTree, event)),
   );
-  const compactCallbacks = renderTreeCallbacks(
-    (event) => (compactTree = reduceRenderTree(compactTree, event)),
+  const compactCallbacks = sortTreeCallbacks(
+    (event) => (compactTree = applySortChange(compactTree, event)),
   );
-  const dragNestedCallbacks = renderTreeCallbacks(
-    (event) => (dragNestedTree = reduceRenderTree(dragNestedTree, event)),
+  const dragNestedCallbacks = sortTreeCallbacks(
+    (event) => (dragNestedTree = applySortChange(dragNestedTree, event)),
   );
-  const nestedRowCallbacks = renderTreeCallbacks(
-    (event) => (nestedRowTree = reduceRenderTree(nestedRowTree, event)),
+  const nestedRowCallbacks = sortTreeCallbacks(
+    (event) => (nestedRowTree = applySortChange(nestedRowTree, event)),
   );
-  const layerCallbacks = renderTreeCallbacks(
-    (event) => (layerTree = reduceRenderTree(layerTree, event)),
+  const layerCallbacks = sortTreeCallbacks(
+    (event) => (layerTree = applySortChange(layerTree, event)),
   );
 
   function toggleVerticalSelection(n: number, event: MouseEvent) {

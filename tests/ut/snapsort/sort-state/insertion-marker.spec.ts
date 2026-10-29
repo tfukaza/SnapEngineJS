@@ -14,12 +14,12 @@ import {
 import { makeBox } from "../../../shared/layout";
 import {
   createInsertionMarker,
-  createRenderTreeHarness,
+  createSortTreeHarness,
   stubMeasuredBox,
-} from "../_support/render-state";
+} from "../_support/sort-state";
 
 test("insertionMarkerRect projects through border and scroll with explicit validated options", () => {
-  const harness = createRenderTreeHarness();
+  const harness = createSortTreeHarness();
   try {
     stubMeasuredBox(
       harness.destination,
@@ -114,7 +114,7 @@ test("insertionMarkerRect projects through border and scroll with explicit valid
 });
 
 test("Vanilla insertion markers honor explicit custom rectangle options", () => {
-  const harness = createRenderTreeHarness();
+  const harness = createSortTreeHarness();
   try {
     stubMeasuredBox(
       harness.destination,
@@ -139,7 +139,7 @@ test("Vanilla insertion markers honor explicit custom rectangle options", () => 
       insertionMarker: { thickness: 6, startInset: 10, endInset: 20 },
     });
 
-    adapter.callbacks.onGhostInsert?.(buildGhostInsertEvent(marker, null));
+    adapter.callbacks.onGhostChange?.(buildGhostInsertEvent(marker, null));
 
     const markerElement = marker.ghostItem.element;
     if (!markerElement) {
@@ -151,7 +151,7 @@ test("Vanilla insertion markers honor explicit custom rectangle options", () => 
     expect(markerElement.style.width).toBe("70px");
     expect(markerElement.style.height).toBe("6px");
 
-    adapter.callbacks.onGhostRemove?.(buildGhostRemoveEvent(marker));
+    adapter.callbacks.onGhostChange?.(buildGhostRemoveEvent(marker));
     expect(markerElement.isConnected).toBe(false);
   } finally {
     harness.cleanup();

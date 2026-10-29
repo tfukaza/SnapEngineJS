@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import {
   Container,
-  createRenderEntry,
-  createRenderTree,
-  reduceRenderTree,
-  type RenderEntry,
+  createSortEntry,
+  createSortTree,
+  applySortChange,
+  type SortEntry,
 } from "@snap-engine/snapsort";
 import {
   buildDragLocation,
@@ -21,22 +21,22 @@ import {
   createInsertionMarker,
   createMoveEvent,
   createRemoveEvent,
-  createRenderTreeHarness,
+  createSortTreeHarness,
   createSpacer,
   createSwapEvent,
   ordinaryIds,
   requireItem,
-} from "../_support/render-state";
+} from "../_support/sort-state";
 
 test("same-location insertion marker moves update presentation and replay idempotently", () => {
-  const harness = createRenderTreeHarness();
+  const harness = createSortTreeHarness();
   try {
     const board = createBoardState([], ["remaining"]);
     const marker = createInsertionMarker(harness, harness.destination, 1, {
       gap: { orientation: "horizontal", x: 20, y: 44, length: 120 },
       isCurrentPlacement: true,
     });
-    const inserted = reduceRenderTree(
+    const inserted = applySortChange(
       board.tree,
       buildGhostInsertEvent(marker, null),
     );
@@ -58,7 +58,7 @@ test("same-location insertion marker moves update presentation and replay idempo
       isCurrentPlacement: false,
     });
     const event = buildGhostMoveEvent(marker, moved, null);
-    const updated = reduceRenderTree(inserted, event);
+    const updated = applySortChange(inserted, event);
     const rendered = childTree(updated, "destination").entries.find(
       (entry) => entry.itemId === marker.ghostItemId,
     );
@@ -75,7 +75,7 @@ test("same-location insertion marker moves update presentation and replay idempo
       isCurrentPlacement: false,
     });
     expect(rendered.ghost.previous?.item).toBe(marker.original);
-    expect(reduceRenderTree(updated, event)).toBe(updated);
+    expect(applySortChange(updated, event)).toBe(updated);
 
     const equivalent = Object.freeze({
       ...moved,
@@ -86,7 +86,7 @@ test("same-location insertion marker moves update presentation and replay idempo
       }),
     });
     expect(
-      reduceRenderTree(updated, buildGhostMoveEvent(moved, equivalent, null)),
+      applySortChange(updated, buildGhostMoveEvent(moved, equivalent, null)),
     ).toBe(updated);
   } finally {
     harness.cleanup();
@@ -94,18 +94,15 @@ test("same-location insertion marker moves update presentation and replay idempo
 });
 
 test("core removal callbacks reduce Items after root ownership is released", () => {
-  const harness = createRenderTreeHarness();
+  const harness = createSortTreeHarness();
   try {
     let tree = createBoardState(["dragged"]).tree;
     harness.root.callbacks = {
       onItemRemove(event) {
-        tree = reduceRenderTree(tree, event);
+        tree = applySortChange(tree, event);
       },
-      onGhostInsert(event) {
-        tree = reduceRenderTree(tree, event);
-      },
-      onGhostRemove(event) {
-        tree = reduceRenderTree(tree, event);
+      onGhostChange(event) {
+        tree = applySortChange(tree, event);
       },
     };
 
@@ -127,7 +124,7 @@ test("core removal callbacks reduce Items after root ownership is released", () 
 });
 
 test("item move supports ordered multi-source runs and structural sharing", () => {
-  const harness = createRenderTreeHarness(["a", "b", "c", "d"]);
+  const harness = createSortTreeHarness(["a", "b", "c", "d"]);
   try {
     const board = createBoardState(["a", "b", "c"], ["d"]);
     const a = requireItem(harness, "a");
@@ -140,7 +137,7 @@ test("item move supports ordered multi-source runs and structural sharing", () =
       ],
       buildDragLocation(harness.destination, 1),
     );
-    const next = reduceRenderTree(board.tree, event);
+    const next = applySortChange(board.tree, event);
 
     expect(ordinaryIds(childTree(next, "source"))).toEqual(["b"]);
     expect(ordinaryIds(childTree(next, "destination"))).toEqual([
@@ -157,18 +154,18 @@ test("item move supports ordered multi-source runs and structural sharing", () =
 });
 
 test("moving a nested Container entry carries its child tree across transient topology", () => {
-  const harness = createRenderTreeHarness(["leaf"]);
+  const harness = createSortTreeHarness(["leaf"]);
   try {
     const board = createBoardState(["leaf"]);
     // Core commits before the framework callback. Runtime topology already
-    // has the new parent while this RenderTree still describes the old one.
+    // has the new parent while this SortTree still describes the old one.
     placeItemAt(harness.unrelated, harness.source, 0);
     const event = createMoveEvent(
       [harness.source],
       [buildDragLocation(harness.root, 0)],
       buildDragLocation(harness.unrelated, 0),
     );
-    const next = reduceRenderTree(board.tree, event);
+    const next = applySortChange(board.tree, event);
     const unrelated = childTree(next, "unrelated");
     const movedEntry = unrelated.entries[0];
 
@@ -186,7 +183,7 @@ test("moving a nested Container entry carries its child tree across transient to
 });
 
 test("item event validation rejects non-parallel runs and mismatched identities", () => {
-  const harness = createRenderTreeHarness(["a", "b"]);
+  const harness = createSortTreeHarness(["a", "b"]);
   try {
     const board = createBoardState(["a", "b"]);
     const a = requireItem(harness, "a");
@@ -200,10 +197,10 @@ test("item event validation rejects non-parallel runs and mismatched identities"
       buildDragLocation(harness.destination, 0),
     );
     expect(() =>
-      reduceRenderTree(board.tree, { ...event, froms: [event.from] }),
+      applySortChange(board.tree, { ...event, froms: [event.from] }),
     ).toThrow(/source fields must be parallel/);
     expect(() =>
-      reduceRenderTree(board.tree, {
+      applySortChange(board.tree, {
         ...event,
         itemIds: ["a", "wrong"],
       }),
@@ -214,14 +211,14 @@ test("item event validation rejects non-parallel runs and mismatched identities"
 });
 
 test("item swap exchanges complete entries atomically", () => {
-  const harness = createRenderTreeHarness();
+  const harness = createSortTreeHarness();
   try {
     const board = createBoardState(["a"], ["b"]);
     const event = createSwapEvent(
       { item: harness.source, container: harness.root, index: 0 },
       { item: harness.destination, container: harness.root, index: 1 },
     );
-    const next = reduceRenderTree(board.tree, event);
+    const next = applySortChange(board.tree, event);
 
     expect(ordinaryIds(next)).toEqual(["destination", "source", "unrelated"]);
     expect(childTree(next, "source")).toBe(board.sourceTree);
@@ -232,29 +229,29 @@ test("item swap exchanges complete entries atomically", () => {
 });
 
 test("detached item removal removes complete subtrees and preserves other branches", () => {
-  const harness = createRenderTreeHarness();
+  const harness = createSortTreeHarness();
   try {
     const nested = new Container(harness.engine, harness.source, {
       itemId: "nested",
     });
     nested.hydrate();
-    const nestedTree = createRenderTree<string>();
-    const sourceTree = createRenderTree([
-      createRenderEntry("Nested", "nested", nestedTree),
+    const nestedTree = createSortTree<string>();
+    const sourceTree = createSortTree([
+      createSortEntry("Nested", "nested", nestedTree),
     ]);
-    const destinationTree = createRenderTree<string>();
-    const unrelatedTree = createRenderTree<string>();
-    const tree = createRenderTree([
-      createRenderEntry("Source", "source", sourceTree),
-      createRenderEntry("Destination", "destination", destinationTree),
-      createRenderEntry("Unrelated", "unrelated", unrelatedTree),
+    const destinationTree = createSortTree<string>();
+    const unrelatedTree = createSortTree<string>();
+    const tree = createSortTree([
+      createSortEntry("Source", "source", sourceTree),
+      createSortEntry("Destination", "destination", destinationTree),
+      createSortEntry("Unrelated", "unrelated", unrelatedTree),
     ]);
 
     // ItemRemove fires after core recursively releases runtime ownership.
     releaseItem(harness.source);
     expect(harness.source.rootContainer).toBe(harness.source);
     expect(nested.rootContainer).toBe(nested);
-    const next = reduceRenderTree(
+    const next = applySortChange(
       tree,
       createRemoveEvent(harness.root, [harness.source]),
     );
@@ -268,17 +265,17 @@ test("detached item removal removes complete subtrees and preserves other branch
 });
 
 test("render state values remain immutable through reducer updates", () => {
-  const harness = createRenderTreeHarness(["a"]);
+  const harness = createSortTreeHarness(["a"]);
   try {
     const value = { id: "a", label: "A" };
-    const source = createRenderTree([createRenderEntry(value, value.id)]);
-    const destination = createRenderTree<typeof value>();
-    const tree = createRenderTree([
-      createRenderEntry(value, "source", source),
-      createRenderEntry(value, "destination", destination),
+    const source = createSortTree([createSortEntry(value, value.id)]);
+    const destination = createSortTree<typeof value>();
+    const tree = createSortTree([
+      createSortEntry(value, "source", source),
+      createSortEntry(value, "destination", destination),
     ]);
-    const originalEntry: RenderEntry<typeof value> = source.entries[0];
-    const next = reduceRenderTree(
+    const originalEntry: SortEntry<typeof value> = source.entries[0];
+    const next = applySortChange(
       tree,
       createMoveEvent(
         [requireItem(harness, "a")],

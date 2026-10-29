@@ -4,7 +4,7 @@
   import {
     Container as SnapSortContainer,
     Item as SnapSortItem,
-    type RenderEntry,
+    type SortEntry,
   } from "@snap-engine/snapsort";
   import {
     Container as ContainerView,
@@ -16,7 +16,7 @@
     entries,
     onUnmount,
   }: {
-    entries: readonly RenderEntry<"generated" | "adopted">[];
+    entries: readonly SortEntry<"generated" | "adopted">[];
     onUnmount: () => void;
   } = $props();
 

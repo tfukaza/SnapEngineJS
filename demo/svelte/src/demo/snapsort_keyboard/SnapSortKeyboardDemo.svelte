@@ -3,16 +3,16 @@
   import { Container, Ghost, Handle, Item } from "@snap-engine/snapsort/svelte";
   import {
     KeyboardDragController,
-    createRenderEntries,
-    createRenderTree,
+    createSortEntries,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
     type Container as SnapSortContainer,
     type ContainerCallbacks,
-    type RenderTree,
-    type RenderTreeEvent,
+    type SortTree,
+    type SortChange,
   } from "@snap-engine/snapsort";
-  import { renderTreeCallbacks } from "../snapsort-render-tree";
+  import { sortTreeCallbacks } from "../snapsort-tree";
   import DirectResizeFixture from "./DirectResizeFixture.svelte";
 
   type KeyboardTask = {
@@ -29,9 +29,9 @@
     { id: "ship", label: "Ship the update", detail: "Ready" },
   ];
 
-  function createTaskTree(): RenderTree<KeyboardTask> {
-    return createRenderTree(
-      createRenderEntries(initialTasks, (task) => task.id),
+  function createTaskTree(): SortTree<KeyboardTask> {
+    return createSortTree(
+      createSortEntries(initialTasks, (task) => task.id),
     );
   }
 
@@ -42,12 +42,12 @@
     typeof window !== "undefined" &&
     new URLSearchParams(window.location.search).get("fixture") === "resize";
 
-  function applyTaskEvent(event: RenderTreeEvent): void {
-    tasks = reduceRenderTree(tasks, event);
+  function applyTaskEvent(event: SortChange): void {
+    tasks = applySortChange(tasks, event);
   }
 
   const callbacks = {
-    ...renderTreeCallbacks(applyTaskEvent),
+    ...sortTreeCallbacks(applyTaskEvent),
     onDragStart(event) {
       const label = String(event.itemMetadata.label ?? "Item");
       status = event.session.input.inputType === "direct"

@@ -2,22 +2,22 @@
   import { Engine } from "@snap-engine/core/svelte";
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
   import {
-    createRenderEntries,
-    createRenderTree,
+    createSortEntries,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
     type Container as SnapSortContainer,
     type ContainerCallbacks,
     type Item as SnapSortItem,
-    type RenderTreeEvent,
+    type SortChange,
   } from "@snap-engine/snapsort";
-  import { renderTreeCallbacks } from "../snapsort-render-tree";
+  import { sortTreeCallbacks } from "../snapsort-tree";
 
   type FixtureCard = { id: string; label: string };
 
   let cards = $state.raw(
-    createRenderTree(
-      createRenderEntries<FixtureCard>(
+    createSortTree(
+      createSortEntries<FixtureCard>(
         [
           { id: "resize-dragged", label: "Resize me" },
           { id: "resize-target", label: "Target" },
@@ -29,12 +29,12 @@
   let rootContainer = $state<SnapSortContainer | null>(null);
   let draggedItem = $state<SnapSortItem | null>(null);
 
-  function applyEvent(event: RenderTreeEvent): void {
-    cards = reduceRenderTree(cards, event);
+  function applyEvent(event: SortChange): void {
+    cards = applySortChange(cards, event);
   }
 
   const callbacks = {
-    ...renderTreeCallbacks(applyEvent),
+    ...sortTreeCallbacks(applyEvent),
     onDragStart(event) {
       event.session.dragVisual = "item";
     },

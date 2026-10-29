@@ -9,10 +9,10 @@
   import SnapButton from "$lib/components/SnapButton.svelte";
   import {
     DROP_REJECT_PRIORITY,
-    createRenderEntries,
-    createRenderEntry,
-    createRenderTree,
-    reduceRenderTree,
+    createSortEntries,
+    createSortEntry,
+    createSortTree,
+    applySortChange,
   } from "@snap-engine/snapsort";
   import type {
     Container as SnapSortContainer,
@@ -21,8 +21,8 @@
     DragStartEvent,
     DropPriorityEvent,
     ItemMoveEvent,
-    RenderTree,
-    RenderTreeEvent,
+    SortTree,
+    SortChange,
   } from "@snap-engine/snapsort";
   import {
     prioritizePointerContainer,
@@ -216,14 +216,14 @@
   function createLessonTree(completed = false) {
     const answerTiles = completed ? orderedTiles(CORRECT_TILE_IDS) : [];
     const bankSlots = LESSON_TILES.map((tile) =>
-      createRenderEntry<LessonValue>(
+      createSortEntry<LessonValue>(
         createSlot(tile),
         slotId(tile.id),
-        createRenderTree(
+        createSortTree(
           completed && CORRECT_TILE_ID_SET.has(tile.id)
             ? []
             : [
-                createRenderEntry<LessonValue>(
+                createSortEntry<LessonValue>(
                   { ...tile },
                   tile.id,
                 ),
@@ -232,18 +232,18 @@
       ),
     );
 
-    return createRenderTree<LessonValue>([
-      createRenderEntry(
+    return createSortTree<LessonValue>([
+      createSortEntry(
         { kind: "zone", zone: "answer" },
         "toucan-zone-answer",
-        createRenderTree(
-          createRenderEntries<LessonValue>(answerTiles, getValueId),
+        createSortTree(
+          createSortEntries<LessonValue>(answerTiles, getValueId),
         ),
       ),
-      createRenderEntry(
+      createSortEntry(
         { kind: "zone", zone: "bank" },
         "toucan-zone-bank",
-        createRenderTree(bankSlots),
+        createSortTree(bankSlots),
       ),
     ]);
   }
@@ -302,9 +302,9 @@
   }
 
   function zoneTreeFrom(
-    sourceTree: RenderTree<LessonValue>,
+    sourceTree: SortTree<LessonValue>,
     zone: LessonZone,
-  ): RenderTree<LessonValue> | null {
+  ): SortTree<LessonValue> | null {
     const entry = sourceTree.entries.find(
       (candidate) =>
         !candidate.isGhost &&
@@ -334,8 +334,8 @@
     prefersReducedMotion ? "reduced" : lessonPhase,
   );
 
-  function handleRenderEvent(event: RenderTreeEvent) {
-    tree = reduceRenderTree(tree, event);
+  function handleRenderEvent(event: SortChange) {
+    tree = applySortChange(tree, event);
   }
 
   function resumeLessonAutomation() {
@@ -375,7 +375,7 @@
             beforeElement: null,
           }
         : event;
-    const nextTree = reduceRenderTree(tree, resolvedEvent);
+    const nextTree = applySortChange(tree, resolvedEvent);
     tree = nextTree;
     lessonCheckState = "idle";
     if (manualInteraction) {
@@ -433,7 +433,7 @@
     };
   }
 
-  function slotContainsTile(slotTree: RenderTree<LessonValue>) {
+  function slotContainsTile(slotTree: SortTree<LessonValue>) {
     return slotTree.entries.some(
       (entry) => !entry.isGhost && entry.value.kind === "tile",
     );
@@ -463,9 +463,7 @@
     onItemMove: handleItemMove,
     onDragStart: handleDragStart,
     onDragEnd: handleDragEnd,
-    onGhostInsert: handleRenderEvent,
-    onGhostMove: handleRenderEvent,
-    onGhostRemove: handleRenderEvent,
+    onGhostChange: handleRenderEvent,
     onDropTargetChange(event) {
       lastDropTargetIndex =
         event.current?.container === answerContainer

@@ -2,18 +2,18 @@
   import ClientDemoFrame from "$lib/components/ClientDemoFrame.svelte";
   import { Engine } from "@snap-engine/core/svelte";
   import {
-    createRenderEntries,
-    createRenderEntry,
-    createRenderTree,
+    createSortEntries,
+    createSortEntry,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
     type ContainerCallbacks,
     type DragStartEvent,
-    type GhostLifecycleEvent,
+    type GhostChangeEvent,
     type GhostLocation,
     type GhostState,
     type ItemMoveEvent,
-    type RenderTree,
+    type SortTree,
   } from "@snap-engine/snapsort";
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
   import { untrack } from "svelte";
@@ -28,7 +28,7 @@
 
   type LedgerEntry = {
     id: number;
-    operation: GhostLifecycleEvent["operation"];
+    operation: GhostChangeEvent["operation"];
     type: GhostState["type"];
     ghostItemId: string;
     from: string;
@@ -36,22 +36,22 @@
   };
 
   const flowItem = (id: string, label: string) =>
-    createRenderEntry<DemoValue>({ id, kind: "item", label }, id);
+    createSortEntry<DemoValue>({ id, kind: "item", label }, id);
 
   function createFlowTree() {
-    return createRenderTree<DemoValue>([
-      createRenderEntry(
+    return createSortTree<DemoValue>([
+      createSortEntry(
         { id: "ghost-flow-planned", kind: "list", label: "Planned" },
         "ghost-flow-planned",
-        createRenderTree([
+        createSortTree([
           flowItem("ghost-flow-outline", "Outline guide"),
           flowItem("ghost-flow-capture", "Capture examples"),
         ]),
       ),
-      createRenderEntry(
+      createSortEntry(
         { id: "ghost-flow-published", kind: "list", label: "Published" },
         "ghost-flow-published",
-        createRenderTree([
+        createSortTree([
           flowItem("ghost-flow-review", "Review wording"),
           flowItem("ghost-flow-ship", "Ship docs"),
         ]),
@@ -60,8 +60,8 @@
   }
 
   function createOverlayTree() {
-    return createRenderTree(
-      createRenderEntries<DemoValue>(
+    return createSortTree(
+      createSortEntries<DemoValue>(
         [
           { id: "ghost-overlay-alpha", kind: "item", label: "Alpha" },
           { id: "ghost-overlay-bravo", kind: "item", label: "Bravo" },
@@ -86,7 +86,7 @@
       : `${containerId} · overlay`;
   }
 
-  function recordGhostEvent(event: GhostLifecycleEvent) {
+  function recordGhostEvent(event: GhostChangeEvent) {
     const entry: LedgerEntry = {
       id: nextLedgerId,
       operation: event.operation,
@@ -101,10 +101,10 @@
   }
 
   function collectGhosts(
-    renderTree: RenderTree<DemoValue>,
+    sortTree: SortTree<DemoValue>,
     ghosts: GhostState[] = [],
   ): GhostState[] {
-    for (const entry of renderTree.entries) {
+    for (const entry of sortTree.entries) {
       if (entry.isGhost) {
         ghosts.push(entry.ghost);
       } else if (entry.childTree) {
@@ -115,11 +115,11 @@
   }
 
   function onItemMove(event: ItemMoveEvent) {
-    tree = reduceRenderTree(tree, event);
+    tree = applySortChange(tree, event);
   }
 
-  function onGhostEvent(event: GhostLifecycleEvent) {
-    tree = reduceRenderTree(tree, event);
+  function onGhostEvent(event: GhostChangeEvent) {
+    tree = applySortChange(tree, event);
     recordGhostEvent(event);
   }
 
@@ -129,9 +129,7 @@
 
   const callbacks = {
     onItemMove,
-    onGhostInsert: onGhostEvent,
-    onGhostMove: onGhostEvent,
-    onGhostRemove: onGhostEvent,
+    onGhostChange: onGhostEvent,
     onDragStart,
   } satisfies ContainerCallbacks;
 

@@ -16,16 +16,16 @@
   import type { Engine as SnapEngine } from "@snap-engine/core";
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
   import {
-    createRenderEntries,
-    createRenderTree,
+    createSortEntries,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
   } from "@snap-engine/snapsort";
   import type {
     Container as SnapSortContainer,
     ContainerCallbacks,
     GhostState,
-    RenderTreeEvent,
+    SortChange,
   } from "@snap-engine/snapsort";
   import { onMount, untrack } from "svelte";
 
@@ -37,21 +37,17 @@
     | "onItemMove"
     | "onItemRemove"
     | "onItemSwap"
-    | "onGhostInsert"
-    | "onGhostMove"
-    | "onGhostRemove"
+    | "onGhostChange"
   >;
 
   function renderTreeCallbacks(
-    apply: (event: RenderTreeEvent) => void,
+    apply: (event: SortChange) => void,
   ): ReducerCallbacks {
     return {
       onItemMove: apply,
       onItemRemove: apply,
       onItemSwap: apply,
-      onGhostInsert: apply,
-      onGhostMove: apply,
-      onGhostRemove: apply,
+      onGhostChange: apply,
     };
   }
 
@@ -59,7 +55,7 @@
     values: readonly T[],
     getId: (value: T) => string,
   ) {
-    return createRenderTree(createRenderEntries(values, getId));
+    return createSortTree(createSortEntries(values, getId));
   }
 
   const SWAP_TILES = [
@@ -106,7 +102,7 @@
 
   const swapCallbacks = {
     ...renderTreeCallbacks((event) => {
-      swap = reduceRenderTree(swap, event);
+      swap = applySortChange(swap, event);
     }),
     onDragStart(event) {
       if (sessionPointerId(event.session) !== SWAP_VIRTUAL_POINTER_ID) {

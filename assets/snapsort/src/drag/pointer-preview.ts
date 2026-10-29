@@ -8,8 +8,7 @@ import {
 import { buildGhostOverlayLocation, updateGhostState } from "../event-builders";
 import { toContainerLocalRect } from "../insertion-geometry";
 import {
-  assertCanFireGhostInsert,
-  assertCanFireGhostRemove,
+  assertCanFireGhostChange,
   fireGhostInsert,
   settleMutation,
 } from "../mutation";
@@ -44,8 +43,7 @@ export function pointerPreviewRect(session: DragSession): Rect {
 
 /** @internal Validate the root-owned pointer-preview adapter contract. */
 export function validatePointerPreview(session: DragSession): void {
-  assertCanFireGhostInsert(session.root);
-  assertCanFireGhostRemove(session.root);
+  assertCanFireGhostChange(session.root);
 }
 
 /** @internal Create the one root-owned pointer Ghost for this session. */

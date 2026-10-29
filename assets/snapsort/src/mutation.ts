@@ -123,9 +123,7 @@ const requiredMutationOperations = {
   onItemInsert: "insert an item",
   onItemRemove: "remove an item",
   onItemSwap: "swap items",
-  onGhostInsert: "render a drag ghost",
-  onGhostMove: "move a drag ghost",
-  onGhostRemove: "remove a drag ghost",
+  onGhostChange: "update a drag ghost",
 } as const satisfies Record<
   Exclude<keyof SnapSortAdapterCallbacks, "onItemMove">,
   string
@@ -168,19 +166,9 @@ export function assertCanFireItemSwap(container: Container): void {
   requireMutationCallback(container, "onItemSwap");
 }
 
-/** @internal Validate ghost insertion before core changes ghost bookkeeping. */
-export function assertCanFireGhostInsert(container: Container): void {
-  requireMutationCallback(container, "onGhostInsert");
-}
-
-/** @internal Validate ghost removal before core changes ghost bookkeeping. */
-export function assertCanFireGhostRemove(container: Container): void {
-  requireMutationCallback(container, "onGhostRemove");
-}
-
-/** @internal Validate ghost relocation before core changes ghost bookkeeping. */
-export function assertCanFireGhostMove(container: Container): void {
-  requireMutationCallback(container, "onGhostMove");
+/** @internal Validate ghost representation before core changes ghost bookkeeping. */
+export function assertCanFireGhostChange(container: Container): void {
+  requireMutationCallback(container, "onGhostChange");
 }
 
 /** Publish one ordered insertion run through the root's synchronous commit boundary. */
@@ -361,7 +349,7 @@ export function fireGhostInsert(
   const state = ghostItem.ghostState;
   if (!state) throw new Error("SnapSort: ghost has no state.");
   const container = state.location.container;
-  const onInsert = requireMutationCallback(container, "onGhostInsert");
+  const onInsert = requireMutationCallback(container, "onGhostChange");
   const event = buildGhostInsertEvent(state, beforeElement);
   fireMutation(container, () => onInsert(event));
 }
@@ -373,7 +361,7 @@ export function fireGhostMove(
   beforeElement: HTMLElement | null,
 ): void {
   const container = next.location.container;
-  const onMove = requireMutationCallback(container, "onGhostMove");
+  const onMove = requireMutationCallback(container, "onGhostChange");
   const event = buildGhostMoveEvent(previous, next, beforeElement);
   fireMutation(container, () => onMove(event));
 }
@@ -383,7 +371,7 @@ export function fireGhostRemove(ghostItem: Item): void {
   const state = ghostItem.ghostState;
   if (!state) throw new Error("SnapSort: ghost has no state.");
   const container = state.location.container;
-  const onRemove = requireMutationCallback(container, "onGhostRemove");
+  const onRemove = requireMutationCallback(container, "onGhostChange");
   const event = buildGhostRemoveEvent(state);
   fireMutation(container, () => onRemove(event));
 }

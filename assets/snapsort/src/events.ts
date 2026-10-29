@@ -260,11 +260,11 @@ export type GhostInsertEvent = GhostInsertEventFor<GhostState>;
 export type GhostMoveEvent = GhostMoveEventFor<GhostState>;
 export type GhostRemoveEvent = GhostRemoveEventFor<GhostState>;
 
-/** The three explicit framework ghost-presence and relocation events. */
-export type GhostLifecycleEvent =
+/** A ghost becoming present, changing location or presentation, or becoming absent. */
+export type GhostChangeEvent =
   GhostInsertEvent | GhostMoveEvent | GhostRemoveEvent;
 
-export type GhostEvent = GhostCreateEvent | GhostLifecycleEvent;
+export type GhostEvent = GhostCreateEvent | GhostChangeEvent;
 
 export interface DragStartEvent {
   session: DragSession;
@@ -524,21 +524,11 @@ export interface ContainerCallbacks {
   getItemHitbox?: (event: ItemHitboxEvent) => ItemHitbox;
 
   /**
-   * Root-dispatched. Fires when a ghost becomes present;
-   * `event.ghost.location.container` identifies the destination.
+   * Root-dispatched synchronous representation request. The operation identifies
+   * insertion, movement, or removal; applications update their rendered ghost
+   * state before returning. A move can update marker presentation at the same
+   * logical location, so its `from` and `to` locations may be equal. The event's
+   * ghost location identifies the semantic owner, not the callback receiver.
    */
-  onGhostInsert?: (event: GhostInsertEvent) => void;
-
-  /**
-   * Root-dispatched. Fires when an existing ghost changes location or when an
-   * insertion marker changes physical gap presentation at the same logical
-   * location. `event.from`/`event.to` may therefore be equal.
-   */
-  onGhostMove?: (event: GhostMoveEvent) => void;
-
-  /**
-   * Root-dispatched. Fires when a present ghost becomes absent;
-   * `event.ghost.location.container` identifies the last owner.
-   */
-  onGhostRemove?: (event: GhostRemoveEvent) => void;
+  onGhostChange?: (event: GhostChangeEvent) => void;
 }

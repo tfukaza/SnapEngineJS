@@ -4,9 +4,9 @@
   import ItemApiFixture from "./ItemApiFixture.svelte";
   import { Container, Ghost, Handle, Item } from "@snap-engine/snapsort/svelte";
   import {
-    createRenderEntry,
-    createRenderTree,
-    reduceRenderTree,
+    createSortEntry,
+    createSortTree,
+    applySortChange,
   } from "@snap-engine/snapsort";
   import {
     prioritizeIntersectingContainer,
@@ -17,11 +17,11 @@
     ContainerCallbacks,
     DropPriorityEvent,
     GhostState,
-    RenderEntry,
-    RenderTree,
-    RenderTreeEvent,
+    SortEntry,
+    SortTree,
+    SortChange,
   } from "@snap-engine/snapsort";
-  import { renderTreeCallbacks } from "../snapsort-render-tree";
+  import { sortTreeCallbacks } from "../snapsort-tree";
 
   type DemoItem = {
     id: string;
@@ -60,9 +60,9 @@
     | { kind: "example"; id: string; prompt: string }
     | { kind: "zone"; id: string; exampleId: string; zone: ProgressiveZone }
     | ({ kind: "tile" } & ProgressiveTile);
-  type OrdinaryBoardEntry = Exclude<RenderEntry<BoardValue>, { isGhost: true }>;
+  type OrdinaryBoardEntry = Exclude<SortEntry<BoardValue>, { isGhost: true }>;
 
-  function isBoardColumn(entry: RenderEntry<BoardValue>): entry is OrdinaryBoardEntry {
+  function isBoardColumn(entry: SortEntry<BoardValue>): entry is OrdinaryBoardEntry {
     return (
       !entry.isGhost &&
       entry.value.kind === "column" &&
@@ -161,10 +161,10 @@
     },
   ];
 
-  function createBoardTree(): RenderTree<BoardValue> {
-    return createRenderTree(
+  function createBoardTree(): SortTree<BoardValue> {
+    return createSortTree(
       initialColumns.map((column) =>
-        createRenderEntry<BoardValue>(
+        createSortEntry<BoardValue>(
           {
             kind: "column",
             id: column.id,
@@ -172,9 +172,9 @@
             container: null,
           },
           column.id,
-          createRenderTree(
+          createSortTree(
             column.items.map((item) =>
-              createRenderEntry<BoardValue>({ kind: "item", ...item }, item.id),
+              createSortEntry<BoardValue>({ kind: "item", ...item }, item.id),
             ),
           ),
         ),
@@ -182,15 +182,15 @@
     );
   }
 
-  function createProgressiveTree(): RenderTree<ProgressiveValue> {
-    return createRenderTree(
+  function createProgressiveTree(): SortTree<ProgressiveValue> {
+    return createSortTree(
       initialProgressiveExamples.map((example) =>
-        createRenderEntry<ProgressiveValue>(
+        createSortEntry<ProgressiveValue>(
           { kind: "example", id: example.id, prompt: example.prompt },
           example.id,
-          createRenderTree(
+          createSortTree(
             (["answer", "bank"] as const).map((zone) =>
-              createRenderEntry<ProgressiveValue>(
+              createSortEntry<ProgressiveValue>(
                 {
                   kind: "zone",
                   id: `${example.id}-${zone}`,
@@ -198,10 +198,10 @@
                   zone,
                 },
                 `${example.id}-${zone}`,
-                createRenderTree(
+                createSortTree(
                   example[zone === "answer" ? "answerTiles" : "bankTiles"].map(
                     (tile) =>
-                      createRenderEntry<ProgressiveValue>(
+                      createSortEntry<ProgressiveValue>(
                         { kind: "tile", ...tile },
                         tile.id,
                       ),
@@ -250,7 +250,7 @@
                 ...entry.childTree,
                 entries: [
                   ...entry.childTree.entries,
-                  createRenderEntry<BoardValue>(
+                  createSortEntry<BoardValue>(
                     { kind: "item", ...item },
                     item.id,
                   ),
@@ -383,17 +383,17 @@
     ).length;
   }
 
-  function applyBoardEvent(event: RenderTreeEvent) {
-    board = reduceRenderTree(board, event);
+  function applyBoardEvent(event: SortChange) {
+    board = applySortChange(board, event);
   }
 
   const boardCallbacks = {
-    ...renderTreeCallbacks(applyBoardEvent),
+    ...sortTreeCallbacks(applyBoardEvent),
     getDropPriority: rejectDrop,
   } satisfies ContainerCallbacks;
   const progressiveCallbacks = {
-    ...renderTreeCallbacks(
-      (event) => (progressiveTree = reduceRenderTree(progressiveTree, event)),
+    ...sortTreeCallbacks(
+      (event) => (progressiveTree = applySortChange(progressiveTree, event)),
     ),
     getDropPriority: rejectDrop,
   } satisfies ContainerCallbacks;

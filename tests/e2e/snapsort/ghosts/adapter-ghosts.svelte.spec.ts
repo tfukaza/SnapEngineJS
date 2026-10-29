@@ -160,7 +160,7 @@ test.describe("SnapSort adapter-rendered ghost entries", () => {
         );
         if (!container) throw new Error("Could not find the Vertical Column.");
         const originalCallbacks = container.callbacks;
-        const originalGhostInsert = originalCallbacks.onGhostInsert;
+        const originalGhostChange = originalCallbacks.onGhostChange;
         const originalDragStart = originalCallbacks.onDragStart;
         (
           globalThis as typeof globalThis & {
@@ -169,8 +169,8 @@ test.describe("SnapSort adapter-rendered ghost entries", () => {
         ).__snapsortPointerPreviewItemCounts = [];
         container.callbacks = {
           ...originalCallbacks,
-          onGhostInsert: (event: any) => {
-            if (event.ghost.type === "pointer-preview") {
+          onGhostChange: (event: any) => {
+            if (event.operation === "insert" && event.ghost.type === "pointer-preview") {
               (
                 globalThis as typeof globalThis & {
                   __snapsortPointerPreviewItemCounts: number[];
@@ -179,7 +179,7 @@ test.describe("SnapSort adapter-rendered ghost entries", () => {
                 event.ghost.items.length,
               );
             }
-            originalGhostInsert?.(event);
+            originalGhostChange?.(event);
           },
           onDragStart: (event: any) => {
             const result = originalDragStart?.(event);
@@ -247,7 +247,7 @@ test.describe("SnapSort adapter-rendered ghost entries", () => {
     // Move partway into area 2 and confirm area 1 has already released its
     // ghost (the regression this spec exists to catch: flow-ghost.ts used to
     // silently detach a run anchor when it left a container, never firing
-    // onGhostRemove there, which would leak a stale entry in per-container
+    // onGhostChange there, which would leak a stale entry in per-container
     // adapter state).
     for (let step = 1; step <= 10; step++) {
       const t = step / 10;

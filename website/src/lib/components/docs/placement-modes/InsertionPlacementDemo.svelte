@@ -6,17 +6,17 @@
     DragItemHoverEvent,
     DropPriorityEvent,
     DropTargetChangeEvent,
-    GhostLifecycleEvent,
+    GhostChangeEvent,
     ItemHitboxEvent,
     ItemMoveEvent,
-    RenderEntry,
-    RenderTree,
+    SortEntry,
+    SortTree,
   } from "@snap-engine/snapsort";
   import {
-    createRenderEntry,
-    createRenderTree,
+    createSortEntry,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
   } from "@snap-engine/snapsort";
   import {
     prioritizeTreeDepth,
@@ -53,10 +53,10 @@
     { id: "eight", label: "Item 8", kind: "item" },
   ];
 
-  function createTree(nodes: readonly TreeInput[]): RenderTree<InsertionTreeItem> {
-    return createRenderTree(
+  function createTree(nodes: readonly TreeInput[]): SortTree<InsertionTreeItem> {
+    return createSortTree(
       nodes.map(({ children, ...item }) =>
-        createRenderEntry(
+        createSortEntry(
           item,
           item.id,
           item.kind === "group" ? createTree(children ?? []) : null,
@@ -66,9 +66,9 @@
   }
 
   function findEntry(
-    tree: RenderTree<InsertionTreeItem>,
+    tree: SortTree<InsertionTreeItem>,
     itemId: string,
-  ): Extract<RenderEntry<InsertionTreeItem>, { isGhost: false }> | null {
+  ): Extract<SortEntry<InsertionTreeItem>, { isGhost: false }> | null {
     for (const entry of tree.entries) {
       if (entry.isGhost) continue;
       if (entry.itemId === itemId) return entry;
@@ -87,8 +87,8 @@
     hoveredGroupId === targetContainerId ? hoveredGroupId : null,
   );
 
-  function reduce(event: ItemMoveEvent | GhostLifecycleEvent) {
-    tree = reduceRenderTree(tree, event);
+  function reduce(event: ItemMoveEvent | GhostChangeEvent) {
+    tree = applySortChange(tree, event);
   }
 
   function wouldCreateTreeCycle(event: DropPriorityEvent): boolean {
@@ -163,9 +163,7 @@
 
   const rootCallbacks = {
     onItemMove: reduce,
-    onGhostInsert: reduce,
-    onGhostMove: reduce,
-    onGhostRemove: reduce,
+    onGhostChange: reduce,
     onDropTargetChange: trackDropTarget,
     onDragEnd: clearInteractionState,
     ...nestedCallbacks,

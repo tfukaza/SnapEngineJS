@@ -3,14 +3,14 @@
   import { Engine } from "@snap-engine/core/svelte";
   import type { Engine as SnapEngine } from "@snap-engine/core";
   import {
-    createRenderEntries,
-    createRenderEntry,
-    createRenderTree,
+    createSortEntries,
+    createSortEntry,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
     type ContainerCallbacks,
-    type RenderTree,
-    type RenderTreeEvent,
+    type SortTree,
+    type SortChange,
   } from "@snap-engine/snapsort";
   import { Container, Ghost, Handle, Item } from "@snap-engine/snapsort/svelte";
   import SnapSortContextBoundary from "$lib/components/SnapSortContextBoundary.svelte";
@@ -39,7 +39,7 @@
     id: string;
     type: FieldType;
     label: string;
-    options?: RenderTree<EditorOption>;
+    options?: SortTree<EditorOption>;
   };
 
   const palette: PaletteItem[] = [
@@ -62,10 +62,10 @@
   }
 
   function createOptions(options: readonly EditorOption[]) {
-    return createRenderTree(createRenderEntries(options, (option) => option.id));
+    return createSortTree(createSortEntries(options, (option) => option.id));
   }
 
-  function defaultOptions(type: FieldType): RenderTree<EditorOption> | undefined {
+  function defaultOptions(type: FieldType): SortTree<EditorOption> | undefined {
     if (type === "multipleChoice" || type === "checkboxes") {
       return createOptions([createOption("Option 1"), createOption("Option 2")]);
     }
@@ -80,8 +80,8 @@
   }
 
   let fields = $state.raw(
-    createRenderTree(
-      createRenderEntries<EditorField>(
+    createSortTree(
+      createSortEntries<EditorField>(
         [
           { id: "editor-field-1", type: "shortText", label: "Question 1" },
           {
@@ -100,18 +100,16 @@
     ),
   );
 
-  function ordinaryValues<T>(tree: RenderTree<T>): T[] {
+  function ordinaryValues<T>(tree: SortTree<T>): T[] {
     return tree.entries.flatMap((entry) => entry.isGhost ? [] : [entry.value]);
   }
 
   function structuralCallbacks(
-    handler: (event: RenderTreeEvent) => void,
+    handler: (event: SortChange) => void,
   ): ContainerCallbacks {
     return {
       onItemMove: handler,
-      onGhostInsert: handler,
-      onGhostMove: handler,
-      onGhostRemove: handler,
+      onGhostChange: handler,
     };
   }
 
@@ -125,7 +123,7 @@
     };
     fields = {
       ...fields,
-      entries: [...fields.entries, createRenderEntry(field, field.id)],
+      entries: [...fields.entries, createSortEntry(field, field.id)],
     };
   }
 
@@ -142,7 +140,7 @@
 
   function updateOptions(
     fieldId: string,
-    update: (options: RenderTree<EditorOption>) => RenderTree<EditorOption>,
+    update: (options: SortTree<EditorOption>) => SortTree<EditorOption>,
   ) {
     fields = {
       ...fields,
@@ -152,7 +150,7 @@
               ...entry,
               value: {
                 ...entry.value,
-                options: update(entry.value.options ?? createRenderTree()),
+                options: update(entry.value.options ?? createSortTree()),
               },
             }
           : entry,
@@ -181,7 +179,7 @@
     const option = createOption(`Option ${count + 1}`);
     updateOptions(fieldId, (options) => ({
       ...options,
-      entries: [...options.entries, createRenderEntry(option, option.id)],
+      entries: [...options.entries, createSortEntry(option, option.id)],
     }));
   }
 
@@ -197,19 +195,19 @@
     });
   }
 
-  function handleOptionEvent(fieldId: string, event: RenderTreeEvent) {
-    updateOptions(fieldId, (options) => reduceRenderTree(options, event));
+  function handleOptionEvent(fieldId: string, event: SortChange) {
+    updateOptions(fieldId, (options) => applySortChange(options, event));
   }
 
-  function handleFieldEvent(event: RenderTreeEvent) {
-    fields = reduceRenderTree(fields, event);
+  function handleFieldEvent(event: SortChange) {
+    fields = applySortChange(fields, event);
   }
 
   const fieldCallbacks = structuralCallbacks(handleFieldEvent);
 </script>
 
 {#snippet editorOptions(field: EditorField)}
-  {@const options = field.options ?? createRenderTree<EditorOption>()}
+  {@const options = field.options ?? createSortTree<EditorOption>()}
   {@const firstOptionId = options.entries.find((entry) => !entry.isGhost)?.itemId}
   <SnapSortContextBoundary>
     <Container

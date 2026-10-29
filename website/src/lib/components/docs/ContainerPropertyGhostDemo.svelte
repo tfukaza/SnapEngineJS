@@ -1,12 +1,12 @@
 <script lang="ts">
   import { Engine } from "@snap-engine/core/svelte";
   import {
-    createRenderEntries,
-    createRenderTree,
+    createSortEntries,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
     type ContainerCallbacks,
-    type GhostLifecycleEvent,
+    type GhostChangeEvent,
     type ItemMoveEvent,
   } from "@snap-engine/snapsort";
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
@@ -14,8 +14,8 @@
   type Note = { id: string; label: string };
 
   let notes = $state.raw(
-    createRenderTree(
-      createRenderEntries<Note>(
+    createSortTree(
+      createSortEntries<Note>(
         [
           { id: "first", label: "First note" },
           { id: "second", label: "Second note" },
@@ -27,18 +27,16 @@
   );
 
   function onItemMove(event: ItemMoveEvent) {
-    notes = reduceRenderTree(notes, event);
+    notes = applySortChange(notes, event);
   }
 
-  function onGhostMove(event: GhostLifecycleEvent) {
-    notes = reduceRenderTree(notes, event);
+  function onGhostChange(event: GhostChangeEvent) {
+    notes = applySortChange(notes, event);
   }
 
   const callbacks = {
     onItemMove,
-    onGhostInsert: onGhostMove,
-    onGhostMove,
-    onGhostRemove: onGhostMove,
+    onGhostChange,
   } satisfies ContainerCallbacks;
 </script>
 

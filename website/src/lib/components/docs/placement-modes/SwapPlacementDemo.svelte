@@ -3,14 +3,14 @@
   import type {
     ContainerCallbacks,
     DragItemHoverEvent,
-    GhostLifecycleEvent,
+    GhostChangeEvent,
     ItemSwapEvent,
   } from "@snap-engine/snapsort";
   import {
-    createRenderEntries,
-    createRenderTree,
+    createSortEntries,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
   } from "@snap-engine/snapsort";
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
   import PlacementDemoShell from "./PlacementDemoShell.svelte";
@@ -22,16 +22,16 @@
     { id: "four", label: "Four" },
   ];
   let items = $state.raw(
-    createRenderTree(createRenderEntries(initialItems, (item) => item.id)),
+    createSortTree(createSortEntries(initialItems, (item) => item.id)),
   );
   let hoveredItemId = $state<string | null>(null);
 
   function handleSwap(event: ItemSwapEvent) {
-    items = reduceRenderTree(items, event);
+    items = applySortChange(items, event);
   }
 
-  function handleGhost(event: GhostLifecycleEvent) {
-    items = reduceRenderTree(items, event);
+  function handleGhost(event: GhostChangeEvent) {
+    items = applySortChange(items, event);
   }
 
   function highlightTarget(event: DragItemHoverEvent) {
@@ -44,9 +44,7 @@
 
   const callbacks = {
     onItemSwap: handleSwap,
-    onGhostInsert: handleGhost,
-    onGhostMove: handleGhost,
-    onGhostRemove: handleGhost,
+    onGhostChange: handleGhost,
     onDragItemEnter: highlightTarget,
     onDragItemMove: highlightTarget,
     onDragItemLeave: clearTarget,

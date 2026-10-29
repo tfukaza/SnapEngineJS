@@ -27,8 +27,7 @@ import {
   buildItemLocation,
 } from "./event-builders";
 import {
-  assertCanFireGhostInsert,
-  assertCanFireGhostRemove,
+  assertCanFireGhostChange,
   assertCanFireItemInsert,
   assertCanFireItemMove,
   assertCanFireItemRemove,
@@ -1002,8 +1001,7 @@ export class Item extends ElementObject {
       throw new Error("SnapSort: an attached ghost requires a slot location.");
     }
     const { container, index } = state.location;
-    assertCanFireGhostInsert(container);
-    assertCanFireGhostRemove(container);
+    assertCanFireGhostChange(container);
     placeItemAt(container, ghostItem, index);
     const itemAfterIndex = elementAfterRun(container, index, 1);
     try {
@@ -1053,7 +1051,7 @@ export class Item extends ElementObject {
         "SnapSort: a ghost's state owner must match its engine-tree owner.",
       );
     }
-    assertCanFireGhostRemove(stateOwner);
+    assertCanFireGhostChange(stateOwner);
     try {
       if (currentOwner) releaseItem(this);
       fireGhostRemove(this);
@@ -1115,7 +1113,8 @@ export class Item extends ElementObject {
   drag(prop: DragEventPayload) {
     if (prop.objectId !== this.id) return;
     const session = getDragSessionController(this.rootContainer);
-    if (!session || session.phase !== "active") return;
+    if (!session || (session.phase !== "pending" && session.phase !== "active"))
+      return;
     session.pointerInput?.move(prop);
   }
 

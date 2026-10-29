@@ -74,7 +74,7 @@ function drop(session: DragSession): void {
   } | null = null;
 
   const resolveDropTarget = () => {
-    if (session.canceled) {
+    if (session.cancelled) {
       return null;
     }
 
@@ -154,7 +154,7 @@ function drop(session: DragSession): void {
       const source = session.sources[0] ?? null;
 
       let destination: DragLocation | null =
-        session.canceled || !source
+        session.cancelled || !source
           ? null
           : buildDragLocation(source.container, source.index);
 

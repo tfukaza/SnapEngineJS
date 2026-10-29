@@ -2,13 +2,13 @@
   import { Engine } from "@snap-engine/core/svelte";
   import { Container, Ghost } from "@snap-engine/snapsort/svelte";
   import {
-    createRenderEntry,
-    createRenderTree,
-    reduceRenderTree,
-    type RenderTree,
+    createSortEntry,
+    createSortTree,
+    applySortChange,
+    type SortTree,
   } from "@snap-engine/snapsort";
   import type { ContainerCallbacks } from "@snap-engine/snapsort";
-  import { renderTreeCallbacks } from "../snapsort-render-tree";
+  import { sortTreeCallbacks } from "../snapsort-tree";
   import FileTreeNode from "./FileTreeNode.svelte";
   import type { TreeNodeData } from "./FileTreeNode.svelte";
 
@@ -70,10 +70,10 @@
   ];
 
   let nextId = $state(1);
-  function createFileTree(nodes: readonly TreeNodeData[]): RenderTree<TreeNodeData> {
-    return createRenderTree(
+  function createFileTree(nodes: readonly TreeNodeData[]): SortTree<TreeNodeData> {
+    return createSortTree(
       nodes.map((node) =>
-        createRenderEntry(
+        createSortEntry(
           { ...node, children: undefined },
           node.id,
           node.kind === "folder"
@@ -91,9 +91,9 @@
   };
 
   function toggleNodeOpen(
-    current: RenderTree<TreeNodeData>,
+    current: SortTree<TreeNodeData>,
     nodeId: string,
-  ): RenderTree<TreeNodeData> {
+  ): SortTree<TreeNodeData> {
     return {
       ...current,
       entries: current.entries.map((entry) => {
@@ -127,7 +127,7 @@
       ...tree,
       entries: [
         ...tree.entries,
-        createRenderEntry(
+        createSortEntry(
           {
             id,
             name: `new-file-${id.replace("tree-new-", "")}.ts`,
@@ -139,8 +139,8 @@
     };
   }
 
-  const callbacks = renderTreeCallbacks(
-    (event) => (tree = reduceRenderTree(tree, event)),
+  const callbacks = sortTreeCallbacks(
+    (event) => (tree = applySortChange(tree, event)),
   ) satisfies ContainerCallbacks;
 </script>
 

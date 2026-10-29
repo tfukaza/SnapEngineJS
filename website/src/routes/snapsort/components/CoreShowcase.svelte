@@ -4,15 +4,15 @@
   import type { Engine as SnapEngine } from "@snap-engine/core";
   import { Container, Ghost, Handle, Item } from "@snap-engine/snapsort/svelte";
   import {
-    createRenderEntries,
-    createRenderEntry,
-    createRenderTree,
+    createSortEntries,
+    createSortEntry,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
     type ContainerCallbacks,
     Container as ContainerType,
-    type RenderTree,
-    type RenderTreeEvent,
+    type SortTree,
+    type SortChange,
   } from "@snap-engine/snapsort";
   import { rejectDrop } from "@snap-engine/snapsort/callbacks";
   import CustomizableShowcase from "./CustomizableShowcase.svelte";
@@ -43,8 +43,8 @@
   let sidewaysSolved = $state(false);
 
   let sortableItems = $state.raw(
-    createRenderTree(
-      createRenderEntries(
+    createSortTree(
+      createSortEntries(
         ["Drag any", "item up", "or down", "and drop", "them in", "place"],
         (label) => label,
       ),
@@ -61,8 +61,8 @@
   const logoSliceCount = 6;
   const logoSliceWidth = 30;
   let sidewaysItems = $state.raw(
-    createRenderTree(
-      createRenderEntries(
+    createSortTree(
+      createSortEntries(
         [3, 0, 5, 1, 4, 2].map((slice) => ({
           id: `typescript-slice-${slice}`,
           slice,
@@ -73,25 +73,25 @@
     ),
   );
 
-  function ordinaryValues<T>(tree: RenderTree<T>): T[] {
+  function ordinaryValues<T>(tree: SortTree<T>): T[] {
     return tree.entries.flatMap((entry) =>
       entry.isGhost ? [] : [entry.value],
     );
   }
 
-  function entryOrder<T>(tree: RenderTree<T>): string {
+  function entryOrder<T>(tree: SortTree<T>): string {
     return tree.entries
       .filter((entry) => !entry.isGhost)
       .map((entry) => entry.itemId)
       .join(",");
   }
 
-  function handleSortableEvent(event: RenderTreeEvent) {
-    sortableItems = reduceRenderTree(sortableItems, event);
+  function handleSortableEvent(event: SortChange) {
+    sortableItems = applySortChange(sortableItems, event);
   }
 
-  function handleSidewaysEvent(event: RenderTreeEvent) {
-    sidewaysItems = reduceRenderTree(sidewaysItems, event);
+  function handleSidewaysEvent(event: SortChange) {
+    sidewaysItems = applySortChange(sidewaysItems, event);
     const items = ordinaryValues(sidewaysItems);
     sidewaysSolved =
       items.length === logoSliceCount &&
@@ -113,14 +113,14 @@
     { kind: "group", id: "nested-group" },
   ];
   let nestedLists = $state.raw(
-    createRenderTree(
+    createSortTree(
       nestedEntries.map((entry) =>
-        createRenderEntry(
+        createSortEntry(
           entry,
           entry.id,
           entry.kind === "group"
-            ? createRenderTree(
-                createRenderEntries<NestedEntry>(
+            ? createSortTree(
+                createSortEntries<NestedEntry>(
                   nestedChildren.map((label) => ({
                     kind: "item",
                     id: label,
@@ -144,14 +144,14 @@
     ...insertItems.slice(1).map((label): InsertEntry => ({ kind: "item", id: label, label })),
   ];
   let insertLists = $state.raw(
-    createRenderTree(
+    createSortTree(
       insertEntries.map((entry) =>
-        createRenderEntry(
+        createSortEntry(
           entry,
           entry.id,
           entry.kind === "group"
-            ? createRenderTree(
-                createRenderEntries<InsertEntry>(
+            ? createSortTree(
+                createSortEntries<InsertEntry>(
                   insertNestedItems.map((label) => ({
                     kind: "item",
                     id: label,
@@ -166,8 +166,8 @@
     ),
   );
   let multiRowItems = $state.raw(
-    createRenderTree(
-      createRenderEntries(
+    createSortTree(
+      createSortEntries(
         [
           "This", "demo", "has", "a", "slightly", "different", "algorithm",
           "optimized", "for", "reordering", "words", "in", "a", "sentence",
@@ -178,22 +178,22 @@
   );
 
   const multiContainerItemEntry = (id: string, label: string) =>
-    createRenderEntry<MultiContainerValue>({ kind: "item", id, label }, id);
+    createSortEntry<MultiContainerValue>({ kind: "item", id, label }, id);
   let multiContainers = $state.raw(
-    createRenderTree<MultiContainerValue>([
-      createRenderEntry(
+    createSortTree<MultiContainerValue>([
+      createSortEntry(
         { kind: "column", id: "left", title: "Left", direction: "right" },
         "left",
-        createRenderTree([
+        createSortTree([
           multiContainerItemEntry("mc-spec", "Spec"),
           multiContainerItemEntry("mc-mockup", "Mockup"),
           multiContainerItemEntry("mc-build", "Build"),
         ]),
       ),
-      createRenderEntry(
+      createSortEntry(
         { kind: "column", id: "right", title: "Right", direction: "left" },
         "right",
-        createRenderTree([
+        createSortTree([
           multiContainerItemEntry("mc-review", "Review"),
           multiContainerItemEntry("mc-ship", "Ship"),
         ]),
@@ -201,20 +201,20 @@
     ]),
   );
 
-  function handleNestedEvent(event: RenderTreeEvent) {
-    nestedLists = reduceRenderTree(nestedLists, event);
+  function handleNestedEvent(event: SortChange) {
+    nestedLists = applySortChange(nestedLists, event);
   }
 
-  function handleInsertEvent(event: RenderTreeEvent) {
-    insertLists = reduceRenderTree(insertLists, event);
+  function handleInsertEvent(event: SortChange) {
+    insertLists = applySortChange(insertLists, event);
   }
 
-  function handleMultiRowEvent(event: RenderTreeEvent) {
-    multiRowItems = reduceRenderTree(multiRowItems, event);
+  function handleMultiRowEvent(event: SortChange) {
+    multiRowItems = applySortChange(multiRowItems, event);
   }
 
-  function handleMultiContainerEvent(event: RenderTreeEvent) {
-    multiContainers = reduceRenderTree(multiContainers, event);
+  function handleMultiContainerEvent(event: SortChange) {
+    multiContainers = applySortChange(multiContainers, event);
   }
 
   function moveItemToOppositeColumn(itemId: string) {
@@ -266,13 +266,11 @@
   }
 
   function structuralCallbacks(
-    handler: (event: RenderTreeEvent) => void,
+    handler: (event: SortChange) => void,
   ): ContainerCallbacks {
     return {
       onItemMove: handler,
-      onGhostInsert: handler,
-      onGhostMove: handler,
-      onGhostRemove: handler,
+      onGhostChange: handler,
     };
   }
 

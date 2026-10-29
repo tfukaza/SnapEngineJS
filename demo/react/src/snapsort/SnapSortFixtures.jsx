@@ -158,7 +158,7 @@ function useFrameworkGhosts() {
     ]);
   }, []);
 
-  const onGhostRemove = useCallback((event) => {
+  const removeGhost = useCallback((event) => {
     setGhosts((current) =>
       current.filter(
         (entry) => entry.ghost.ghostItem !== event.ghost.ghostItem,
@@ -168,11 +168,12 @@ function useFrameworkGhosts() {
 
   const callbacks = useMemo(
     () => ({
-      onGhostInsert: upsertGhost,
-      onGhostMove: upsertGhost,
-      onGhostRemove,
+      onGhostChange(event) {
+        if (event.operation === "remove") removeGhost(event);
+        else upsertGhost(event);
+      },
     }),
-    [onGhostRemove, upsertGhost],
+    [removeGhost, upsertGhost],
   );
 
   const renderWithGhosts = useCallback(
@@ -1223,9 +1224,10 @@ export function SnapSortComponentsDemo() {
     () => ({
       onItemMove: handleMove,
       onItemRemove: handleRemove,
-      onGhostInsert: upsertGhost,
-      onGhostMove: upsertGhost,
-      onGhostRemove: handleGhostRemove,
+      onGhostChange(event) {
+        if (event.operation === "remove") handleGhostRemove(event);
+        else upsertGhost(event);
+      },
     }),
     [
       handleGhostRemove,
@@ -1824,9 +1826,10 @@ export function SnapSortDuolingoDemo({ embedded = false }) {
     () => ({
       onItemMove: handleMove,
       onItemRemove: handleRemove,
-      onGhostInsert: upsertGhost,
-      onGhostMove: upsertGhost,
-      onGhostRemove: handleGhostRemove,
+      onGhostChange(event) {
+        if (event.operation === "remove") handleGhostRemove(event);
+        else upsertGhost(event);
+      },
     }),
     [
       handleGhostRemove,

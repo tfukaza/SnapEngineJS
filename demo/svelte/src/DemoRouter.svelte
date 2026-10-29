@@ -11,6 +11,7 @@
   import DropSnapNestedPage from "./demo/drop_snap_nested/DropSnapNestedDemo.svelte";
   import SnapSortComponentsPage from "./demo/snapsort_components/SnapSortComponentsDemo.svelte";
   import SnapSortFileExplorerPage from "./demo/snapsort_file_explorer/SnapSortFileExplorerDemo.svelte";
+  import NestedInsertionPage from "./demo/snapsort_insertion/NestedInsertionDemo.svelte";
   import SnapSortInsertionPage from "./demo/snapsort_insertion/SnapSortInsertionDemo.svelte";
   import SnapSortKeyboardPage from "./demo/snapsort_keyboard/SnapSortKeyboardDemo.svelte";
   import SnapSortCameraPage from "./demo/snapsort_camera/SnapSortCameraDemo.svelte";
@@ -102,6 +103,7 @@
       legacyDemoValues: ["snapsort_components", "snapsort_duolingo"],
       usesDevNav: true,
     },
+    { label: "SnapSort Insertion Tree", path: "/snapsort-insertion-tree", legacyDemoValues: [], usesDevNav: true },
     {
       label: "SnapSort Insertion",
       path: "/snapsort-insertion",
@@ -314,6 +316,8 @@
       <DropSnapNestedPage bind:this={dropSnapNestedPageRef} />
     {:else if selectedPath === "/snapsort-components"}
       <SnapSortComponentsPage />
+    {:else if selectedPath === "/snapsort-insertion-tree"}
+      <NestedInsertionPage />
     {:else if selectedPath === "/snapsort-insertion"}
       <SnapSortInsertionPage />
     {:else if selectedPath === "/snapsort-keyboard"}

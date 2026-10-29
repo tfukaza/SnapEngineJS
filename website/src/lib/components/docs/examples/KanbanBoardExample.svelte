@@ -3,13 +3,13 @@
   import { Engine } from "@snap-engine/core/svelte";
   import type { Engine as SnapEngine } from "@snap-engine/core";
   import {
-    createRenderEntries,
-    createRenderEntry,
-    createRenderTree,
+    createSortEntries,
+    createSortEntry,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
     type ContainerCallbacks,
-    type RenderTreeEvent,
+    type SortChange,
   } from "@snap-engine/snapsort";
   import { rejectDrop } from "@snap-engine/snapsort/callbacks";
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
@@ -49,31 +49,29 @@
   ];
 
   function columnEntry(column: KanbanColumn, cards: readonly KanbanCard[]) {
-    return createRenderEntry<KanbanValue>(
+    return createSortEntry<KanbanValue>(
       column,
       column.id,
-      createRenderTree(createRenderEntries<KanbanValue>(cards, (card) => card.id)),
+      createSortTree(createSortEntries<KanbanValue>(cards, (card) => card.id)),
     );
   }
 
   let engine: SnapEngine | null = $state(createSingleDragEngine());
   let columns = $state.raw(
-    createRenderTree<KanbanValue>([
+    createSortTree<KanbanValue>([
       columnEntry({ id: "kanban-todo", title: "To Do" }, todoCards),
       columnEntry({ id: "kanban-review", title: "Review" }, reviewCards),
       columnEntry({ id: "kanban-done", title: "Done" }, doneCards),
     ]),
   );
 
-  function handleRenderEvent(event: RenderTreeEvent) {
-    columns = reduceRenderTree(columns, event);
+  function handleRenderEvent(event: SortChange) {
+    columns = applySortChange(columns, event);
   }
 
   const callbacks = {
     onItemMove: handleRenderEvent,
-    onGhostInsert: handleRenderEvent,
-    onGhostMove: handleRenderEvent,
-    onGhostRemove: handleRenderEvent,
+    onGhostChange: handleRenderEvent,
     getDropPriority: rejectDrop,
   } satisfies ContainerCallbacks;
 </script>

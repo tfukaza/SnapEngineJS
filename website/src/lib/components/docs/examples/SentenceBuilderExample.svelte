@@ -3,15 +3,15 @@
   import { Engine } from "@snap-engine/core/svelte";
   import type { Engine as SnapEngine } from "@snap-engine/core";
   import {
-    createRenderEntries,
-    createRenderEntry,
-    createRenderTree,
+    createSortEntries,
+    createSortEntry,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
     type Container as SortContainer,
     type ContainerCallbacks,
-    type RenderTree,
-    type RenderTreeEvent,
+    type SortTree,
+    type SortChange,
   } from "@snap-engine/snapsort";
   import { prioritizeIntersectingContainer, rejectDrop } from "@snap-engine/snapsort/callbacks";
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
@@ -46,21 +46,21 @@
   let pointerStart: { x: number; y: number } | null = null;
   let suppressClick = false;
   let tree = $state.raw(
-    createRenderTree<SentenceValue>([
-      createRenderEntry({ zone: "answer" }, "sentence-zone-answer", createRenderTree()),
-      createRenderEntry(
+    createSortTree<SentenceValue>([
+      createSortEntry({ zone: "answer" }, "sentence-zone-answer", createSortTree()),
+      createSortEntry(
         { zone: "bank" },
         "sentence-zone-bank",
-        createRenderTree(createRenderEntries<SentenceValue>(words, (tile) => "id" in tile ? tile.id : `sentence-zone-${tile.zone}`)),
+        createSortTree(createSortEntries<SentenceValue>(words, (tile) => "id" in tile ? tile.id : `sentence-zone-${tile.zone}`)),
       ),
     ]),
   );
 
-  function ordinaryValues<T>(value: RenderTree<T>): T[] {
+  function ordinaryValues<T>(value: SortTree<T>): T[] {
     return value.entries.flatMap((entry) => entry.isGhost ? [] : [entry.value]);
   }
 
-  function zoneTree(zone: SentenceZone): RenderTree<SentenceValue> | null {
+  function zoneTree(zone: SentenceZone): SortTree<SentenceValue> | null {
     const entry = tree.entries.find(
       (candidate) =>
         !candidate.isGhost &&
@@ -82,8 +82,8 @@
     return bank && !bank.isGhost && "text" in bank.value ? bank.value : null;
   }
 
-  function handleRenderEvent(event: RenderTreeEvent) {
-    tree = reduceRenderTree(tree, event);
+  function handleRenderEvent(event: SortChange) {
+    tree = applySortChange(tree, event);
     result = "";
   }
 
@@ -139,9 +139,7 @@
 
   const callbacks = {
     onItemMove: handleRenderEvent,
-    onGhostInsert: handleRenderEvent,
-    onGhostMove: handleRenderEvent,
-    onGhostRemove: handleRenderEvent,
+    onGhostChange: handleRenderEvent,
     getDropPriority: rejectDrop,
   } satisfies ContainerCallbacks;
 </script>

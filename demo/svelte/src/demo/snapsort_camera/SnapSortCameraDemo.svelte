@@ -3,12 +3,12 @@
 import { Camera } from "@snap-engine/snapzap/svelte";
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
   import {
-    createRenderEntries,
-    createRenderTree,
-    reduceRenderTree,
+    createSortEntries,
+    createSortTree,
+    applySortChange,
     type ContainerCallbacks,
   } from "@snap-engine/snapsort";
-  import { renderTreeCallbacks } from "../snapsort-render-tree";
+  import { sortTreeCallbacks } from "../snapsort-tree";
 
   // A padded, bordered, wrapping SnapSort grid inside a zoomable Camera. Three
   // 120x40 cards with 8px margins exactly fill each row, so the drop
@@ -19,10 +19,10 @@ import { Camera } from "@snap-engine/snapzap/svelte";
     label: `Card ${index + 1}`,
   }));
   let tree = $state.raw(
-    createRenderTree(createRenderEntries(cards, (card) => card.id)),
+    createSortTree(createSortEntries(cards, (card) => card.id)),
   );
   const callbacks = {
-    ...renderTreeCallbacks((event) => (tree = reduceRenderTree(tree, event))),
+    ...sortTreeCallbacks((event) => (tree = applySortChange(tree, event))),
   } satisfies ContainerCallbacks;
 </script>
 

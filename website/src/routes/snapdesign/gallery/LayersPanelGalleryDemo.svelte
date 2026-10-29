@@ -1,18 +1,18 @@
 <script lang="ts">
   import {
-    createRenderEntry,
-    createRenderTree,
-    reduceRenderTree,
+    createSortEntry,
+    createSortTree,
+    applySortChange,
     type ContainerCallbacks,
     type DragEndEvent,
     type DragItemHoverEvent,
     type DropPriorityEvent,
     type DropTargetChangeEvent,
-    type GhostLifecycleEvent,
+    type GhostChangeEvent,
     type ItemHitboxEvent,
     type ItemMoveEvent,
-    type RenderEntry,
-    type RenderTree,
+    type SortEntry,
+    type SortTree,
   } from "@snap-engine/snapsort";
   import { rejectDrop } from "@snap-engine/snapsort/callbacks";
   import { Container, Ghost } from "@snap-engine/snapsort/svelte";
@@ -97,10 +97,10 @@
 
   function createLayersTree(
     nodes: readonly LayersPanelNodeInput[],
-  ): RenderTree<LayersPanelNodeData> {
-    return createRenderTree(
+  ): SortTree<LayersPanelNodeData> {
+    return createSortTree(
       nodes.map(({ children, ...node }) =>
-        createRenderEntry(
+        createSortEntry(
           node,
           node.id,
           children ? createLayersTree(children) : null,
@@ -119,9 +119,9 @@
   let lastClickedId: string | null = null;
 
   function findEntry(
-    current: RenderTree<LayersPanelNodeData>,
+    current: SortTree<LayersPanelNodeData>,
     nodeId: string,
-  ): Extract<RenderEntry<LayersPanelNodeData>, { isGhost: false }> | null {
+  ): Extract<SortEntry<LayersPanelNodeData>, { isGhost: false }> | null {
     for (const entry of current.entries) {
       if (entry.isGhost) continue;
       if (entry.itemId === nodeId) return entry;
@@ -132,7 +132,7 @@
   }
 
   function containsEntry(
-    entry: Extract<RenderEntry<LayersPanelNodeData>, { isGhost: false }>,
+    entry: Extract<SortEntry<LayersPanelNodeData>, { isGhost: false }>,
     nodeId: string,
   ): boolean {
     return (
@@ -142,9 +142,9 @@
   }
 
   function updateGroup(
-    current: RenderTree<LayersPanelNodeData>,
+    current: SortTree<LayersPanelNodeData>,
     nodeId: string,
-  ): RenderTree<LayersPanelNodeData> {
+  ): SortTree<LayersPanelNodeData> {
     let changed = false;
     const entries = current.entries.map((entry) => {
       if (entry.isGhost) return entry;
@@ -167,7 +167,7 @@
   }
 
   function flattenVisibleIds(
-    current: RenderTree<LayersPanelNodeData>,
+    current: SortTree<LayersPanelNodeData>,
   ): string[] {
     const ids: string[] = [];
     for (const entry of current.entries) {
@@ -208,8 +208,8 @@
     lastClickedId = nodeId;
   }
 
-  function reduce(event: ItemMoveEvent | GhostLifecycleEvent) {
-    tree = reduceRenderTree(tree, event);
+  function reduce(event: ItemMoveEvent | GhostChangeEvent) {
+    tree = applySortChange(tree, event);
   }
 
   function wouldCreateTreeCycle(event: DropPriorityEvent): boolean {
@@ -269,9 +269,7 @@
 
   const rootCallbacks = {
     onItemMove: reduce,
-    onGhostInsert: reduce,
-    onGhostMove: reduce,
-    onGhostRemove: reduce,
+    onGhostChange: reduce,
     onDropTargetChange: trackDropTarget,
     onDragEnd: clearInteractionState,
     ...nestedCallbacks,

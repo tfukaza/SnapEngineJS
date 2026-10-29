@@ -1,18 +1,18 @@
 <script lang="ts">
   import { Container, Ghost, Handle, Item } from "@snap-engine/snapsort/svelte";
   import {
-    createRenderEntries,
-    createRenderEntry,
-    createRenderTree,
+    createSortEntries,
+    createSortEntry,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
   } from "@snap-engine/snapsort";
   import type {
     ContainerCallbacks,
     ContainerConfig,
-    GhostLifecycleEvent,
+    GhostChangeEvent,
     ItemMoveEvent,
-    RenderTree,
+    SortTree,
   } from "@snap-engine/snapsort";
   import SnapSortContextBoundary from "$lib/components/SnapSortContextBoundary.svelte";
 
@@ -80,23 +80,23 @@
     | { kind: "child-group"; id: "child-group" };
 
   type CustomizableFieldState = Omit<CustomizableMockupField, "options"> & {
-    options: RenderTree<CustomizableMockupOption>;
+    options: SortTree<CustomizableMockupOption>;
   };
 
   type CustomizableThemeState = CustomizableMockupTheme & {
-    rows: RenderTree<CustomizableMockupRow>;
-    words: RenderTree<CustomizableMockupWord>;
-    tasks: RenderTree<CustomizableMockupTask>;
-    nestedLists: RenderTree<NestedShowcaseEntry>;
-    fields: RenderTree<CustomizableFieldState>;
-    files: RenderTree<CustomizableMockupFile>;
+    rows: SortTree<CustomizableMockupRow>;
+    words: SortTree<CustomizableMockupWord>;
+    tasks: SortTree<CustomizableMockupTask>;
+    nestedLists: SortTree<NestedShowcaseEntry>;
+    fields: SortTree<CustomizableFieldState>;
+    files: SortTree<CustomizableMockupFile>;
   };
 
   function createList<T>(values: T[], getId: (value: T) => string) {
-    return createRenderTree(createRenderEntries(values, getId));
+    return createSortTree(createSortEntries(values, getId));
   }
 
-  function valuesOf<T>(tree: RenderTree<T>): T[] {
+  function valuesOf<T>(tree: SortTree<T>): T[] {
     const values: T[] = [];
     for (const entry of tree.entries) {
       if (!entry.isGhost) values.push(entry.value);
@@ -255,12 +255,12 @@
 
   function createFileTree(
     parentId = "root",
-  ): RenderTree<CustomizableMockupFile> {
-    return createRenderTree(
+  ): SortTree<CustomizableMockupFile> {
+    return createSortTree(
       customizableMockupFiles
         .filter((file) => (file.parentId ?? "root") === parentId)
         .map((file) =>
-          createRenderEntry(
+          createSortEntry(
             { ...file },
             file.id,
             file.kind === "folder" ? createFileTree(file.id) : null,
@@ -286,14 +286,14 @@
         customizableMockupCards.map((task) => ({ ...task })),
         (task) => task.id,
       ),
-      nestedLists: createRenderTree<NestedShowcaseEntry>([
+      nestedLists: createSortTree<NestedShowcaseEntry>([
         ...customizableMockupNested.parent.map((row) =>
-          createRenderEntry<NestedShowcaseEntry>(
+          createSortEntry<NestedShowcaseEntry>(
             { kind: "row", row: { ...row }, id: row.id },
             row.id,
           ),
         ),
-        createRenderEntry(
+        createSortEntry(
           { kind: "child-group", id: "child-group" },
           "child-group",
           createList<NestedShowcaseEntry>(
@@ -336,35 +336,35 @@
   function handleRowsMove(themeId: string, event: ItemMoveEvent) {
     updateTheme(themeId, (theme) => ({
       ...theme,
-      rows: reduceRenderTree(theme.rows, event),
+      rows: applySortChange(theme.rows, event),
     }));
   }
 
   function handleWordsMove(themeId: string, event: ItemMoveEvent) {
     updateTheme(themeId, (theme) => ({
       ...theme,
-      words: reduceRenderTree(theme.words, event),
+      words: applySortChange(theme.words, event),
     }));
   }
 
   function handleTasksMove(themeId: string, event: ItemMoveEvent) {
     updateTheme(themeId, (theme) => ({
       ...theme,
-      tasks: reduceRenderTree(theme.tasks, event),
+      tasks: applySortChange(theme.tasks, event),
     }));
   }
 
   function handleNestedMove(themeId: string, event: ItemMoveEvent) {
     updateTheme(themeId, (theme) => ({
       ...theme,
-      nestedLists: reduceRenderTree(theme.nestedLists, event),
+      nestedLists: applySortChange(theme.nestedLists, event),
     }));
   }
 
   function handleFieldsMove(themeId: string, event: ItemMoveEvent) {
     updateTheme(themeId, (theme) => ({
       ...theme,
-      fields: reduceRenderTree(theme.fields, event),
+      fields: applySortChange(theme.fields, event),
     }));
   }
 
@@ -382,49 +382,49 @@
   function handleFilesMove(themeId: string, event: ItemMoveEvent) {
     updateTheme(themeId, (theme) => ({
       ...theme,
-      files: reduceRenderTree(theme.files, event),
+      files: applySortChange(theme.files, event),
     }));
   }
 
-  function handleRowsGhost(themeId: string, event: GhostLifecycleEvent) {
+  function handleRowsGhost(themeId: string, event: GhostChangeEvent) {
     updateTheme(themeId, (theme) => ({
       ...theme,
-      rows: reduceRenderTree(theme.rows, event),
+      rows: applySortChange(theme.rows, event),
     }));
   }
 
-  function handleWordsGhost(themeId: string, event: GhostLifecycleEvent) {
+  function handleWordsGhost(themeId: string, event: GhostChangeEvent) {
     updateTheme(themeId, (theme) => ({
       ...theme,
-      words: reduceRenderTree(theme.words, event),
+      words: applySortChange(theme.words, event),
     }));
   }
 
-  function handleTasksGhost(themeId: string, event: GhostLifecycleEvent) {
+  function handleTasksGhost(themeId: string, event: GhostChangeEvent) {
     updateTheme(themeId, (theme) => ({
       ...theme,
-      tasks: reduceRenderTree(theme.tasks, event),
+      tasks: applySortChange(theme.tasks, event),
     }));
   }
 
-  function handleNestedGhost(themeId: string, event: GhostLifecycleEvent) {
+  function handleNestedGhost(themeId: string, event: GhostChangeEvent) {
     updateTheme(themeId, (theme) => ({
       ...theme,
-      nestedLists: reduceRenderTree(theme.nestedLists, event),
+      nestedLists: applySortChange(theme.nestedLists, event),
     }));
   }
 
-  function handleFieldsGhost(themeId: string, event: GhostLifecycleEvent) {
+  function handleFieldsGhost(themeId: string, event: GhostChangeEvent) {
     updateTheme(themeId, (theme) => ({
       ...theme,
-      fields: reduceRenderTree(theme.fields, event),
+      fields: applySortChange(theme.fields, event),
     }));
   }
 
   function handleOptionsGhost(
     themeId: string,
     fieldId: string,
-    event: GhostLifecycleEvent,
+    event: GhostChangeEvent,
   ) {
     updateTheme(themeId, (theme) => ({
       ...theme,
@@ -432,18 +432,18 @@
     }));
   }
 
-  function handleFilesGhost(themeId: string, event: GhostLifecycleEvent) {
+  function handleFilesGhost(themeId: string, event: GhostChangeEvent) {
     updateTheme(themeId, (theme) => ({
       ...theme,
-      files: reduceRenderTree(theme.files, event),
+      files: applySortChange(theme.files, event),
     }));
   }
 
   function reduceOptions(
-    fields: RenderTree<CustomizableFieldState>,
+    fields: SortTree<CustomizableFieldState>,
     fieldId: string,
-    event: ItemMoveEvent | GhostLifecycleEvent,
-  ): RenderTree<CustomizableFieldState> {
+    event: ItemMoveEvent | GhostChangeEvent,
+  ): SortTree<CustomizableFieldState> {
     return {
       ...fields,
       entries: fields.entries.map((entry) =>
@@ -452,7 +452,7 @@
               ...entry,
               value: {
                 ...entry.value,
-                options: reduceRenderTree(entry.value.options, event),
+                options: applySortChange(entry.value.options, event),
               },
             }
           : entry,
@@ -462,13 +462,11 @@
 
   function fileCallbacks(themeId: string, isRoot: boolean): ContainerCallbacks {
     if (!isRoot) return {};
-    const handleGhost = (event: GhostLifecycleEvent) =>
+    const handleGhost = (event: GhostChangeEvent) =>
       handleFilesGhost(themeId, event);
     return {
       onItemMove: (event) => handleFilesMove(themeId, event),
-      onGhostInsert: handleGhost,
-      onGhostMove: handleGhost,
-      onGhostRemove: handleGhost,
+      onGhostChange: handleGhost,
     };
   }
 </script>
@@ -480,7 +478,7 @@
 
 {#snippet fileTree(
   theme: CustomizableThemeState,
-  fileList: RenderTree<CustomizableMockupFile>,
+  fileList: SortTree<CustomizableMockupFile>,
   containerId: string,
   folder: CustomizableMockupFile | null,
   itemId: string,
@@ -633,12 +631,10 @@
                             callbacks: {
                               onItemMove: (event) =>
                                 handleRowsMove(theme.id, event),
-                              onGhostInsert: (event) =>
+                              onGhostChange: (event) =>
                                 handleRowsGhost(theme.id, event),
-                              onGhostMove: (event) =>
-                                handleRowsGhost(theme.id, event),
-                              onGhostRemove: (event) =>
-                                handleRowsGhost(theme.id, event),
+
+
                             },
                             ...getCustomizableThemeConfig(theme.id),
                           }}
@@ -699,12 +695,10 @@
                             callbacks: {
                               onItemMove: (event) =>
                                 handleWordsMove(theme.id, event),
-                              onGhostInsert: (event) =>
+                              onGhostChange: (event) =>
                                 handleWordsGhost(theme.id, event),
-                              onGhostMove: (event) =>
-                                handleWordsGhost(theme.id, event),
-                              onGhostRemove: (event) =>
-                                handleWordsGhost(theme.id, event),
+
+
                             },
                             ...getCustomizableThemeConfig(theme.id),
                           }}
@@ -749,12 +743,10 @@
                             callbacks: {
                               onItemMove: (event) =>
                                 handleTasksMove(theme.id, event),
-                              onGhostInsert: (event) =>
+                              onGhostChange: (event) =>
                                 handleTasksGhost(theme.id, event),
-                              onGhostMove: (event) =>
-                                handleTasksGhost(theme.id, event),
-                              onGhostRemove: (event) =>
-                                handleTasksGhost(theme.id, event),
+
+
                             },
                             ...getCustomizableThemeConfig(theme.id),
                           }}
@@ -816,12 +808,10 @@
                             callbacks: {
                               onItemMove: (event) =>
                                 handleNestedMove(theme.id, event),
-                              onGhostInsert: (event) =>
+                              onGhostChange: (event) =>
                                 handleNestedGhost(theme.id, event),
-                              onGhostMove: (event) =>
-                                handleNestedGhost(theme.id, event),
-                              onGhostRemove: (event) =>
-                                handleNestedGhost(theme.id, event),
+
+
                             },
                             ...getCustomizableThemeConfig(theme.id),
                           }}
@@ -946,12 +936,10 @@
                               callbacks: {
                                 onItemMove: (event) =>
                                   handleFieldsMove(theme.id, event),
-                                onGhostInsert: (event) =>
+                                onGhostChange: (event) =>
                                   handleFieldsGhost(theme.id, event),
-                                onGhostMove: (event) =>
-                                  handleFieldsGhost(theme.id, event),
-                                onGhostRemove: (event) =>
-                                  handleFieldsGhost(theme.id, event),
+
+
                               },
                               ...getCustomizableThemeConfig(theme.id),
                             }}
@@ -1007,24 +995,14 @@
                                                   field.id,
                                                   event,
                                                 ),
-                                              onGhostInsert: (event) =>
+                                              onGhostChange: (event) =>
                                                 handleOptionsGhost(
                                                   theme.id,
                                                   field.id,
                                                   event,
                                                 ),
-                                              onGhostMove: (event) =>
-                                                handleOptionsGhost(
-                                                  theme.id,
-                                                  field.id,
-                                                  event,
-                                                ),
-                                              onGhostRemove: (event) =>
-                                                handleOptionsGhost(
-                                                  theme.id,
-                                                  field.id,
-                                                  event,
-                                                ),
+
+
                                             },
                                             ...getCustomizableThemeConfig(
                                               theme.id,

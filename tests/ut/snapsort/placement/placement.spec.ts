@@ -343,6 +343,30 @@ test("progressive placement uses the cross-axis line in wrapped rows", () => {
   ).toMatchObject({ container: row, index: 2 });
 });
 
+test("progressive placement inserts before the only collided retained item", () => {
+  const dragged = mockSnapSortItem("dragged", {
+    x: 0,
+    y: 0,
+    width: 140,
+    height: 40,
+  });
+  const container = mockSnapSortContainer(
+    "row",
+    { x: 0, y: 0, width: 500, height: 40 },
+    [
+      dragged,
+      mockSnapSortItem("a", { x: 150, y: 0, width: 100, height: 40 }),
+      mockSnapSortItem("b", { x: 260, y: 0, width: 20, height: 40 }),
+    ],
+    "row",
+  );
+  dragged.worldTransform = { x: 110, y: 0, scaleX: 1, scaleY: 1 };
+
+  expect(
+    determineProgressiveDropTarget(dragged as any, container as any),
+  ).toMatchObject({ container, index: 1 });
+});
+
 test("wraps a horizontal ghost when its trailing margin exceeds the content width", () => {
   const container = snapshotFixture<string>({
     value: "container",

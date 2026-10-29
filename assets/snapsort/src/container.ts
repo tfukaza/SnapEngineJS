@@ -31,9 +31,31 @@ export const defaultAnimations: ContainerAnimations = {
   move: { duration: 100, timing_function: "ease-out" },
 };
 
+/** Physical box positions used to align equally close insertion gaps. */
+export type InsertionAnchor =
+  | "top-left"
+  | "top"
+  | "top-right"
+  | "left"
+  | "center"
+  | "right"
+  | "bottom-left"
+  | "bottom"
+  | "bottom-right";
+
+/** Root-owned alignment policy; only the destination's cross axis participates. */
+export interface InsertionTargetingOptions {
+  /** Compare the pointer or the virtual dragged item's anchor. Default `"pointer"`. */
+  reference?: "pointer" | "item";
+  /** Anchor on adjacent items, and on the dragged item for item reference. Default `"top-left"`. */
+  anchor?: InsertionAnchor;
+}
+
 export interface ContainerConfig {
   /** Which built-in drop-target/lifecycle strategy pair to use for this tree. Default `"euclidean"`. */
   mode?: SortMode;
+  /** Insertion tie-breaking for this root's tree, read at each resolution. Nested settings are ignored. */
+  insertionTargeting?: InsertionTargetingOptions;
   /** Main layout direction. Default `"column"`. */
   direction?: "column" | "row";
   mainAxisAlign?: LayoutMainAxisAlign;
@@ -153,6 +175,7 @@ export class Container extends Item {
 
     this.#config = {
       mode: options?.mode ?? defaultConfig.mode,
+      insertionTargeting: options?.insertionTargeting,
       direction: options?.direction ?? defaultConfig.direction,
       mainAxisAlign: options?.mainAxisAlign,
       wrap: options?.wrap,

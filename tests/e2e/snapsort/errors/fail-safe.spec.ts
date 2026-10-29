@@ -19,7 +19,7 @@ async function verticalColumn(page: Page): Promise<Locator> {
   return cell.locator(".snapsort-container").first();
 }
 
-type FailureKind = "missing-ghost-remove" | "scheduled-move";
+type FailureKind = "missing-ghost-change" | "scheduled-move";
 
 /** Injects a callback fault without changing framework-owned DOM or collection state. */
 async function injectFailure(page: Page, kind: FailureKind): Promise<void> {
@@ -41,10 +41,10 @@ async function injectFailure(page: Page, kind: FailureKind): Promise<void> {
         (candidate) => candidate.element === element,
       );
       if (!container) throw new Error("Could not find the Vertical Column.");
-      if (kind === "missing-ghost-remove") {
+      if (kind === "missing-ghost-change") {
         container.callbacks = {
           ...container.callbacks,
-          onGhostRemove: undefined,
+          onGhostChange: undefined,
         };
         return;
       }
@@ -130,7 +130,7 @@ async function expectFreshSceneReorders(page: Page): Promise<void> {
 }
 
 for (const { kind, message } of [
-  { kind: "missing-ghost-remove", message: "callbacks.onGhostRemove" },
+  { kind: "missing-ghost-change", message: "callbacks.onGhostChange" },
   {
     kind: "scheduled-move",
     message: "intentional scheduled onItemMove failure",

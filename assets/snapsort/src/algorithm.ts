@@ -24,7 +24,11 @@ import {
   type VirtualInsertion,
 } from "@snap-engine/core/layout";
 import type { Item as ItemBase } from "./item";
-import type { Container } from "./container";
+import type {
+  Container,
+  InsertionAnchor,
+  InsertionTargetingOptions,
+} from "./container";
 import { indexSnapshotItems, type ItemSnapshot } from "./snapshot";
 import type { DragSessionController as DragSession } from "./drag/session";
 import {
@@ -37,6 +41,7 @@ import {
 import { buildItemLocation, buildItemRunEvent } from "./event-builders";
 import { projectItemRunMove } from "./internal/move-projection";
 import { findHoveredItem } from "./internal/item-hit-testing";
+import { selectProgressiveSlot } from "./internal/progressive-placement";
 
 const TAG_COLLISIONS = "drop-collisions";
 const TAG_CANDIDATES = "drop-candidates";
@@ -89,13 +94,16 @@ interface FlowCandidate extends CandidateGeometry {
    * one item is being dragged.
    */
   groupDistance: number;
+}
+
+interface ProgressiveDestination extends CandidateGeometry {
   lineDistance: number;
   placementDistance: number;
   placementContainsDragCenter: boolean;
 }
 
 interface InsertionCandidate extends CandidateGeometry {
-  virtualLeadingEdgeDistance: number | null;
+  crossAxisAlignmentDistance: number | null;
 }
 
 interface SwapCandidate {
@@ -455,30 +463,12 @@ function virtualLayoutRecursiveFromSnapshot(
   const containerProp = containerSnapshot.box;
   const contentSize = containerPlan.contentSize;
   const itemSnapshots = containerPlan.eligibleChildren;
-  const metrics = containerPlan.metrics;
   const flowPositions = layoutPlan.layoutPositions(
     containerSnapshot,
     startX,
     startY,
   ).itemPositions;
   const candidates: FlowCandidate[] = [];
-  const lineCrossStart =
-    (axes.cross === "x" ? startX : startY) + metrics.crossStart;
-  const fallbackLineCrossSize =
-    dragGhostH > 0 && axes.crossSize === "height" ? dragGhostH : dragGhostW;
-  const lineCrossStep = Math.max(
-    1,
-    (metrics.lineCrossSize || fallbackLineCrossSize || 1) + metrics.crossGap,
-  );
-  const dragCross = axes.cross === "x" ? dragCenterX : dragCenterY;
-  const lineIndexForCross = (cross: number) =>
-    Math.max(
-      0,
-      Math.floor(
-        (cross - lineCrossStart) / lineCrossStep + LINE_INDEX_ROUNDING_BIAS,
-      ),
-    );
-  const dragLineIndex = lineIndexForCross(dragCross);
 
   if (debugEnabled) {
     container.addDebugRect(
@@ -544,7 +534,6 @@ function virtualLayoutRecursiveFromSnapshot(
     const placementRect = rect;
     const candidateCenterX = rect.x + rect.width / 2;
     const candidateCenterY = rect.y + rect.height / 2;
-    const lineIndex = lineIndexForCross(rect[axes.cross]);
     return {
       target: { container, index },
       candidateCenterX,
@@ -559,16 +548,7 @@ function virtualLayoutRecursiveFromSnapshot(
             candidateCenterX - dragCenterX,
             candidateCenterY - dragCenterY,
           ),
-      lineDistance: Math.abs(lineIndex - dragLineIndex),
       placementRect,
-      placementDistance: distanceToRect(
-        { x: dragCenterX, y: dragCenterY },
-        placementRect,
-      ),
-      placementContainsDragCenter: pointIntersectsRect(
-        { x: dragCenterX, y: dragCenterY },
-        placementRect,
-      ),
     };
   };
 
@@ -707,13 +687,153 @@ function chooseEuclideanCandidate(
   return best;
 }
 
-/** Rank by visual line and slot containment before distance-based tie-breakers. */
-function chooseProgressiveCandidate(
-  candidates: FlowCandidate[],
+/**
+ * Propose one sequential slot per reachable destination from a ghost-free tree.
+ * Final local projections include each member separately; ancestor growth and
+ * currently rendered spacers never feed back into collision selection.
+ */
+function collectProgressiveDestinations(
+  item: ItemBase,
+  root: Container,
+  session: DragSession | null,
+): {
+  candidates: ProgressiveDestination[];
+  dragCenterX: number;
+  dragCenterY: number;
+} {
+  const rootSnapshot = requireDragSnapshot(root);
+  const members = session?.items ?? [item];
+  const memberSet = session?.itemSet ?? new Set(members);
+  const boxes = members.map(requireDragSnapshotBox);
+  const draggedRects = members.map((member, index) => ({
+    x: member.dragPositionX,
+    y: member.dragPositionY,
+    width: boxes[index].width,
+    height: boxes[index].height,
+  }));
+  const aimIndex = session ? members.indexOf(session.pressedItem) : 0;
+  const aimRect = draggedRects[aimIndex];
+  const center = {
+    x: aimRect.x + aimRect.width / 2,
+    y: aimRect.y + aimRect.height / 2,
+  };
+  const plan = createLayoutResolutionPlan(rootSnapshot, {
+    exclude: (node) => memberSet.has(node.value) || node.value.isGhost,
+    wrapTolerance: layoutWrapToleranceFor(root),
+  });
+  const candidates: ProgressiveDestination[] = [];
+
+  /** Visits child destinations at their shared ghost-free projected content origins. */
+  function visit(snapshot: Snapshot, startX: number, startY: number): void {
+    const container = snapshot.value;
+    if (!isContainerObject(container)) return;
+    const { eligibleChildren, axes, metrics } = plan.containerPlan(snapshot);
+    const baseline = plan.layoutPositions(snapshot, startX, startY);
+    const rects = eligibleChildren.map((child) => {
+      const position = baseline.itemPositions.get(child);
+      if (!position)
+        throw new Error("SnapSort: projected item has no position.");
+      return { ...position, ...plan.virtualDimensions(child) };
+    });
+    const eligibleSlots = new Set<number>();
+    if (eligibleChildren.length === 0) eligibleSlots.add(0);
+    for (let index = 0; index < eligibleChildren.length; index++) {
+      const child = eligibleChildren[index];
+      if (!child.locked || isContainerObject(child.value)) {
+        eligibleSlots.add(index);
+        eligibleSlots.add(index + 1);
+      }
+    }
+    const index = selectProgressiveSlot({
+      rects,
+      draggedRects,
+      center,
+      axes,
+      wrap: snapshot.wrap,
+      eligibleSlots,
+    });
+    if (index !== null) {
+      const insertions: VirtualInsertion<Snapshot>[] = boxes.map(
+        (box, offset) => ({
+          container: snapshot,
+          index: index + offset,
+          entry: { ...virtualEntrySizeFor(snapshot, box), margin: box.margin },
+        }),
+      );
+      const finalLayout = plan.layoutPositions(
+        snapshot,
+        startX,
+        startY,
+        insertions,
+      );
+      const placementRect = finalLayout.virtualRects.get(insertions[aimIndex]);
+      if (!placementRect)
+        throw new Error("SnapSort: projected ghost has no position.");
+      const candidateCenterX = placementRect.x + placementRect.width / 2;
+      const candidateCenterY = placementRect.y + placementRect.height / 2;
+      const crossStart =
+        (axes.cross === "x" ? startX : startY) + metrics.crossStart;
+      const lineStep = Math.max(
+        1,
+        (metrics.lineCrossSize || aimRect[axes.crossSize] || 1) +
+          metrics.crossGap,
+      );
+      const lineFor = (cross: number) =>
+        Math.max(
+          0,
+          Math.floor(
+            (cross - crossStart) / lineStep + LINE_INDEX_ROUNDING_BIAS,
+          ),
+        );
+      candidates.push({
+        target: { container, index },
+        candidateCenterX,
+        candidateCenterY,
+        distance: Math.hypot(
+          candidateCenterX - center.x,
+          candidateCenterY - center.y,
+        ),
+        placementRect,
+        lineDistance: Math.abs(
+          lineFor(placementRect[axes.cross]) - lineFor(center[axes.cross]),
+        ),
+        placementDistance: distanceToRect(center, placementRect),
+        placementContainsDragCenter: pointIntersectsRect(center, placementRect),
+      });
+    }
+
+    for (let index = 0; index < eligibleChildren.length; index++) {
+      const child = eligibleChildren[index];
+      if (!isContainerObject(child.value)) continue;
+      const childContent = contentRect({ ...child.box, ...rects[index] });
+      const childAxes = flowAxesForDirection(child.direction);
+      const reachable = draggedRects.some((dragRect) =>
+        rectsIntersect(
+          expandedChildHitRect(
+            childContent,
+            childAxes,
+            dragRect.width,
+            dragRect.height,
+          ),
+          dragRect,
+        ),
+      );
+      if (reachable) visit(child, childContent.x, childContent.y);
+    }
+  }
+
+  const origin = contentRect(rootSnapshot.box);
+  visit(rootSnapshot, origin.x, origin.y);
+  return { candidates, dragCenterX: center.x, dragCenterY: center.y };
+}
+
+/** Rank the single proposed slot from each destination without comparing local slots. */
+function chooseProgressiveDestination(
+  candidates: ProgressiveDestination[],
   dragCenterX: number,
   dragCenterY: number,
-): FlowCandidate | null {
-  let best: FlowCandidate | null = null;
+): ProgressiveDestination | null {
+  let best: ProgressiveDestination | null = null;
   for (const candidate of candidates) {
     if (!best) {
       best = candidate;
@@ -1035,25 +1155,49 @@ function insertionMainAxisDistance(
     : Math.abs(pointer.x - gap.x);
 }
 
-/** Break equal gap distances by the dragged rectangle's leading cross-axis edge. */
-function insertionVirtualLeadingEdgeDistance(
-  dragRect: Rect,
-  orientation: InsertionGapSegment["orientation"],
+const insertionAnchorFractions: Record<
+  InsertionAnchor,
+  { x: number; y: number }
+> = {
+  "top-left": { x: 0, y: 0 },
+  top: { x: 0.5, y: 0 },
+  "top-right": { x: 1, y: 0 },
+  left: { x: 0, y: 0.5 },
+  center: { x: 0.5, y: 0.5 },
+  right: { x: 1, y: 0.5 },
+  "bottom-left": { x: 0, y: 1 },
+  bottom: { x: 0.5, y: 1 },
+  "bottom-right": { x: 1, y: 1 },
+};
+
+/**
+ * Measure cross-axis alignment against the closest adjacent item anchor.
+ * Neighborless gaps retain traversal order; marker presentation is irrelevant.
+ */
+function insertionCrossAxisAlignmentDistance(
+  context: ResolutionContext,
+  axes: ReturnType<typeof flowAxesForDirection>,
+  targeting: InsertionTargetingOptions | undefined,
   previous: InsertionMarkerNeighbor | null,
   next: InsertionMarkerNeighbor | null,
 ): number | null {
-  const neighborRects: Readonly<Rect>[] = [];
-  if (previous) neighborRects.push(previous.rect);
-  if (next) neighborRects.push(next.rect);
-  if (neighborRects.length === 0) return null;
-  const leadingEdge = orientation === "horizontal" ? dragRect.x : dragRect.y;
-  return Math.min(
-    ...neighborRects.map((rect) => {
-      const neighborLeadingEdge =
-        orientation === "horizontal" ? rect.x : rect.y;
-      return Math.abs(leadingEdge - neighborLeadingEdge);
-    }),
-  );
+  if (!previous && !next) return null;
+  const fraction =
+    insertionAnchorFractions[targeting?.anchor ?? "top-left"][axes.cross];
+  let reference = context.pointer[axes.cross];
+  if (targeting?.reference === "item") {
+    reference =
+      context.dragRect[axes.cross] +
+      context.dragRect[axes.crossSize] * fraction;
+  }
+  let distance = Infinity;
+  for (const neighbor of [previous, next]) {
+    if (!neighbor) continue;
+    const anchor =
+      neighbor.rect[axes.cross] + neighbor.rect[axes.crossSize] * fraction;
+    distance = Math.min(distance, Math.abs(reference - anchor));
+  }
+  return distance;
 }
 
 /** Enumerate physical gaps while reporting their retained-item logical indices. */
@@ -1151,9 +1295,10 @@ function collectInsertionCandidates(
           candidateCenterX: center.x,
           candidateCenterY: center.y,
           distance: insertionMainAxisDistance(context.pointer, gap),
-          virtualLeadingEdgeDistance: insertionVirtualLeadingEdgeDistance(
-            context.dragRect,
-            gap.orientation,
+          crossAxisAlignmentDistance: insertionCrossAxisAlignmentDistance(
+            context,
+            flowAxesForDirection(containerSnapshot.direction),
+            root.config.insertionTargeting,
             previous,
             next,
           ),
@@ -1279,9 +1424,9 @@ function chooseInsertionCandidate(
 
     if (
       candidate.distance === best.distance &&
-      candidate.virtualLeadingEdgeDistance !== null &&
-      best.virtualLeadingEdgeDistance !== null &&
-      candidate.virtualLeadingEdgeDistance < best.virtualLeadingEdgeDistance
+      candidate.crossAxisAlignmentDistance !== null &&
+      best.crossAxisAlignmentDistance !== null &&
+      candidate.crossAxisAlignmentDistance < best.crossAxisAlignmentDistance
     ) {
       best = candidate;
     }
@@ -1471,19 +1616,15 @@ export function determineDropTarget(
   return best?.target ?? null;
 }
 
-/** Resolve a flow slot by visual line, containment, and stable distance tie-breakers. */
+/** Resolve the first legal sequential collision, falling back to whitespace flow order. */
 export function determineProgressiveDropTarget(
   item: ItemBase,
   root: Container,
   session: DragSession | null = null,
 ): ResolvedDropTarget | null {
   const debugEnabled = isDropDebugEnabled(root);
-  const { candidates, dragCenterX, dragCenterY } = collectDropCandidates(
-    item,
-    root,
-    session,
-    debugEnabled,
-  );
+  const { candidates, dragCenterX, dragCenterY } =
+    collectProgressiveDestinations(item, root, session);
   let context: ResolutionContext | null = null;
   const allowed = applyDropPolicy(
     candidates,
@@ -1494,7 +1635,7 @@ export function determineProgressiveDropTarget(
         resolutionPointer(item, session),
       )),
   );
-  const best = chooseProgressiveCandidate(allowed, dragCenterX, dragCenterY);
+  const best = chooseProgressiveDestination(allowed, dragCenterX, dragCenterY);
   if (debugEnabled) {
     drawCandidateDebug(root, item, allowed, best);
     debugDropTargetTree(root, item);

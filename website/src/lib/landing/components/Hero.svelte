@@ -4,11 +4,11 @@
   import { Engine } from "@snap-engine/core/svelte";
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
   import {
-    createRenderEntries,
-    createRenderTree,
-    reduceRenderTree,
+    createSortEntries,
+    createSortTree,
+    applySortChange,
     type ContainerCallbacks,
-    type GhostLifecycleEvent,
+    type GhostChangeEvent,
     type ItemMoveEvent,
   } from "@snap-engine/snapsort";
   import * as Tone from "tone";
@@ -16,8 +16,8 @@
   const recessedPadIndices = new Set([5, 6, 9, 10]);
   const padIndices = Array.from({ length: 16 }, (_, index) => index);
   let padOrder = $state.raw(
-    createRenderTree(
-      createRenderEntries(padIndices, (index) => `pad-${index}`),
+    createSortTree(
+      createSortEntries(padIndices, (index) => `pad-${index}`),
     ),
   );
   const waveShapes = ["sine", "triangle8", "square8", "sawtooth8"] as const;
@@ -133,11 +133,11 @@
   }
 
   function handlePadMove(event: ItemMoveEvent) {
-    padOrder = reduceRenderTree(padOrder, event);
+    padOrder = applySortChange(padOrder, event);
   }
 
-  function handlePadGhost(event: GhostLifecycleEvent) {
-    padOrder = reduceRenderTree(padOrder, event);
+  function handlePadGhost(event: GhostChangeEvent) {
+    padOrder = applySortChange(padOrder, event);
   }
 
   function handlePadPointerDown() {
@@ -151,9 +151,7 @@
   const padCallbacks = {
     onDragStart: handlePadDragStart,
     onItemMove: handlePadMove,
-    onGhostInsert: handlePadGhost,
-    onGhostMove: handlePadGhost,
-    onGhostRemove: handlePadGhost,
+    onGhostChange: handlePadGhost,
   } satisfies ContainerCallbacks;
 
   function handlePadClick(index: number) {

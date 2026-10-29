@@ -3,16 +3,16 @@
   import { Engine } from "@snap-engine/core/svelte";
   import type { Engine as SnapEngine } from "@snap-engine/core";
   import {
-    createRenderEntries,
-    createRenderEntry,
-    createRenderTree,
+    createSortEntries,
+    createSortEntry,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
     type ContainerCallbacks,
     type DragEndEvent,
     type DropTargetChangeEvent,
-    type RenderTree,
-    type RenderTreeEvent,
+    type SortTree,
+    type SortChange,
   } from "@snap-engine/snapsort";
   import { prioritizeIntersectingContainer, rejectDrop } from "@snap-engine/snapsort/callbacks";
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
@@ -28,12 +28,12 @@
   let engine: SnapEngine | null = $state(createSingleDragEngine());
   let hovered = $state(false);
   let tasks = $state.raw(
-    createRenderTree<TrashValue>([
-      createRenderEntry(
+    createSortTree<TrashValue>([
+      createSortEntry(
         { zone: "list" },
         "trash-zone-list",
-        createRenderTree(
-          createRenderEntries<TrashValue>(
+        createSortTree(
+          createSortEntries<TrashValue>(
             [
               { id: "trash-task-1", text: "Reply to design feedback" },
               { id: "trash-task-2", text: "Archive last sprint's board" },
@@ -45,7 +45,7 @@
           ),
         ),
       ),
-      createRenderEntry({ zone: "bin" }, "trash-zone-bin", createRenderTree()),
+      createSortEntry({ zone: "bin" }, "trash-zone-bin", createSortTree()),
     ]),
   );
 
@@ -54,8 +54,8 @@
     event.session.dropEffect = hovered ? "none" : "move";
   }
 
-  function handleRenderEvent(event: RenderTreeEvent) {
-    tasks = reduceRenderTree(tasks, event);
+  function handleRenderEvent(event: SortChange) {
+    tasks = applySortChange(tasks, event);
   }
 
   function removeItems(itemIds: readonly string[]) {
@@ -87,9 +87,7 @@
 
   const callbacks = {
     onItemMove: handleRenderEvent,
-    onGhostInsert: handleRenderEvent,
-    onGhostMove: handleRenderEvent,
-    onGhostRemove: handleRenderEvent,
+    onGhostChange: handleRenderEvent,
     getDropPriority: rejectDrop,
     onDropTargetChange: handleDropTargetChange,
     onDragEnd: handleDragEnd,

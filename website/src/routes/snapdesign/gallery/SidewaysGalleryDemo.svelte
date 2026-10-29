@@ -6,15 +6,15 @@
   import spadesUrl from "$lib/assets/gallery/playing-cards/spades.svg?url";
   import type { Engine } from "@snap-engine/core";
   import {
-    createRenderEntries,
-    createRenderTree,
+    createSortEntries,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
   } from "@snap-engine/snapsort";
   import type {
     Container as SnapSortContainer,
     ContainerCallbacks,
-    RenderTreeEvent,
+    SortChange,
   } from "@snap-engine/snapsort";
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
   import { getContext, onMount, untrack } from "svelte";
@@ -96,8 +96,8 @@
   const galleryEngine = requireGalleryEngine();
 
   function createSidewaysTree() {
-    return createRenderTree(
-      createRenderEntries(
+    return createSortTree(
+      createSortEntries(
         SIDEWAYS_CARDS.map((card) => ({ ...card })),
         (card) => card.id,
       ),
@@ -140,16 +140,14 @@
     prefersReducedMotion ? "reduced" : sidewaysPhase,
   );
 
-  function applySidewaysEvent(event: RenderTreeEvent) {
-    sideways = reduceRenderTree(sideways, event);
+  function applySidewaysEvent(event: SortChange) {
+    sideways = applySortChange(sideways, event);
   }
 
   const sidewaysCallbacks = {
     onItemMove: applySidewaysEvent,
     onItemRemove: applySidewaysEvent,
-    onGhostInsert: applySidewaysEvent,
-    onGhostMove: applySidewaysEvent,
-    onGhostRemove: applySidewaysEvent,
+    onGhostChange: applySidewaysEvent,
     onDropTargetChange(event) {
       lastDropTargetIndex =
         event.current?.container === sidewaysContainer

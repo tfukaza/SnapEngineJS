@@ -87,9 +87,7 @@ test("reconciliation preserves an elementless framework ghost's logical slot", (
     const root = mountRoot(harness, "root", {
       adapter: { callbacks: {}, commit: (mutation) => mutation() },
       callbacks: {
-        onGhostInsert() {},
-        onGhostMove() {},
-        onGhostRemove() {},
+        onGhostChange() {},
       },
     });
     const first = mountItem(harness, root, "first");

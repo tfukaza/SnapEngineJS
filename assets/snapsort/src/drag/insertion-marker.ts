@@ -9,9 +9,7 @@ import {
 import type { DragLocation } from "../events";
 import type { GhostStatePlacement } from "../events";
 import {
-  assertCanFireGhostInsert,
-  assertCanFireGhostMove,
-  assertCanFireGhostRemove,
+  assertCanFireGhostChange,
   assertCanFireItemMove,
   fireGhostInsert,
   fireGhostMove,
@@ -71,9 +69,7 @@ async function syncInsertionPlacement(
   if (session.dropEffect !== "none") {
     assertCanFireItemMove(container);
   }
-  assertCanFireGhostInsert(container);
-  assertCanFireGhostMove(container);
-  assertCanFireGhostRemove(container);
+  assertCanFireGhostChange(container);
 
   const firstRect = ghostItem ? consumeStagedVisualRect(ghostItem) : null;
   const markerPlacement = {
@@ -180,7 +176,7 @@ function drop(session: DragSession): void {
 
   session.pressedItem.schedule(
     async () => {
-      const commitTarget = session.canceled ? null : session.pendingPlacement;
+      const commitTarget = session.cancelled ? null : session.pendingPlacement;
 
       if (session.dragVisual === "item") await stopDragVisual(session);
       await clearInsertionPlacement(session);
@@ -326,8 +322,7 @@ export class InsertionMarkerLifecycle implements DragLifecycleStrategy {
     if (session.dropEffect !== "none") {
       assertCanFireItemMove(source.container);
     }
-    assertCanFireGhostInsert(source.container);
-    assertCanFireGhostRemove(source.container);
+    assertCanFireGhostChange(source.container);
     validateDragVisual(session);
   }
 

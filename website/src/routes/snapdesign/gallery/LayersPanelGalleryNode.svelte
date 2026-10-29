@@ -19,7 +19,7 @@
 </script>
 
 <script lang="ts">
-  import type { ContainerCallbacks, RenderEntry } from "@snap-engine/snapsort";
+  import type { ContainerCallbacks, SortEntry } from "@snap-engine/snapsort";
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
   import InsertionTreeMarker from "$lib/components/docs/placement-modes/InsertionTreeMarker.svelte";
   import LayersPanelGalleryNode from "./LayersPanelGalleryNode.svelte";
@@ -33,7 +33,7 @@
     onToggleGroup,
     onSelectNode,
   }: {
-    entry: Extract<RenderEntry<LayersPanelNodeData>, { isGhost: false }>;
+    entry: Extract<SortEntry<LayersPanelNodeData>, { isGhost: false }>;
     depth?: number;
     callbacks: Pick<
       ContainerCallbacks,

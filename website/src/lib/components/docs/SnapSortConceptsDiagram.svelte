@@ -1,14 +1,14 @@
 <script lang="ts">
   import { Engine } from "@snap-engine/core/svelte";
   import {
-    createRenderEntries,
-    createRenderEntry,
-    createRenderTree,
+    createSortEntries,
+    createSortEntry,
+    createSortTree,
     defaultAnimations,
-    reduceRenderTree,
+    applySortChange,
     type ContainerCallbacks,
     type DropPriorityEvent,
-    type GhostLifecycleEvent,
+    type GhostChangeEvent,
     type ItemMoveEvent,
   } from "@snap-engine/snapsort";
   import { rejectDrop } from "@snap-engine/snapsort/callbacks";
@@ -20,14 +20,14 @@
   type DiagramEntry = DiagramItem | DiagramContainer;
 
   let diagram = $state.raw(
-    createRenderTree<DiagramEntry>([
-      createRenderEntry({ id: "2", kind: "item" }, "2"),
-      createRenderEntry({ id: "3", kind: "item" }, "3"),
-      createRenderEntry(
+    createSortTree<DiagramEntry>([
+      createSortEntry({ id: "2", kind: "item" }, "2"),
+      createSortEntry({ id: "3", kind: "item" }, "3"),
+      createSortEntry(
         { id: "4", kind: "container" },
         "4",
-        createRenderTree(
-          createRenderEntries<DiagramEntry>(
+        createSortTree(
+          createSortEntries<DiagramEntry>(
             [
               { id: "5", kind: "item" },
               { id: "6", kind: "item" },
@@ -40,11 +40,11 @@
   );
 
   function handleMove(event: ItemMoveEvent) {
-    diagram = reduceRenderTree(diagram, event);
+    diagram = applySortChange(diagram, event);
   }
 
-  function handleGhost(event: GhostLifecycleEvent) {
-    diagram = reduceRenderTree(diagram, event);
+  function handleGhost(event: GhostChangeEvent) {
+    diagram = applySortChange(diagram, event);
   }
 
   function getDropPriority(event: DropPriorityEvent) {
@@ -56,9 +56,7 @@
 
   const callbacks = {
     onItemMove: handleMove,
-    onGhostInsert: handleGhost,
-    onGhostMove: handleGhost,
-    onGhostRemove: handleGhost,
+    onGhostChange: handleGhost,
     getDropPriority,
   } satisfies ContainerCallbacks;
 </script>
