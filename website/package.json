@@ -10,7 +10,9 @@
   },
   "scripts": {
     "dev": "vite dev --host",
-    "build": "vite build",
+    "build": "bun run ascii:check && vite build",
+    "ascii:generate": "node scripts/generate-framework-art.mjs",
+    "ascii:check": "node scripts/generate-framework-art.mjs --check",
     "preview": "vite preview",
     "prepare": "svelte-kit sync || echo ''",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
@@ -20,9 +22,10 @@
     "@sveltejs/adapter-auto": "^6.0.0",
     "@sveltejs/kit": "^2.16.0",
     "@sveltejs/vite-plugin-svelte": "^5.0.0",
+    "@types/three": "0.186.0",
     "github-slugger": "^2.0.0",
-    "mdsvex": "^0.12.6",
     "mdast-util-to-hast": "^13.2.1",
+    "mdsvex": "^0.12.6",
     "sass": "npm:sass-embedded@^1.89.2",
     "shiki": "^3.21.0",
     "svelte": "^5.0.0",
@@ -34,6 +37,7 @@
     "geist": "^1.7.0",
     "highlight.js": "^11.11.1",
     "svhighlight": "^0.7.1",
+    "three": "0.186.1",
     "tone": "^15.1.22",
     "unist-util-visit": "^5.1.0"
   }

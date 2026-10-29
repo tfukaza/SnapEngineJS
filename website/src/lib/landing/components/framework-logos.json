@@ -1,0 +1,29 @@
+{
+  "options": {
+    "rows": 64,
+    "width": 168,
+    "aspectRatio": 1,
+    "colorMode": "monochrome",
+    "inkColor": "#000",
+    "backgroundColor": "#f6f6f6",
+    "keyTolerance": 24,
+    "dither": "ordered"
+  },
+  "logos": [
+    {
+      "name": "TypeScript",
+      "src": "/typescript.svg",
+      "model": "/models/framework/typescript.glb"
+    },
+    {
+      "name": "React",
+      "src": "/icon/react.svg",
+      "model": "/models/framework/react.glb"
+    },
+    {
+      "name": "Svelte",
+      "src": "/icon/svelte.svg",
+      "model": "/models/framework/svelte.glb"
+    }
+  ]
+}
