@@ -23,7 +23,7 @@
     // WRITE_3, because the line paints (and resolves its anchors) at WRITE_2 —
     // scheduling earlier would read last frame's geometry.
     return line.onGeometryInvalidated(() =>
-      line.schedule(place, { stage: "WRITE_3", queueId: `${line.id}-label` }),
+      line.schedule(place, { stage: "WRITE_3", taskId: `${line.id}-label` }),
     );
   });
 </script>

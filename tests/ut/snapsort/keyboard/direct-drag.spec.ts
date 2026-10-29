@@ -23,11 +23,11 @@ test("KeyboardDragController owns and releases the root key callback", () => {
 
     root.event.global.keyDown = null;
     const controller = new KeyboardDragController(root);
-    expect(root.event.hasGlobalCallback("keyDown")).toBe(true);
+    expect(root.event.global.keyDown).toBeFunction();
 
     controller.destroy();
     controller.destroy();
-    expect(root.event.hasGlobalCallback("keyDown")).toBe(false);
+    expect(root.event.global.keyDown).toBeNull();
   } finally {
     harness.cleanup();
   }

@@ -2,7 +2,6 @@
   import {
     getContext,
     onMount,
-    setContext,
     type Snippet,
     untrack,
   } from "svelte";
@@ -49,7 +48,6 @@
     edgePan?: CameraEdgePanConfig;
     /** Options forwarded to the underlying Camera, e.g. zoomBounds and contentBounds. */
     cameraConfig?: CameraConfig;
-    cameraControl?: CameraControlObject | null;
   };
 
   let {
@@ -69,7 +67,6 @@
     pointer = undefined,
     edgePan = undefined,
     cameraConfig,
-    cameraControl = $bindable<CameraControlObject | null>(null),
     style = "",
     ...divProps
   }: CameraProps = $props();
@@ -81,7 +78,6 @@
     );
   }
 
-  const ownsCameraControl = cameraControl == null;
   const initialConfig = untrack(() => ({
     panLock,
     zoomLock,
@@ -97,11 +93,10 @@
     camera: { ...cameraConfig },
   }));
   const initialTransform = CoreCamera.initialTransform(initialConfig.camera);
-  const suppliedCamera = cameraControl;
   let cameraControlInstance = $state.raw<CameraControlObject | null>(null);
 
   const control =
-    suppliedCamera ?? new CameraControlObject(engine, initialConfig);
+    new CameraControlObject(engine, initialConfig);
   const runtimeParent = getRuntimeParent();
   let releaseBinding: (() => void) | undefined;
 
@@ -111,29 +106,22 @@
       control,
       runtimeParent,
       () => {
-        if (control.engine !== engine)
-          throw new Error(
-            "The injected CameraControl belongs to another Engine.",
-          );
         control.element = cameraControlElement!;
         control.hydrate();
         cameraControlInstance = control;
-        cameraControl = control;
 
         return () => {
           cameraControlInstance = null;
-          cameraControl = null;
           control.detachElement();
         };
       },
-      ownsCameraControl,
+      true,
       cameraControlElement,
     );
     return () => {
       releaseBinding?.();
     };
   }
-  setContext("cameraControl", control);
   provideRuntimeParent(control);
 
   let cameraControlElement: HTMLDivElement | null = null;
@@ -163,7 +151,6 @@
   // Bounds often depend on measured layout, so keep applying them as they change.
   $effect(() => {
     if (!cameraConfig || !cameraControlInstance) return;
-    cameraControlInstance.setCameraConfig(cameraConfig);
   });
 
   onMount(() => {

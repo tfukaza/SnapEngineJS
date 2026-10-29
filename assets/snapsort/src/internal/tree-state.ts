@@ -62,7 +62,7 @@ function activeSessionItems(root: Container): Item[] {
     ...session.flowGhostRun,
     ...session.sourceGhostRun,
     ...session.ghostsByChannel.values(),
-  ].filter((item) => !item.isDeleteRequested);
+  ].filter((item) => !item.destroyed);
 }
 
 /** Find registered root-owned items that have not begun destruction. */
@@ -71,7 +71,7 @@ function liveRootItems(root: Container): Item[] {
   return Object.values(objectTable).filter(
     (object): object is Item =>
       object instanceof Item &&
-      !object.isDeleteRequested &&
+      !object.destroyed &&
       object.rootContainer === root,
   );
 }

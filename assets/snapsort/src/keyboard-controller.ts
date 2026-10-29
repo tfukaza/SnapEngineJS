@@ -1,4 +1,4 @@
-import type { keyDownProp } from "@snap-engine/core";
+import type { KeyDownEventPayload } from "@snap-engine/core";
 import type { Container } from "./container";
 import { Item } from "./item";
 import type { DragSessionController } from "./drag/session";
@@ -78,18 +78,18 @@ export class KeyboardDragController {
   readonly root: Container;
   readonly #bindings: ResolvedKeyboardDragBindings;
 
-  #installedCallback: ((prop: keyDownProp) => void) | null = null;
+  #installedCallback: ((prop: KeyDownEventPayload) => void) | null = null;
   #startedSession: DragSessionController | null = null;
   #destroyed = false;
 
   /** Install the root's sole global key handler after validating live independent ownership. */
   constructor(root: Container, options: KeyboardDragControllerOptions = {}) {
-    if (root.rootContainer !== root || root.isDeleteRequested) {
+    if (root.rootContainer !== root || root.destroyed) {
       throw new Error(
         "KeyboardDragController: root must be a live SnapSort root container.",
       );
     }
-    if (root.event.hasGlobalCallback("keyDown")) {
+    if (root.event.global.keyDown !== null) {
       throw new Error(
         "KeyboardDragController: the root keyDown callback is already in use.",
       );
@@ -98,7 +98,7 @@ export class KeyboardDragController {
     this.root = root;
     this.#bindings = resolveBindings(options.bindings);
     root.event.global.keyDown = this.#onKeyDown;
-    this.#installedCallback = root.event.globalCallback("keyDown");
+    this.#installedCallback = root.event.global.keyDown;
   }
 
   /** Cancel the session started by this controller and remove only its own key handler. */
@@ -122,7 +122,7 @@ export class KeyboardDragController {
 
     if (
       this.#installedCallback &&
-      this.root.event.globalCallback("keyDown") === this.#installedCallback
+      this.root.event.global.keyDown === this.#installedCallback
     ) {
       this.root.event.global.keyDown = null;
     }
@@ -132,7 +132,7 @@ export class KeyboardDragController {
   }
 
   /** Accept focus on an item's registered input element within this controller's root. */
-  #focusedItem(prop: keyDownProp): Item | null {
+  #focusedItem(prop: KeyDownEventPayload): Item | null {
     const focusedObject = prop.focusedObject;
 
     if (
@@ -150,7 +150,7 @@ export class KeyboardDragController {
    * Route unmodified keys from the focused item; Tab cancels direct input while
    * allowing native focus navigation to continue without restoration.
    */
-  #onKeyDown = (prop: keyDownProp): void => {
+  #onKeyDown = (prop: KeyDownEventPayload): void => {
     if (
       this.#destroyed ||
       prop.event.defaultPrevented ||

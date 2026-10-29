@@ -1,7 +1,7 @@
 import { AdoptedItems } from "./AdoptedItems";
 import type { SsrFixtureOptions } from "../../../shared/ssr-fixture";
-import type { CameraControl } from "@snap-engine/snapzap";
-import { StrictMode, useRef, useState } from "react";
+import { CameraControl } from "@snap-engine/snapzap";
+import { StrictMode, useEffect, useRef, useState } from "react";
 import type { ControlledGraphHandle } from "@snap-engine/snapline";
 import type { Engine as CoreEngine } from "@snap-engine/core";
 import { Engine } from "@snap-engine/core/react";
@@ -32,6 +32,10 @@ export function Fixture({
   const [height, setHeight] = useState(600);
   const engine = useRef<CoreEngine>(null);
   const graph = useRef<ControlledGraphHandle>(null);
+  const [activeEngine, setActiveEngine] = useState<CoreEngine | null>(null);
+  useEffect(() => activeEngine?.query.subscribe(CameraControl, objects => {
+    setCameraControl(objects[0] ?? null);
+  }), [activeEngine]);
   const [version, setVersion] = useState(0);
   return (
     <StrictMode>
@@ -93,11 +97,11 @@ export function Fixture({
       </button>
       <Engine
         ssr={ssr}
-        ref={engine}
+        ref={value => { engine.current = value; setActiveEngine(value); }}
         autoHydrate={autoHydrate}
         style={{ height, display: hidden ? "none" : "block" }}
       >
-        <Camera ref={setCameraControl} cameraConfig={currentCameraConfig}>
+        <Camera cameraConfig={currentCameraConfig}>
           <span
             id="world-origin"
             style={{

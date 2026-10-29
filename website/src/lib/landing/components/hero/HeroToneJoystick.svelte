@@ -2,7 +2,7 @@
   import { drag } from "@snap-engine/core/gestures";
   import { getContext, onDestroy, onMount } from "svelte";
   import { ElementObject } from "@snap-engine/core";
-  import type { Engine, dragEndProp, dragProp, dragStartProp } from "@snap-engine/core";
+  import type { Engine, DragEndEventPayload, DragEventPayload, DragStartEventPayload } from "@snap-engine/core";
 
   let {
     x = $bindable(0.5),
@@ -88,7 +88,7 @@
         knobObject.worldTransform = { x: left, y: top };
         knobObject.writeTransform();
       },
-      { stage: "WRITE_2", queueId: "hero-tone-joystick-position" },
+      { stage: "WRITE_2", taskId: "hero-tone-joystick-position" },
     );
   }
 
@@ -105,7 +105,7 @@
         knobHeight = knobRect.height;
         callback?.();
       },
-      { stage: "READ_1", queueId: "hero-tone-joystick-read" },
+      { stage: "READ_1", taskId: "hero-tone-joystick-read" },
     );
   }
 
@@ -124,7 +124,7 @@
     readBounds(queueKnobPosition);
 
     releaseGestures = engine.input.acquire(drag());
-    knobObject.event.input.dragStart = (prop: dragStartProp) => {
+    knobObject.event.input.dragStart = (prop: DragStartEventPayload) => {
       if (!knobObject) return;
 
       // Claim the pointer while dragging (auto-releases at gesture end).
@@ -135,7 +135,7 @@
       readBounds();
     };
 
-    knobObject.event.input.drag = (prop: dragProp) => {
+    knobObject.event.input.drag = (prop: DragEventPayload) => {
       if (!knobObject) return;
 
       const { left, top } = constrainedPosition(
@@ -146,12 +146,12 @@
       knobObject.worldTransform = { x: left, y: top };
       knobObject.schedule(() => knobObject?.writeTransform(), {
         stage: "WRITE_2",
-        queueId: `${knobObject.id}-transform`,
+        taskId: `${knobObject.id}-transform`,
       });
       updateValueFromPosition(left, top);
     };
 
-    knobObject.event.input.dragEnd = (_: dragEndProp) => {
+    knobObject.event.input.dragEnd = (_: DragEndEventPayload) => {
       isDragging = false;
     };
   });

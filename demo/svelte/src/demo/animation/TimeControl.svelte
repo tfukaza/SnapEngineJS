@@ -6,7 +6,7 @@
   import type {Engine} from "@snap-engine/core";
   import { getContext, onMount, onDestroy } from "svelte";
   import { ElementObject } from "@snap-engine/core";
-  import { AnimationObject, SequenceObject } from "@snap-engine/core/animation";
+  import { AnimationObject, AnimationGroup } from "@snap-engine/core/animation";
   import Exhibit from "./Exhibit.svelte";
   import type { ExhibitProps } from "./Exhibit.svelte";
   
@@ -59,7 +59,7 @@ object.hydrate();
       persist: true,
     },
   );
-    const sequence = new SequenceObject();
+    const sequence = new AnimationGroup();
     sequence.add(sequence_1);
     sequence.add(sequence_2);
     object.addAnimation(sequence);

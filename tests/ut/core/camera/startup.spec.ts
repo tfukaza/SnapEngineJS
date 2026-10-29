@@ -10,10 +10,10 @@ test("center initialization waits for size, respects zoom, and is consumed once"
       initialOrigin: "center",
       zoomBounds: { min: 0.2, max: 0.5 },
     });
-    camera.containerDom = engine.containerElement;
-    expect(camera.canvasStyle).toBe("translate(50%, 50%) scale(0.5)");
-    camera.setConfig({ initialOrigin: "top-left" });
-    camera.updateCameraProperty({
+    camera.containerElement = engine.containerElement;
+    expect(camera.transformStyle).toBe("translate(50%, 50%) scale(0.5)");
+    camera.config = { initialOrigin: "top-left" };
+    camera.updateViewportBounds({
       x: 0,
       y: 0,
       left: 0,
@@ -24,11 +24,11 @@ test("center initialization waits for size, respects zoom, and is consumed once"
       height: 600,
     });
     expect(camera.getCameraFromWorld(0, 0)).toEqual([400, 300]);
-    expect(camera.getCameraCenterPosition()).toEqual({ x: 0, y: 0 });
-    camera.setCameraCenterPosition(100, 50);
+    expect(camera.worldCenter).toEqual({ x: 0, y: 0 });
+    camera.worldCenter = { x: 100, y: 50 };
     expect(camera.getCameraFromWorld(100, 50)).toEqual([400, 300]);
-    expect(camera.getCameraCenterPosition()).toEqual({ x: 100, y: 50 });
-    camera.updateCameraProperty({
+    expect(camera.worldCenter).toEqual({ x: 100, y: 50 });
+    camera.updateViewportBounds({
       x: 0,
       y: 0,
       left: 0,
@@ -52,8 +52,8 @@ test("startup origin yields to explicit camera bounds", () => {
       initialOrigin: "center",
       panBounds: { left: -100, top: -50, right: null, bottom: null },
     });
-    camera.containerDom = engine.containerElement;
-    camera.updateCameraProperty({
+    camera.containerElement = engine.containerElement;
+    camera.updateViewportBounds({
       x: 0,
       y: 0,
       left: 0,
@@ -64,6 +64,27 @@ test("startup origin yields to explicit camera bounds", () => {
       height: 600,
     });
     expect(camera.getCameraFromWorld(0, 0)).toEqual([100, 50]);
+  } finally {
+    environment.cleanup();
+  }
+});
+
+test("camera config assignment merges options and immediately clamps position and zoom", () => {
+  const environment = createEngineEnvironment();
+  try {
+    const camera = new Camera(environment.createEngine(), {
+      enablePan: false,
+      zoomBounds: { min: 0.2, max: 2 },
+    });
+    camera.worldPosition = { x: 500, y: -500 };
+    camera.config = {
+      zoomBounds: { min: 0.2, max: 0.5 },
+      panBounds: { left: -100, right: 100, top: -50, bottom: 50 },
+    };
+    expect(camera.config.enablePan).toBe(false);
+    expect(camera.zoom).toBe(0.5);
+    expect(camera.worldPosition).toEqual({ x: 100, y: -50 });
+    expect(camera.getCameraFromWorld(100, -50)).toEqual([0, 0]);
   } finally {
     environment.cleanup();
   }

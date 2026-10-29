@@ -139,7 +139,7 @@
       dotIdByCollider.set(collider.id, dot.id);
     }
 
-    targetCollider.event.collider.onBeginContact = (_, other) => {
+    targetCollider.event.collider.contactStarted = (_, other) => {
       const dotId = getDotId(other);
       if (dotId == null) {
         return;
@@ -148,7 +148,7 @@
       contactEvents += 1;
       setActiveDot(dotId, true);
     };
-    targetCollider.event.collider.onEndContact = (_, other) => {
+    targetCollider.event.collider.contactEnded = (_, other) => {
       const dotId = getDotId(other);
       if (dotId == null) {
         return;

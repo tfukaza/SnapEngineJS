@@ -69,7 +69,7 @@ test("failed asset activation rolls back acquired resources before a replacement
     expect(() => failed.hydrate()).toThrow("activation failed");
     expect(failed.hydrated).toBe(false);
     expect(query(engine).node("same")).toBeNull();
-    expect(engine.getObject(failed.id)).toBeNull();
+    expect(engine.query.get(NodeMirror, failed.id)).toBeNull();
     expect(engine.collisionEngine!.queryPoint({ x: 20, y: 20 })).toEqual([]);
     const replacement = new NodeMirror(engine, null, { id: "same" });
     replacement.setSizeState(100, 80);

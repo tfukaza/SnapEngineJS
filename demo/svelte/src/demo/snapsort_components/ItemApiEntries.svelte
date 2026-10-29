@@ -39,13 +39,13 @@
   function inspect() {
     report = JSON.stringify({
       adoptedBound: adoptedBinding === adoptedItem && adoptedItem.element !== null,
-      adoptedDestroyed: adoptedItem.isDeleteRequested,
+      adoptedDestroyed: adoptedItem.destroyed,
       adoptedDetached: adoptedItem.element === null,
       adoptedMetadata: adoptedItem.metadata.origin,
       adoptedParent: adoptedItem.parent === container,
       adoptedSelected: adoptedItem.selected,
       generatedBound: generatedItem !== null && generatedItem.element !== null,
-      generatedDestroyed: retainedGenerated?.isDeleteRequested ?? false,
+      generatedDestroyed: retainedGenerated?.destroyed ?? false,
       generatedMetadata: retainedGenerated?.metadata.version ?? null,
       generatedParent: generatedItem?.parent === container,
       nativeClicks,

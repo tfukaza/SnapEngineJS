@@ -1,5 +1,5 @@
 import { freezePoint } from "@snap-engine/core/geometry";
-import type { dragEndProp, dragProp, dragStartProp } from "@snap-engine/core";
+import type { DragEndEventPayload, DragEventPayload, DragStartEventPayload } from "@snap-engine/core";
 import type { ResolvedDropTarget } from "../algorithm";
 import type { DragSessionController } from "./session";
 
@@ -14,7 +14,7 @@ export class PointerDragController {
   #applyingScheduledMove = false;
 
   /** Capture one pointer's immutable starting world coordinates for this session. */
-  constructor(session: DragSessionController, prop: dragStartProp) {
+  constructor(session: DragSessionController, prop: DragStartEventPayload) {
     this.#session = session;
     this.pointerId = prop.pointerId;
     this.start = freezePoint(prop.start);
@@ -38,7 +38,7 @@ export class PointerDragController {
   }
 
   /** Capture an owning pointer's world position; unrelated pointer input is ignored. */
-  updatePointer(prop: dragProp): boolean {
+  updatePointer(prop: DragEventPayload): boolean {
     if (!this.ownsPointer(prop.pointerId)) {
       return false;
     }
@@ -51,12 +51,12 @@ export class PointerDragController {
    * Coalesce placement preparation in READ_1 and representation updates in WRITE_1.
    * A successful release may still apply its queued final move before the drop commits.
    */
-  move(prop: dragProp): void {
+  move(prop: DragEventPayload): void {
     if (!this.ownsPointer(prop.pointerId)) return;
 
     const session = this.#session;
     const item = session.primaryItem;
-    const queueId = `drag-${item.id}`;
+    const taskId = `drag-${item.id}`;
 
     item.schedule(
       () => {
@@ -76,7 +76,7 @@ export class PointerDragController {
           if (!completed) session.scheduleErrorFinalizer();
         }
       },
-      { stage: "READ_1", queueId: `${queueId}-read` },
+      { stage: "READ_1", taskId: `${taskId}-read` },
     );
 
     item.schedule(
@@ -101,21 +101,21 @@ export class PointerDragController {
           if (!completed) session.scheduleErrorFinalizer();
         }
       },
-      { stage: "WRITE_1", queueId },
+      { stage: "WRITE_1", taskId },
     );
 
-    session.root.queueReadTree("READ_2", queueId);
+    session.root.queueReadTree("READ_2", taskId);
   }
 
   /**
    * End only the owning pointer stream, canceling pending or canceled gestures
    * and beginning a single drop for an active release.
    */
-  end(prop: dragEndProp): void {
+  end(prop: DragEndEventPayload): void {
     if (!this.ownsPointer(prop.pointerId)) return;
 
     const session = this.#session;
-    if (prop.cancelled || session.phase === "pending") {
+    if (prop.canceled || session.phase === "pending") {
       session.cancel();
       return;
     }
@@ -129,7 +129,7 @@ export class PointerDragController {
     const session = this.#session;
     return (
       session.phase === "active" ||
-      (session.phase === "dropping" && !session.cancelled)
+      (session.phase === "dropping" && !session.canceled)
     );
   }
 }

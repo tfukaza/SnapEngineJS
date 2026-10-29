@@ -26,7 +26,7 @@ export type GeometryWriter<T> = (geometry: Readonly<T>) => void;
  * frame — synchronously during input dispatch, before anything is queued.
  *
  * It carries no geometry on purpose. The subscriber schedules its own task at
- * the stage it wants (`schedule(cb, { stage, queueId })`) and reads the
+ * the stage it wants (`schedule(cb, { stage, taskId })`) and reads the
  * object's `geometrySnapshot()` there, rather than having core pick a write
  * phase on its behalf.
  */

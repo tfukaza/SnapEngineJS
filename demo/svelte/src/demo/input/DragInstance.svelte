@@ -6,15 +6,15 @@
     import type {Engine} from "@snap-engine/core";
     import {ElementObject, BaseObject} from "@snap-engine/core";
     import type {
-        dragProp,
-        dragStartProp,
-        dragEndProp,
-        pointerDownProp,
-        pointerUpProp,
-        pinchProp,
-        pinchStartProp,
-        pinchEndProp,
-        pointerMoveProp} from "@snap-engine/core";
+        DragEventPayload,
+        DragStartEventPayload,
+        DragEndEventPayload,
+        PointerDownEventPayload,
+        PointerUpEventPayload,
+        PinchEventPayload,
+        PinchStartEventPayload,
+        PinchEndEventPayload,
+        PointerMoveEventPayload} from "@snap-engine/core";
     import { onMount, onDestroy } from "svelte";
 
     let { canvasId = "drag-demo-canvas" } = $props();
@@ -50,10 +50,10 @@
         return `[OBJ:${id?.slice(0, 8) || "null"}]`;
     }
 
-    function pointerDown(_: pointerDownProp, __: string, ___: string) {
+    function pointerDown(_: PointerDownEventPayload, __: string, ___: string) {
     }
 
-    function pointerMove(prop: pointerMoveProp, _color: string, caller: string) {
+    function pointerMove(prop: PointerMoveEventPayload, _color: string, caller: string) {
         if (debugHelper && prop.event) {
             const source = getEventSource(prop.objectId);
             debugHelper.addDebugPoint(prop.position.x, prop.position.y, "blue", true, "cursor");
@@ -68,14 +68,14 @@
         }
     }
 
-    function pointerUp(_prop: pointerUpProp) {
+    function pointerUp(_prop: PointerUpEventPayload) {
         if (debugHelper) {
             debugHelper.clearDebugMarker("cursor");
             debugHelper.clearDebugMarker("cursor-text");
         }
     }
 
-    function dragStart(prop: dragStartProp, _color: string, caller: string) {
+    function dragStart(prop: DragStartEventPayload, _color: string, caller: string) {
         if (debugHelper) {
             const id = "drag-" + prop.pointerId;
             const source = getEventSource(prop.objectId);
@@ -91,7 +91,7 @@
         }
     }
 
-    function drag(prop: dragProp, caller: string) {
+    function drag(prop: DragEventPayload, caller: string) {
         if (debugHelper) {
             const id = "drag-" + prop.pointerId;
             const source = getEventSource(prop.objectId);
@@ -119,7 +119,7 @@
         }
     }
 
-    function dragEnd(prop: dragEndProp, caller: string) {
+    function dragEnd(prop: DragEndEventPayload, caller: string) {
         if (debugHelper) {
             const id = "drag-" + prop.pointerId;
             const source = getEventSource(prop.objectId);
@@ -152,33 +152,33 @@
     }
 
 
-    function pinchStart(prop: pinchStartProp) {
+    function pinchStart(prop: PinchStartEventPayload) {
         if (!engine) return;
-        const id = "pinch-" + prop.gestureID;
+        const id = "pinch-" + prop.gestureId;
         const source = getEventSource(prop.objectId);
         
-        pinchMarker[prop.gestureID] = {
-            id: prop.gestureID,
-            x0: prop.start.pointerList[0].x,
-            y0: prop.start.pointerList[0].y, 
-            x1: prop.start.pointerList[1].x, 
-            y1: prop.start.pointerList[1].y, 
+        pinchMarker[prop.gestureId] = {
+            id: prop.gestureId,
+            x0: prop.start.pointerPositions[0].x,
+            y0: prop.start.pointerPositions[0].y,
+            x1: prop.start.pointerPositions[1].x,
+            y1: prop.start.pointerPositions[1].y,
             object: new ElementObject(engine, null)
         };
 
         if (debugHelper) {
             // Draw points at each finger position
-            debugHelper.addDebugPoint(prop.start.pointerList[0].x, prop.start.pointerList[0].y, "orange", true, id + "-p0");
-            debugHelper.addDebugPoint(prop.start.pointerList[1].x, prop.start.pointerList[1].y, "orange", true, id + "-p1");
+            debugHelper.addDebugPoint(prop.start.pointerPositions[0].x, prop.start.pointerPositions[0].y, "orange", true, id + "-p0");
+            debugHelper.addDebugPoint(prop.start.pointerPositions[1].x, prop.start.pointerPositions[1].y, "orange", true, id + "-p1");
             // Draw line between fingers
             debugHelper.addDebugLine(
-                prop.start.pointerList[0].x, prop.start.pointerList[0].y,
-                prop.start.pointerList[1].x, prop.start.pointerList[1].y,
+                prop.start.pointerPositions[0].x, prop.start.pointerPositions[0].y,
+                prop.start.pointerPositions[1].x, prop.start.pointerPositions[1].y,
                 "orange", true, id + "-line"
             );
             // Show distance text at midpoint
-            const midX = (prop.start.pointerList[0].x + prop.start.pointerList[1].x) / 2;
-            const midY = (prop.start.pointerList[0].y + prop.start.pointerList[1].y) / 2;
+            const midX = (prop.start.pointerPositions[0].x + prop.start.pointerPositions[1].x) / 2;
+            const midY = (prop.start.pointerPositions[0].y + prop.start.pointerPositions[1].y) / 2;
             debugHelper.addDebugText(
                 midX, midY - 20,
                 `${source} Pinch Start\nDist: ${round(prop.start.distance)}`,
@@ -187,31 +187,31 @@
         }
     }
 
-    function pinch(prop: pinchProp) {
-        const id = "pinch-" + prop.gestureID;
+    function pinch(prop: PinchEventPayload) {
+        const id = "pinch-" + prop.gestureId;
         const source = getEventSource(prop.objectId);
         const { current } = prop;
         
-        Object.assign(pinchMarker[prop.gestureID], {
-            x0: current.pointerList[0].x,
-            y0: current.pointerList[0].y,
-            x1: current.pointerList[1].x,
-            y1: current.pointerList[1].y,
+        Object.assign(pinchMarker[prop.gestureId], {
+            x0: current.pointerPositions[0].x,
+            y0: current.pointerPositions[0].y,
+            x1: current.pointerPositions[1].x,
+            y1: current.pointerPositions[1].y,
         });
 
         if (debugHelper) {
             // Update points at each finger position
-            debugHelper.addDebugPoint(current.pointerList[0].x, current.pointerList[0].y, "cyan", true, id + "-p0");
-            debugHelper.addDebugPoint(current.pointerList[1].x, current.pointerList[1].y, "cyan", true, id + "-p1");
+            debugHelper.addDebugPoint(current.pointerPositions[0].x, current.pointerPositions[0].y, "cyan", true, id + "-p0");
+            debugHelper.addDebugPoint(current.pointerPositions[1].x, current.pointerPositions[1].y, "cyan", true, id + "-p1");
             // Update line between fingers
             debugHelper.addDebugLine(
-                current.pointerList[0].x, current.pointerList[0].y,
-                current.pointerList[1].x, current.pointerList[1].y,
+                current.pointerPositions[0].x, current.pointerPositions[0].y,
+                current.pointerPositions[1].x, current.pointerPositions[1].y,
                 "cyan", true, id + "-line"
             );
             // Show distance and scale text at midpoint
-            const midX = (current.pointerList[0].x + current.pointerList[1].x) / 2;
-            const midY = (current.pointerList[0].y + current.pointerList[1].y) / 2;
+            const midX = (current.pointerPositions[0].x + current.pointerPositions[1].x) / 2;
+            const midY = (current.pointerPositions[0].y + current.pointerPositions[1].y) / 2;
             const scale = current.distance / prop.start.distance;
             debugHelper.addDebugText(
                 midX, midY - 20,
@@ -221,11 +221,11 @@
         }
     }
 
-    function pinchEnd(prop: pinchEndProp) {
-        const id = "pinch-" + prop.gestureID;
+    function pinchEnd(prop: PinchEndEventPayload) {
+        const id = "pinch-" + prop.gestureId;
         const source = getEventSource(prop.objectId);
         
-        delete pinchMarker[prop.gestureID];
+        delete pinchMarker[prop.gestureId];
 
         if (debugHelper) {
             // Clear pinch markers
@@ -235,8 +235,8 @@
             debugHelper.clearDebugMarker(id + "-text");
             
             // Show final pinch end briefly
-            const midX = (prop.end.pointerList[0].x + prop.end.pointerList[1].x) / 2;
-            const midY = (prop.end.pointerList[0].y + prop.end.pointerList[1].y) / 2;
+            const midX = (prop.end.pointerPositions[0].x + prop.end.pointerPositions[1].x) / 2;
+            const midY = (prop.end.pointerPositions[0].y + prop.end.pointerPositions[1].y) / 2;
             const scale = prop.end.distance / prop.start.distance;
             debugHelper.addDebugText(
                 midX, midY - 20,
@@ -278,27 +278,27 @@
 
     function attachEvents(area: AreaConfig) {
         if (!area.object) return;
-        area.object.event.input.dragStart = (prop: dragStartProp) => {
+        area.object.event.input.dragStart = (prop: DragStartEventPayload) => {
             dragStart(prop, area.color, area.name);
         }
-        area.object.event.input.drag = (prop: dragProp) => {
+        area.object.event.input.drag = (prop: DragEventPayload) => {
             drag(prop, area.name);
         }
-        area.object.event.input.dragEnd = (prop: dragEndProp) => {
+        area.object.event.input.dragEnd = (prop: DragEndEventPayload) => {
             dragEnd(prop, area.name);
         }
-        area.object.event.input.pointerDown = (prop: pointerDownProp) => {
+        area.object.event.input.pointerDown = (prop: PointerDownEventPayload) => {
             pointerDown(prop, area.color, area.name);
         }
-        area.object.event.input.pointerUp = (prop: pointerUpProp) => {
+        area.object.event.input.pointerUp = (prop: PointerUpEventPayload) => {
             pointerUp(prop);
         }
-        area.object.event.input.pointerMove = (prop: pointerMoveProp) => {
+        area.object.event.input.pointerMove = (prop: PointerMoveEventPayload) => {
             pointerMove(prop, area.color, area.name);
         }
     }
 
-    let listenerId: string | null = null;
+    let globalObserver: BaseObject | null = null;
 
     onMount(() => {
 
@@ -314,37 +314,38 @@
         releaseGestures = currentEngine.input.use(recognizeDrag(), recognizePinch());
         const inputControl = currentEngine.input;
         if (inputControl) {
-            listenerId = currentEngine.global!.createId();
+            globalObserver = new BaseObject(currentEngine);
+            globalObserver.hydrate();
             
-            inputControl.subscribeGlobalCursorEvent("pointerDown", listenerId, (prop: pointerDownProp) => {
+            globalObserver.event.global.pointerDown = (prop: PointerDownEventPayload) => {
                 pointerDown(prop, "#000", "Global");
-            }, currentEngine);
-            inputControl.subscribeGlobalCursorEvent("pointerUp", listenerId, (prop: pointerUpProp) => {
+            };
+            globalObserver.event.global.pointerUp = (prop: PointerUpEventPayload) => {
                 pointerUp(prop);
-            }, currentEngine);
-            inputControl.subscribeGlobalCursorEvent("pointerMove", listenerId, (prop: pointerMoveProp) => {
+            };
+            globalObserver.event.global.pointerMove = (prop: PointerMoveEventPayload) => {
                 pointerMove(prop, "#000", "Global");
-            }, currentEngine);
+            };
             
-            inputControl.subscribeGlobalCursorEvent("dragStart", listenerId, (prop: dragStartProp) => {
+            globalObserver.event.global.dragStart = (prop: DragStartEventPayload) => {
                 dragStart(prop, "#000", "Global");
-            }, currentEngine);
-             inputControl.subscribeGlobalCursorEvent("drag", listenerId, (prop: dragProp) => {
+            };
+             globalObserver.event.global.drag = (prop: DragEventPayload) => {
                 drag(prop, "Global");
-            }, currentEngine);
-             inputControl.subscribeGlobalCursorEvent("dragEnd", listenerId, (prop: dragEndProp) => {
+            };
+             globalObserver.event.global.dragEnd = (prop: DragEndEventPayload) => {
                 dragEnd(prop, "Global");
-            }, currentEngine);
+            };
             
-             inputControl.subscribeGlobalCursorEvent("pinchStart", listenerId, (prop: pinchStartProp) => {
+             globalObserver.event.global.pinchStart = (prop: PinchStartEventPayload) => {
                 pinchStart(prop);
-            }, currentEngine);
-             inputControl.subscribeGlobalCursorEvent("pinch", listenerId, (prop: pinchProp) => {
+            };
+             globalObserver.event.global.pinch = (prop: PinchEventPayload) => {
                 pinch(prop);
-            }, currentEngine);
-             inputControl.subscribeGlobalCursorEvent("pinchEnd", listenerId, (prop: pinchEndProp) => {
+            };
+             globalObserver.event.global.pinchEnd = (prop: PinchEndEventPayload) => {
                 pinchEnd(prop);
-            }, currentEngine);
+            };
         }
             
         for (const area of areas) {
@@ -367,20 +368,8 @@
 
     onDestroy(() => {
         releaseGestures?.();
-        if (engine && listenerId) {
-            const inputControl = engine.input;
-            if (inputControl) {
-                inputControl.unsubscribeGlobalCursorEvent("pointerDown", listenerId);
-                inputControl.unsubscribeGlobalCursorEvent("pointerUp", listenerId);
-                inputControl.unsubscribeGlobalCursorEvent("pointerMove", listenerId);
-                inputControl.unsubscribeGlobalCursorEvent("dragStart", listenerId);
-                inputControl.unsubscribeGlobalCursorEvent("drag", listenerId);
-                inputControl.unsubscribeGlobalCursorEvent("dragEnd", listenerId);
-                inputControl.unsubscribeGlobalCursorEvent("pinchStart", listenerId);
-                inputControl.unsubscribeGlobalCursorEvent("pinch", listenerId);
-                inputControl.unsubscribeGlobalCursorEvent("pinchEnd", listenerId);
-            }
-        }
+        globalObserver?.destroy(false);
+        globalObserver = null;
     });
 
     export function setDebug(enabled: boolean) {

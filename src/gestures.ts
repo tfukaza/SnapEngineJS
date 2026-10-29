@@ -1,3 +1,4 @@
+import { inputEventServices } from "./runtime-events";
 import type { ElementObject, DomElement } from "./object";
 import type { PointerPosition } from "./geometry";
 import type {
@@ -10,23 +11,23 @@ import type {
 import type {
   GestureEventPayloadMap,
   PinchSnapshot,
-  swipeProp,
+  SwipeEventPayload,
 } from "./gesture-types";
 export type {
-  dragStartProp,
-  dragProp,
-  dragEndProp,
-  pinchStartProp,
-  pinchProp,
-  pinchEndProp,
+  DragStartEventPayload,
+  DragEventPayload,
+  DragEndEventPayload,
+  PinchStartEventPayload,
+  PinchEventPayload,
+  PinchEndEventPayload,
   PinchSnapshot,
-  swipeProp,
+  SwipeEventPayload,
 } from "./gesture-types";
 
 export interface DragConfig {
   /** Screen-pixel distance before capture and dragStart. Default 3. */
   threshold?: number;
-  /** Oldest active pointer is cancelled above this limit; 0 means unlimited. */
+  /** Oldest active pointer is canceled above this limit; 0 means unlimited. */
   maxSimultaneousDrags?: number;
 }
 
@@ -157,7 +158,7 @@ class GestureRecognition {
     this.#waitingForRelease = new Set(
       input.activePointers.map((pointer) => pointer.id),
     );
-    this.#unsubscribe = input.observePointers((change) =>
+    this.#unsubscribe = inputEventServices(input).observe((change) =>
       this.#onInput(change),
     );
   }
@@ -223,7 +224,7 @@ class GestureRecognition {
       for (const group of ending) {
         group.active.delete(pointer.id);
         group.releasing = true;
-        if (change.cancelled) group.blocked = true;
+        if (change.canceled) group.blocked = true;
         if (!group.active.size && this.#groups.get(group.key) === group)
           this.#groups.delete(group.key);
       }
@@ -237,11 +238,12 @@ class GestureRecognition {
     for (const group of groups) {
       if (!group.alive || !group.contacts.has(pointer.id)) continue;
       if (change.type === "claim") {
-        if (group.scope === "global") this.#block(group);
+        if (group.scope === "global") this.#cancelGroupRecognition(group);
       } else if (change.type === "move") {
-        if (!group.blocked && !group.releasing) this.#move(group, pointer);
+        if (!group.blocked && !group.releasing)
+          this.#updatePointerGestures(group, pointer);
       } else if (change.type === "up") {
-        this.#up(group, pointer, change.cancelled === true);
+        this.#finishPointerGestures(group, pointer, change.canceled === true);
       }
     }
   }
@@ -272,7 +274,7 @@ class GestureRecognition {
     group.contacts.set(pointer.id, pointer);
     group.active.add(pointer.id);
     if (group.blocked || group.releasing) {
-      this.#block(group);
+      this.#cancelGroupRecognition(group);
       return;
     }
     const count = group.contacts.size;
@@ -288,11 +290,11 @@ class GestureRecognition {
       this.#options.swipe?.fingers.includes(3)
     )
       this.#capture(group);
-    if (count > 3) this.#block(group);
+    if (count > 3) this.#cancelGroupRecognition(group);
   }
 
   /** Advances only the recognizer matching the group's current contact count. */
-  #move(group: ContactGroup, pointer: InputPointer): void {
+  #updatePointerGestures(group: ContactGroup, pointer: InputPointer): void {
     if (
       group.contacts.size === 1 &&
       group.enabled.has("drag") &&
@@ -347,7 +349,7 @@ class GestureRecognition {
       session.current = this.#pinchSnapshot(group, false);
       this.#emit(group, session.owner, "pinch", {
         objectId: session.owner?.id ?? null,
-        gestureID: session.id,
+        gestureId: session.id,
         start: session.start,
         current: session.current,
         handoffTo: (destination) =>
@@ -357,12 +359,16 @@ class GestureRecognition {
   }
 
   /** Emits a group's terminal gestures and waits for every member to lift before reuse. */
-  #up(group: ContactGroup, pointer: InputPointer, cancelled: boolean): void {
+  #finishPointerGestures(
+    group: ContactGroup,
+    pointer: InputPointer,
+    canceled: boolean,
+  ): void {
     group.active.delete(pointer.id);
     group.releasing = true;
-    if (cancelled) group.blocked = true;
-    this.#endDrag(group, cancelled || group.blocked);
-    this.#endPinch(group, cancelled || group.blocked);
+    if (canceled) group.blocked = true;
+    this.#endDrag(group, canceled || group.blocked);
+    this.#endPinch(group, canceled || group.blocked);
     if (group.active.size) return;
     if (this.#groups.get(group.key) === group) this.#groups.delete(group.key);
     group.alive = false;
@@ -371,7 +377,7 @@ class GestureRecognition {
   }
 
   /** Cancels derived recognition without terminating any raw pointer stream. */
-  #block(group: ContactGroup): void {
+  #cancelGroupRecognition(group: ContactGroup): void {
     group.blocked = true;
     this.#endDrag(group, true);
     this.#endPinch(group, true);
@@ -390,7 +396,7 @@ class GestureRecognition {
     this.#capture(group);
     this.#emit(group, session.owner, "pinchStart", {
       objectId: session.owner?.id ?? null,
-      gestureID: session.id,
+      gestureId: session.id,
       start: session.start,
       handoffTo: (destination) =>
         this.#handoffPinch(group, session, destination),
@@ -398,7 +404,7 @@ class GestureRecognition {
   }
 
   /** Ends an activated drag exactly once, including reentrant disposal and cancellation. */
-  #endDrag(group: ContactGroup, cancelled: boolean): void {
+  #endDrag(group: ContactGroup, canceled: boolean): void {
     const pointer = group.drag;
     if (!pointer) return;
     group.drag = null;
@@ -409,22 +415,22 @@ class GestureRecognition {
       start: this.#startPosition(pointer),
       end: this.#position(pointer),
       button: pointer.button,
-      cancelled,
+      canceled,
     });
   }
 
   /** Ends a pinch using the latest positions, including the native release sample. */
-  #endPinch(group: ContactGroup, cancelled: boolean): void {
+  #endPinch(group: ContactGroup, canceled: boolean): void {
     const session = group.pinch;
     if (!session) return;
     group.pinch = null;
     this.#emit(group, session.owner, "pinchEnd", {
       objectId: session.owner?.id ?? null,
-      gestureID: session.id,
+      gestureId: session.id,
       start: session.start,
       current: session.current,
       end: this.#pinchSnapshot(group, false),
-      cancelled,
+      canceled,
     });
   }
 
@@ -452,14 +458,14 @@ class GestureRecognition {
 
   /** Computes the current pair geometry in all spaces; distance remains screen pixels. */
   #pinchSnapshot(group: ContactGroup, start: boolean): PinchSnapshot {
-    const pointerList = [...group.contacts.values()]
+    const pointerPositions = [...group.contacts.values()]
       .slice(0, 2)
       .map((pointer) =>
         start ? this.#startPosition(pointer) : this.#position(pointer),
       );
-    const [first, second] = pointerList;
+    const [first, second] = pointerPositions;
     return {
-      pointerList,
+      pointerPositions,
       distance: Math.hypot(
         first.screen.x - second.screen.x,
         first.screen.y - second.screen.y,
@@ -534,7 +540,7 @@ class GestureRecognition {
       duration > options.maxDuration
     )
       return;
-    let direction: swipeProp["direction"] | null = null;
+    let direction: SwipeEventPayload["direction"] | null = null;
     for (const pointer of pointers) {
       const dx = pointer.lastEvent.clientX - pointer.startX;
       const dy = pointer.lastEvent.clientY - pointer.startY;

@@ -97,7 +97,7 @@ describe("BaseObject transforms", () => {
       expect(positionOf(object.localTransform), Kind.name).toEqual([10, 20]);
       expect(object.localTransform.scaleX).toBe(2);
       expect(object.localTransform.scaleY).toBe(3);
-      expect(object.transform.getWorld()).toBe(object.worldTransform);
+      expect(object.transform.world).toBe(object.worldTransform);
 
       object.localTransform = { x: 30, y: 40 };
       expect(positionOf(object.worldTransform), Kind.name).toEqual([30, 40]);
@@ -336,9 +336,9 @@ describe("Collider transforms", () => {
     const point = new PointCollider(engine, pointParent, 10, 10);
     point.hydrate();
 
-    collisionEngine.addObject(rect);
-    collisionEngine.addObject(circle);
-    collisionEngine.addObject(point);
+    collisionEngine.addCollider(rect);
+    collisionEngine.addCollider(circle);
+    collisionEngine.addCollider(point);
     expect(collisionEngine.queryPoint({ x: 10, y: 10 })).toEqual([
       rect,
       circle,
@@ -348,7 +348,7 @@ describe("Collider transforms", () => {
     circleParent.worldTransform = { x: 100, y: 100 };
     expect(collisionEngine.queryPoint({ x: 10, y: 10 })).toEqual([rect, point]);
 
-    collisionEngine.removeObject(rect.id);
+    collisionEngine.removeCollider(rect.id);
     expect(collisionEngine.queryPoint({ x: 10, y: 10 })).toEqual([point]);
   });
 
@@ -367,18 +367,18 @@ describe("Collider transforms", () => {
     let collideCount = 0;
     let endCount = 0;
 
-    rectA.event.collider.onBeginContact = () => {
+    rectA.event.collider.contactStarted = () => {
       beginCount++;
     };
-    rectA.event.collider.onCollide = () => {
+    rectA.event.collider.contactDetected = () => {
       collideCount++;
     };
-    rectA.event.collider.onEndContact = () => {
+    rectA.event.collider.contactEnded = () => {
       endCount++;
     };
 
-    collisionEngine.addObject(rectA);
-    collisionEngine.addObject(rectB);
+    collisionEngine.addCollider(rectA);
+    collisionEngine.addCollider(rectB);
 
     collisionEngine.detectCollisions();
     collisionEngine.detectCollisions();
@@ -449,7 +449,7 @@ describe("Collider transforms", () => {
     mirrored.hydrate();
     parent.worldTransform = { x: 100, y: 200, scaleX: -1, scaleY: 1 };
 
-    expect(circle.getWorldBoundsSnapshot()).toEqual({
+    expect(circle.worldBoundsSnapshot).toEqual({
       x: 75,
       y: 205,
       width: 30,
@@ -461,7 +461,7 @@ describe("Collider transforms", () => {
       center: { x: 90, y: 220 },
       radius: 15,
     });
-    const rect = mirrored.getWorldBoundsSnapshot();
+    const rect = mirrored.worldBoundsSnapshot;
     expect([rect.x, rect.y, rect.width, rect.height]).toEqual([
       70, 200, 30, 40,
     ]);
@@ -575,5 +575,43 @@ describe("Collider.containsWorldPoint", () => {
     expect(rect.containsWorldPoint(110, 220)).toBe(true); // corner inclusive
     expect(rect.containsWorldPoint(200, 240)).toBe(false);
     expect(rect.containsWorldPoint(120, 300)).toBe(false);
+  });
+});
+
+test("direct transform properties preserve local and world notification semantics", () => {
+  const environment = testEnvironment();
+  class ObservedObject extends BaseObject {
+    changes = 0;
+    protected override onTransformChange(): void {
+      this.changes++;
+    }
+  }
+  const object = new ObservedObject(environment.createEngine());
+  object.hydrate();
+  const collider = new RectCollider(object.engine, object, 0, 0, 20, 10);
+  object.addCollider(collider);
+  expect(collider.worldBoundsSnapshot).toMatchObject({
+    x: 0,
+    y: 0,
+    width: 20,
+    height: 10,
+  });
+  const originalChanges = object.changes;
+  object.transform.local = { x: 10, y: 20, scaleX: 2, scaleY: 3 };
+  expect(object.changes).toBe(originalChanges);
+  expect(collider.worldBoundsSnapshot).toMatchObject({
+    x: 10,
+    y: 20,
+    width: 40,
+    height: 30,
+  });
+  object.transform.world = { x: 30, y: 40, scaleX: 1, scaleY: 1 };
+  expect(object.changes).toBe(originalChanges + 1);
+  expect(object.localTransform).toEqual({ x: 30, y: 40, scaleX: 1, scaleY: 1 });
+  expect(collider.worldBoundsSnapshot).toMatchObject({
+    x: 30,
+    y: 40,
+    width: 20,
+    height: 10,
   });
 });

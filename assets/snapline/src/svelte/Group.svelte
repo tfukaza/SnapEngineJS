@@ -187,7 +187,7 @@
           // hit boxes measured (a WRITE stage runs after READ_1's measure).
           runtimeGroup.schedule(() => runtimeGroup.refreshMembership(true), {
             stage: "WRITE_3",
-            queueId: `${runtimeGroup.id}-seed`,
+            taskId: `${runtimeGroup.id}-seed`,
           });
         });
 

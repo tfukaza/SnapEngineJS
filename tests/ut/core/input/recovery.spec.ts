@@ -7,7 +7,7 @@ import {
   trackPointerCapture,
 } from "../_support/input";
 
-test("pointercancel emits one cancelled terminal sequence", () => {
+test("pointercancel emits one canceled terminal sequence", () => {
   const harness = createInputHarness("<div id='owner'></div>");
   harness.input.use(drag());
   const ownerElement =
@@ -20,11 +20,11 @@ test("pointercancel emits one cancelled terminal sequence", () => {
     owner.hydrate();
     harness.input.registerObjectElement(owner, ownerElement);
     const terminal: string[] = [];
-    owner.event.input.pointerUp = ({ event, cancelled }) => {
-      terminal.push(`up:${event.type}:${cancelled}`);
+    owner.event.input.pointerUp = ({ event, canceled }) => {
+      terminal.push(`up:${event.type}:${canceled}`);
     };
-    owner.event.input.dragEnd = ({ event, cancelled }) => {
-      terminal.push(`drag:${event.type}:${cancelled}`);
+    owner.event.input.dragEnd = ({ event, canceled }) => {
+      terminal.push(`drag:${event.type}:${canceled}`);
     };
 
     ownerElement.dispatchEvent(
@@ -86,11 +86,11 @@ test("owner unregistration finalizes and releases capture once", () => {
     owner.hydrate();
     harness.input.registerObjectElement(owner, ownerElement);
     const terminal: string[] = [];
-    owner.event.input.pointerUp = ({ event, cancelled }) => {
-      terminal.push(`up:${event.type}:${cancelled}`);
+    owner.event.input.pointerUp = ({ event, canceled }) => {
+      terminal.push(`up:${event.type}:${canceled}`);
     };
-    owner.event.input.dragEnd = ({ event, cancelled }) => {
-      terminal.push(`drag:${event.type}:${cancelled}`);
+    owner.event.input.dragEnd = ({ event, canceled }) => {
+      terminal.push(`drag:${event.type}:${canceled}`);
     };
 
     ownerElement.dispatchEvent(
@@ -184,11 +184,11 @@ test("drag limit cancels the oldest active pointer", () => {
     harness.input.registerObjectElement(first, firstElement);
     harness.input.registerObjectElement(second, secondElement);
     const ended: string[] = [];
-    first.event.input.dragEnd = ({ pointerId, cancelled }) => {
-      ended.push(`first:${pointerId}:${cancelled}`);
+    first.event.input.dragEnd = ({ pointerId, canceled }) => {
+      ended.push(`first:${pointerId}:${canceled}`);
     };
-    second.event.input.dragEnd = ({ pointerId, cancelled }) => {
-      ended.push(`second:${pointerId}:${cancelled}`);
+    second.event.input.dragEnd = ({ pointerId, canceled }) => {
+      ended.push(`second:${pointerId}:${canceled}`);
     };
 
     firstElement.dispatchEvent(

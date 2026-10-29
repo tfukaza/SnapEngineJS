@@ -1,5 +1,5 @@
 import type { AnimationObject } from "@snap-engine/core/animation";
-import type { ElementBox, dragStartProp } from "@snap-engine/core";
+import type { ElementBox, DragStartEventPayload } from "@snap-engine/core";
 import {
   freezePoint,
   freezeRect,
@@ -57,7 +57,7 @@ export type DragInputController = PointerDragController | DirectDragController;
 export type DragInputStart =
   | {
       readonly inputType: "pointer";
-      readonly prop: dragStartProp;
+      readonly prop: DragStartEventPayload;
     }
   | {
       readonly inputType: "direct";
@@ -147,14 +147,14 @@ export class DragSessionController implements DragSession {
   readonly strategy: SortStrategy;
   phase: DragSessionStatus = "pending";
   /** @internal True when a lifecycle is dropping only to unwind a failed drag. */
-  cancelled = false;
+  canceled = false;
   #preparedFlowReorderAnimation: PreparedReorderAnimation | null = null;
 
   /** Status exposed during a logically pre-drop move. */
   get status(): DragSessionStatus {
     const finishingPointerMove =
       this.pointerInput?.applyingScheduledMove === true;
-    if (finishingPointerMove && this.phase === "dropping" && !this.cancelled) {
+    if (finishingPointerMove && this.phase === "dropping" && !this.canceled) {
       return "active";
     }
     return this.phase;
@@ -459,7 +459,7 @@ export class DragSessionController implements DragSession {
     const item = this.pressedItem;
     item.schedule(() => this.#captureStartGeometry(), {
       stage: "READ_1",
-      queueId: `drag-start-offset-${item.id}`,
+      taskId: `drag-start-offset-${item.id}`,
     });
     item.schedule(() => this.#activateLifecycle(), { stage: "WRITE_1" });
   }
@@ -563,7 +563,7 @@ export class DragSessionController implements DragSession {
     if (this.phase === "dropping" || this.phase === "ended") return;
 
     this.#cancelInputAnimation();
-    this.cancelled = true;
+    this.canceled = true;
     if (this.phase === "pending") {
       this.#clearSessionState();
       return;
@@ -594,7 +594,7 @@ export class DragSessionController implements DragSession {
   /** Ends runtime ownership on engine retirement without invoking application lifecycle callbacks. @internal */
   retire(): void {
     if (this.phase === "ended") return;
-    this.cancelled = true;
+    this.canceled = true;
     this.#dropEffect = "none";
     this.#clearSessionState();
   }
@@ -616,7 +616,7 @@ export class DragSessionController implements DragSession {
   #markFailedDrop(): void {
     if (this.#isEnded()) return;
     this.#cancelInputAnimation();
-    this.cancelled = true;
+    this.canceled = true;
     this.phase = "dropping";
     this.#dropEffect = "none";
     this.dragTransformSyncAnimation?.cancel();
@@ -690,7 +690,7 @@ export class DragSessionController implements DragSession {
     let finalized = false;
     const finalizer = this.root.schedule(null, {
       stage: "WRITE_3",
-      queueId: `drag-error-finalize-${this.pressedItem.id}`,
+      taskId: `drag-error-finalize-${this.pressedItem.id}`,
     });
     finalizer.addCallback(() => this.#markFailedDrop());
     for (const ghost of ghosts) {
@@ -702,7 +702,7 @@ export class DragSessionController implements DragSession {
       if (this.#isEnded()) return;
       resetItemVisual(this);
       for (const ghost of ghosts) {
-        if (!ghost.isDeleteRequested) ghost.destroy(false);
+        if (!ghost.destroyed) ghost.destroy(false);
       }
       restoreActiveItems(this);
       reconcileRootTreeState(this.root);

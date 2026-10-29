@@ -1,7 +1,7 @@
 import { observeActivation } from "@snap-engine/core/internal";
 import { drag } from "@snap-engine/core/gestures";
 import { BaseObject, ElementObject, type Engine } from "@snap-engine/core";
-import { AnimationObject, SequenceObject } from "@snap-engine/core/animation";
+import { AnimationObject, AnimationGroup } from "@snap-engine/core/animation";
 
 export type FailureSource = "stage" | "frame" | "drag" | "animation";
 export const intentionalFailure = "Intentional engine failure";
@@ -19,7 +19,7 @@ export function armFailure(engine: Engine, source: FailureSource): void {
         },
       },
     );
-    const group = new SequenceObject();
+    const group = new AnimationGroup();
     group.add(animation);
     const owner = new BaseObject(engine);
     owner.hydrate();
@@ -35,9 +35,9 @@ export function armFailure(engine: Engine, source: FailureSource): void {
       { stage: "WRITE_2" },
     );
   } else if (source === "frame") {
-    engine.frameController.subscribe(() => {
+    engine.frameController.callbacks[Symbol("frame update")] = { callback: () => {
       throw new Error(intentionalFailure);
-    });
+    } };
   } else {
     engine.input.use(drag());
     let updates = 0;
@@ -60,7 +60,10 @@ export function mountFailureProbe(
     object.element = element;
     object.event.input.pointerDown = onPointer;
     object.hydrate();
-    const unsubscribe = engine.frameController.subscribe(onFrame);
+    const frameCallbacks = engine.frameController.callbacks;
+const frameCallbackKey = Symbol("frame update");
+frameCallbacks[frameCallbackKey] = { callback: onFrame };
+const unsubscribe = () => { frameCallbacks[frameCallbackKey] = null; };
     return () => { unsubscribe(); object.destroy(false); };
   });
 }

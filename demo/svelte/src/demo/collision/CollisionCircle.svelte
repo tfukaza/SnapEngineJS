@@ -52,12 +52,12 @@
     object.addCollider(collider);
 
     // Collision events
-    collider.event.collider.onBeginContact = () => {
+    collider.event.collider.contactStarted = () => {
     isColliding = true;
         onCollisionBegin?.();
     };
 
-    collider.event.collider.onEndContact = () => {
+    collider.event.collider.contactEnded = () => {
     isColliding = false;
         onCollisionEnd?.();
     };

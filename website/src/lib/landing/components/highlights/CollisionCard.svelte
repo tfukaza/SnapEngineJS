@@ -250,7 +250,7 @@
             ? `translate(${displacementX.toFixed(2)}px, ${displacementY.toFixed(2)}px)`
             : "";
         },
-        { stage: "WRITE_2", queueId: "description-character-displacement" },
+        { stage: "WRITE_2", taskId: "description-character-displacement" },
       );
     }
   }
@@ -295,7 +295,7 @@
     let lastTransform = "";
     let lastHeat = "";
     let lastBlend = "";
-    const previousTargetCenters = new Map<symbol, { x: number; y: number }>();
+    const previousTargetCenters = new Map<string, { x: number; y: number }>();
 
     function getDotCenter() {
       const offsetParent = node.offsetParent as HTMLElement | null;
@@ -376,7 +376,7 @@
             lastBlend = nextBlend;
           }
         },
-        { stage: "WRITE_2", queueId: "dot-displacement" },
+        { stage: "WRITE_2", taskId: "dot-displacement" },
       );
     }
 
@@ -422,7 +422,7 @@
       for (const target of activeTargetCollisions) {
         const targetHandle = targetHandles.get(target);
         if (!targetHandle) {
-          // removeObject() drops collision pairs without firing onEndContact, so a
+          // removeObject() drops collision pairs without firing contactEnded, so a
           // destroyed target would otherwise linger in this set forever.
           activeTargetCollisions.delete(target);
           previousTargetCenters.delete(target.id);
@@ -489,7 +489,7 @@
 
     function detach() {
       if (collider) {
-        engine?.collisionEngine?.removeObject(collider.id);
+        engine?.collisionEngine?.removeCollider(collider.id);
       }
       object?.destroy();
       activeTargetCollisions.clear();
@@ -509,12 +509,12 @@
       object.schedule(() => {
         object?.readDom({ unapplyTransform: false });
         object?.saveWorldPosition("READ_1");
-      }, { stage: "READ_1", queueId: "collision-dot-read" });
+      }, { stage: "READ_1", taskId: "collision-dot-read" });
       const radius = node.getBoundingClientRect().width / 2;
       collider = new CircleCollider(currentEngine, object, radius, radius, radius);
       object.addCollider(collider);
 
-      collider.event.collider.onBeginContact = (_, other) => {
+      collider.event.collider.contactStarted = (_, other) => {
         const targetKind = getCollisionTargetKind(other);
         if (!targetKind) {
           return;
@@ -524,7 +524,7 @@
         updateDotState();
       };
 
-      collider.event.collider.onCollide = (_, other) => {
+      collider.event.collider.contactDetected = (_, other) => {
         if (!isCollisionTarget(other)) {
           return;
         }
@@ -533,7 +533,7 @@
         updateDotState();
       };
 
-      collider.event.collider.onEndContact = (_, other) => {
+      collider.event.collider.contactEnded = (_, other) => {
         if (!isCollisionTarget(other)) {
           return;
         }
@@ -571,7 +571,7 @@
     let isDragging = false;
     let dragStartX = 0;
     let dragStartY = 0;
-    const activeTargetContacts = new Set<symbol>();
+    const activeTargetContacts = new Set<string>();
 
     /**
      * Force fields may interpenetrate freely; the knobs at their centres may not.
@@ -598,7 +598,7 @@
           continue;
         }
 
-        const otherKnob = other.knobCollider.getWorldBoundsSnapshot();
+        const otherKnob = other.knobCollider.worldBoundsSnapshot;
         const minDistance = handle.knobCollider.radius + otherKnob.radius;
         let awayX = centerX - otherKnob.center.x;
         let awayY = centerY - otherKnob.center.y;
@@ -638,7 +638,7 @@
       object.worldTransform = { x: clamped.x, y: clamped.y };
       object.schedule(() => object?.writeTransform(), {
         stage: "WRITE_1",
-        queueId: `${object.id}-transform`,
+        taskId: `${object.id}-transform`,
       });
       scheduleDescriptionDisplacementUpdate();
     }
@@ -654,7 +654,7 @@
       object.schedule(() => {
         object?.readDom({ unapplyTransform: false });
         object?.saveWorldPosition("READ_1");
-      }, { stage: "READ_1", queueId: "collision-target-read" });
+      }, { stage: "READ_1", taskId: "collision-target-read" });
 
       collider =
         params.shape === "circle"
@@ -689,7 +689,7 @@
         if (handleElement?.offsetWidth) {
           knobCollider.radius = handleElement.offsetWidth / 2;
         }
-      }, { stage: "READ_1", queueId: "collision-target-knob-read" });
+      }, { stage: "READ_1", taskId: "collision-target-knob-read" });
 
       handle = {
         kind: params.shape === "circle" ? "circle" : "square",
@@ -701,7 +701,7 @@
       };
       targetHandles.set(collider, handle);
 
-      collider.event.collider.onBeginContact = (_, other) => {
+      collider.event.collider.contactStarted = (_, other) => {
         if (!isCollisionTarget(other)) {
           return;
         }
@@ -709,7 +709,7 @@
         activeTargetContacts.add(other.id);
         node.style.color = TARGET_COMBINED_COLOR;
       };
-      collider.event.collider.onEndContact = (_, other) => {
+      collider.event.collider.contactEnded = (_, other) => {
         if (!isCollisionTarget(other)) {
           return;
         }
@@ -755,10 +755,10 @@
       destroy() {
         if (collider) {
           targetHandles.delete(collider);
-          engine?.collisionEngine?.removeObject(collider.id);
+          engine?.collisionEngine?.removeCollider(collider.id);
         }
         if (handle) {
-          engine?.collisionEngine?.removeObject(handle.knobCollider.id);
+          engine?.collisionEngine?.removeCollider(handle.knobCollider.id);
         }
         object?.destroy();
         releaseGestures?.();
@@ -823,7 +823,7 @@
             {/each}
           </div>
           <p class="collision-description">{DESCRIPTION_TEXT}</p>
-          <CardDocsLink href="/docs/snapengine/introduction/06_collision" label="Collision docs" />
+          <CardDocsLink href="/docs/snapengine/learn/06_collision" label="Collision docs" />
         </div>
       </div>
     {/snippet}
@@ -851,7 +851,7 @@
             </span>
           {/each}
         </p>
-        <CardDocsLink href="/docs/snapengine/introduction/06_collision" label="Collision docs" />
+        <CardDocsLink href="/docs/snapengine/learn/06_collision" label="Collision docs" />
       </div>
 
       {#if dots.length > 0}

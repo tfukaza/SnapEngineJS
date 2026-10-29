@@ -9,11 +9,11 @@ import type { Point, Rect } from "@snap-engine/core/geometry";
 import { ConnectorMirror } from "./connector";
 import { LineMirror } from "./line";
 import type {
-  pointerUpProp,
-  pointerDownProp,
-  dragStartProp,
-  dragProp,
-  dragEndProp,
+  PointerUpEventPayload,
+  PointerDownEventPayload,
+  DragStartEventPayload,
+  DragEventPayload,
+  DragEndEventPayload,
   PointerPosition,
 } from "@snap-engine/core";
 import { RectCollider } from "@snap-engine/core/collision";
@@ -197,7 +197,7 @@ class NodeMirror extends ElementObject {
 
     this.#hasMoved = false;
 
-    this.event.dom.onResize = () => this.remeasureDomGeometry();
+    this.event.dom.resized = () => this.remeasureDomGeometry();
   }
 
   /** Publishes the node and acquires its runtime resources during activation. */
@@ -305,7 +305,7 @@ class NodeMirror extends ElementObject {
     }
     this.schedule(() => this.writeDom(), {
       stage: "WRITE_1",
-      queueId: `${this.id}-selected`,
+      taskId: `${this.id}-selected`,
     });
     this.#callbacks.onSelectionChange?.({
       node: this,
@@ -349,7 +349,7 @@ class NodeMirror extends ElementObject {
   scheduleTransformAndLines(): void {
     this.schedule(() => this.writeTransformRecursive(), {
       stage: "WRITE_2",
-      queueId: `${this.id}-transform`,
+      taskId: `${this.id}-transform`,
     });
     for (const node of this.#transformNodeTree()) {
       node.#notifyGeometryInvalidated();
@@ -369,7 +369,7 @@ class NodeMirror extends ElementObject {
     }
     this.schedule(() => this.#syncMeasuredGeometry("READ_1"), {
       stage: "READ_1",
-      queueId: `${this.id}-remeasure`,
+      taskId: `${this.id}-remeasure`,
     });
     this.scheduleLineWrites();
   }
@@ -458,11 +458,11 @@ class NodeMirror extends ElementObject {
     this.#notifyGeometryInvalidated();
     this.schedule(() => this.#writeSizeGeometry(), {
       stage: "WRITE_1",
-      queueId: `${this.id}-size`,
+      taskId: `${this.id}-size`,
     });
     this.schedule(() => this.#syncMeasuredGeometry("READ_2"), {
       stage: "READ_2",
-      queueId: `${this.id}-size-measure`,
+      taskId: `${this.id}-size-measure`,
     });
     this.scheduleLineWrites();
   }
@@ -522,7 +522,7 @@ class NodeMirror extends ElementObject {
   }
 
   /** Authorizes a primary node gesture through registered drag surfaces and application drag policy. */
-  onCursorDown(e: pointerDownProp): void {
+  onCursorDown(e: PointerDownEventPayload): void {
     // Bubbled connector and resize-region input must not start a second gesture.
     if (e.objectId !== this.id) return;
 
@@ -550,7 +550,7 @@ class NodeMirror extends ElementObject {
   }
 
   /** @internal Called by a ResizeRegionMirror on pointer down. */
-  armResize(e: pointerDownProp, handle: ResizeHandle): void {
+  armResize(e: PointerDownEventPayload, handle: ResizeHandle): void {
     this.#dragPointerId = null;
     if (e.event.button !== 0) return;
     this.#isResizeArmed = true;
@@ -559,7 +559,7 @@ class NodeMirror extends ElementObject {
   }
 
   /** Claims the pointer and applies its initial selection policy before movement begins. */
-  #authorizePointer(e: pointerDownProp): void {
+  #authorizePointer(e: PointerDownEventPayload): void {
     this.#dragPointerId = e.event.pointerId;
 
     // Claim the pointer from the very first pointer event to
@@ -595,7 +595,7 @@ class NodeMirror extends ElementObject {
   }
 
   /** Captures resize geometry or deduplicated selection roots for this authorized pointer. */
-  onDragStart(prop: dragStartProp): void {
+  onDragStart(prop: DragStartEventPayload): void {
     if (this.#dragPointerId !== prop.pointerId) return;
     if (this.#isResizeArmed) {
       this.#isResizing = true;
@@ -644,7 +644,7 @@ class NodeMirror extends ElementObject {
   }
 
   /** Applies movement only for the active pointer, delegating to resize or selection movement. */
-  onDrag(prop: dragProp): void {
+  onDrag(prop: DragEventPayload): void {
     if (this.#dragPointerId !== prop.pointerId) return;
     if (this.global == null) {
       console.error("SnapLine: node dragging requires an initialized engine.");
@@ -704,7 +704,7 @@ class NodeMirror extends ElementObject {
   protected finishSelectionDrag(): void {}
 
   /** Applies pointer displacement to the drag origin, allowing application position policy to override it. */
-  setDragPosition(prop: Pick<dragProp, "position">) {
+  setDragPosition(prop: Pick<DragEventPayload, "position">) {
     const dx = prop.position.x - this.#pointerReferenceX;
     const dy = prop.position.y - this.#pointerReferenceY;
     const x = this.#dragStartX + dx;
@@ -723,7 +723,7 @@ class NodeMirror extends ElementObject {
   }
 
   /** Commits final geometry, releases resize or group-carry state, and refreshes membership. */
-  onDragEnd(prop: dragEndProp) {
+  onDragEnd(prop: DragEndEventPayload) {
     // this.#dragPointerId will be undefined if drag was canceled
     // earlier for any reason, in which case we should not proceed.
     if (this.#dragPointerId !== prop.pointerId) return;
@@ -794,7 +794,7 @@ class NodeMirror extends ElementObject {
   }
 
   /** Finishes click selection while preserving active drag ownership for the later drag-end event. */
-  onUp(prop: pointerUpProp) {
+  onUp(prop: PointerUpEventPayload) {
     if (this.#dragPointerId !== prop.event.pointerId) return;
 
     // pointerUp precedes dragEnd; the resize must retain ownership until its commit.
@@ -911,13 +911,13 @@ class ResizeRegionMirror extends ElementObject {
   }
 
   /** Arms the owning node for this region’s resize direction on primary input. */
-  #onPointerDown(prop: pointerDownProp): void {
+  #onPointerDown(prop: PointerDownEventPayload): void {
     if (prop.event.button !== 0) return;
     this.node.armResize(prop, this.handle);
   }
 
   /** Transfers the captured gesture from the resize region to its node. */
-  #onDragStart(prop: dragStartProp): void {
+  #onDragStart(prop: DragStartEventPayload): void {
     prop.handoffTo(this.node);
   }
 

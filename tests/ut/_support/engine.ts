@@ -116,12 +116,12 @@ export async function drainFrames(
   }
   try {
     for (let frame = 0; frame < maximumFrames; frame++) {
-      if (Object.values(global.queue).every((stage) => stage.size === 0))
+      if (Object.values(global.frameTaskQueues).every((stage) => stage.size === 0))
         return;
       await environment.runFrame();
     }
     expect(
-      Object.values(global.queue).every((stage) => stage.size === 0),
+      Object.values(global.frameTaskQueues).every((stage) => stage.size === 0),
       `engine settled within ${maximumFrames} frames`,
     ).toBe(true);
   } finally {

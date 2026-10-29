@@ -5,7 +5,7 @@ import {
   type Engine,
   type EngineFailure,
 } from "@snap-engine/core";
-import type { FrameStages } from "../../../../src/object";
+import type { FrameStage } from "@snap-engine/core";
 import { createEngineEnvironment } from "../../_support/engine";
 
 let reported: unknown[];
@@ -24,7 +24,7 @@ afterEach(() => {
   else Reflect.deleteProperty(globalThis, "reportError");
 });
 
-const stages: FrameStages[] = [
+const stages: FrameStage[] = [
   "READ_1",
   "WRITE_1",
   "READ_2",
@@ -70,14 +70,16 @@ for (const stage of stages) {
           { stage: otherStage },
         );
       let frames = 0;
-      healthy.frameController.subscribe(() => {
-        frames++;
-      });
+      healthy.frameController.callbacks.healthProbe = {
+        callback: () => {
+          frames++;
+        },
+      };
       await environment.runFrame();
       expect(calls).toEqual(stages);
       expect(failed.failure).toEqual({ error, source: stage });
       expect(failed.hydrated).toBe(false);
-      expect(failed.getObject(object.id)).toBeNull();
+      expect(failed.query.get(BaseObject, object.id)).toBeNull();
       expect(failed.containerElement?.textContent).toBe("Aw, Snap (Engine)");
       expect(() => failed.hydrate()).toThrow("crashed");
       object.schedule(
@@ -112,9 +114,11 @@ for (const phase of [
       const failed = environment.createEngine();
       const healthy = environment.createEngine();
       let ticks = 0;
-      healthy.frameController.subscribe(() => {
-        ticks++;
-      });
+      healthy.frameController.callbacks.healthProbe = {
+        callback: () => {
+          ticks++;
+        },
+      };
       failed[phase] = () => {
         throw new Error(phase);
       };
@@ -139,13 +143,14 @@ for (const source of ["frame", "stage", "container"] as const) {
       const reject = async () => {
         throw error;
       };
-      if (source === "frame") failed.frameController.subscribe(reject);
+      if (source === "frame")
+        failed.frameController.callbacks.fail = { callback: reject };
       else if (source === "stage") {
         const failedWork = new BaseObject(failed);
         failedWork.hydrate();
         failedWork.schedule(reject, { stage: "WRITE_2" });
       } else {
-        failed.subscribeEvent("containerAssigned", "reject", reject);
+        failed.event.container.assigned["reject"] = reject;
         failed.assignDom(failed.containerElement!);
       }
       await environment.runFrame();
@@ -207,18 +212,22 @@ test("failed subclass cleanup cannot retain Core observers or prevent replacemen
     object.element = environment.document.createElement("div");
     object.hydrate();
     const error = new Error("initial failure");
-    failed.frameController.subscribe(() => {
-      throw error;
-    });
+    failed.frameController.callbacks.fail = {
+      callback: () => {
+        throw error;
+      },
+    };
     await environment.runFrame();
     expect(object.element).toBeNull();
-    expect(object.isDeleteRequested).toBe(true);
+    expect(object.destroyed).toBe(true);
     expect(failed.failure?.error).toBe(error);
     expect(reported).toEqual([cleanupError, error]);
     let frames = 0;
-    replacement!.frameController.subscribe(() => {
-      frames++;
-    });
+    replacement!.frameController.callbacks.healthProbe = {
+      callback: () => {
+        frames++;
+      },
+    };
     await environment.runFrame();
     expect(frames).toBe(1);
   } finally {
@@ -230,16 +239,20 @@ test("the last engine can fail, stop its clock, and be replaced later", async ()
   const environment = createEngineEnvironment();
   try {
     const failed = environment.createEngine();
-    failed.frameController.subscribe(() => {
-      throw "failed";
-    });
+    failed.frameController.callbacks.fail = {
+      callback: () => {
+        throw "failed";
+      },
+    };
     await environment.runFrame(16, false);
     expect(failed.failure?.error).toBe("failed");
     const replacement = environment.createEngine();
     let frames = 0;
-    replacement.frameController.subscribe(() => {
-      frames++;
-    });
+    replacement.frameController.callbacks.healthProbe = {
+      callback: () => {
+        frames++;
+      },
+    };
     await environment.runFrame();
     expect(frames).toBe(1);
   } finally {
@@ -269,7 +282,7 @@ for (const source of ["input", "object.dom"] as const) {
           }),
         );
       } else {
-        object.event.dom.onAssignDom = reject;
+        object.event.dom.bound = reject;
         object.element = failed.containerElement;
         object.hydrate();
       }
@@ -300,15 +313,17 @@ test("object observer callback errors retire only their owning engine", async ()
     object.element = failed.containerElement;
     object.hydrate();
     const error = new Error("resize failed");
-    object.event.dom.onResize = () => {
+    object.event.dom.resized = () => {
       throw error;
     };
     callbacks[0]([], {} as ResizeObserver);
     expect(failed.failure?.error).toBe(error);
     let frames = 0;
-    healthy.frameController.subscribe(() => {
-      frames++;
-    });
+    healthy.frameController.callbacks.healthProbe = {
+      callback: () => {
+        frames++;
+      },
+    };
     await environment.runFrame();
     expect(frames).toBe(1);
     expect(reported).toEqual([error]);
@@ -324,15 +339,21 @@ test("a throwing frame subscriber skips its later subscribers while a neighbor c
     const failed = environment.createEngine();
     const healthy = environment.createEngine();
     const calls: string[] = [];
-    failed.frameController.subscribe(() => {
-      throw new Error("frame failed");
-    });
-    failed.frameController.subscribe(() => {
-      calls.push("retired");
-    });
-    healthy.frameController.subscribe(() => {
-      calls.push("healthy");
-    });
+    failed.frameController.callbacks.fail = {
+      callback: () => {
+        throw new Error("frame failed");
+      },
+    };
+    failed.frameController.callbacks.afterFailure = {
+      callback: () => {
+        calls.push("retired");
+      },
+    };
+    healthy.frameController.callbacks.healthProbe = {
+      callback: () => {
+        calls.push("healthy");
+      },
+    };
     await environment.runFrame();
     await environment.runFrame();
     expect(calls).toEqual(["healthy", "healthy"]);
@@ -364,14 +385,16 @@ test("a throwing resource hook still releases Core state once before its engine 
     await environment.runFrame();
     expect(failed.failure?.error).toBe(error);
     expect(object.element).toBeNull();
-    expect(object.isDeleteRequested).toBe(true);
+    expect(object.destroyed).toBe(true);
     expect(object.disposals).toBe(1);
     expect(() => object.destroy(false)).not.toThrow();
     expect(object.disposals).toBe(1);
     let ticks = 0;
-    healthy.frameController.subscribe(() => {
-      ticks++;
-    });
+    healthy.frameController.callbacks.healthProbe = {
+      callback: () => {
+        ticks++;
+      },
+    };
     await environment.runFrame();
     expect(ticks).toBe(1);
     expect(reported).toEqual([error]);
@@ -390,18 +413,21 @@ for (const source of ["frame", "READ_1"] as const) {
       object.hydrate();
       const error = new Error("nested callback failed");
       const effects: string[] = [];
-      object.event.dom.onResize = () => {
+      object.event.dom.resized = () => {
         throw error;
       };
       const work = () => {
-        object.event.dom.onResize?.();
+        object.event.dom.resized?.();
         effects.push("continued after failure");
       };
-      if (source === "frame") failed.frameController.subscribe(work);
+      if (source === "frame")
+        failed.frameController.callbacks.fail = { callback: work };
       else object.schedule(work, { stage: source });
-      healthy.frameController.subscribe(() => {
-        effects.push("healthy");
-      });
+      healthy.frameController.callbacks.healthProbe = {
+        callback: () => {
+          effects.push("healthy");
+        },
+      };
       await environment.runFrame();
       await environment.runFrame();
       expect(effects).toEqual(["healthy", "healthy"]);
@@ -443,9 +469,11 @@ for (const settlement of ["resolve", "reject"] as const) {
       let healthyReads = 0;
       let retiredWrites = 0;
       let ticks = 0;
-      healthy.frameController.subscribe(() => {
-        ticks++;
-      });
+      healthy.frameController.callbacks.healthProbe = {
+        callback: () => {
+          ticks++;
+        },
+      };
       const object = new BaseObject(failed);
       object.hydrate();
       object.schedule(
@@ -661,9 +689,11 @@ test("normal destruction releases a pending stage before the task settles", asyn
     expect(reads).toBe(1);
     const replacement = environment.createEngine();
     let ticks = 0;
-    replacement.frameController.subscribe(() => {
-      ticks++;
-    });
+    replacement.frameController.callbacks.healthProbe = {
+      callback: () => {
+        ticks++;
+      },
+    };
     await environment.runFrame();
     expect(ticks).toBe(1);
     expect(reported).toEqual([]);

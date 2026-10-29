@@ -4,7 +4,7 @@
   import { getContext, onMount, onDestroy } from "svelte";
   import { ElementObject } from "@snap-engine/core";
   import type { Engine } from "@snap-engine/core";
-  import type { dragProp, dragStartProp, dragEndProp } from "@snap-engine/core";
+  import type { DragEventPayload, DragStartEventPayload, DragEndEventPayload } from "@snap-engine/core";
 
   let { 
     children, 
@@ -62,7 +62,7 @@
     );
 
     // Drag event handlers
-    object.event.input.dragStart = (prop: dragStartProp) => {
+    object.event.input.dragStart = (prop: DragStartEventPayload) => {
       if (!object) return;
       // Claim the pointer while dragging (auto-releases at gesture end).
       object.engine.input.claimPointer(prop.pointerId);
@@ -78,7 +78,7 @@
       }
     };
 
-    object.event.input.drag = (prop: dragProp) => {
+    object.event.input.drag = (prop: DragEventPayload) => {
       if (!object) return;
       const dx = prop.position.x - mouseDownX;
       const dy = prop.position.y - mouseDownY;
@@ -86,7 +86,7 @@
       object.worldTransform = { x: dragStartX + dx, y: dragStartY + dy };
       object.schedule(() => object?.writeTransform(), {
         stage: "WRITE_2",
-        queueId: `${object.id}-transform`,
+        taskId: `${object.id}-transform`,
       });
       
       if (onDrag) {
@@ -94,7 +94,7 @@
       }
     };
 
-    object.event.input.dragEnd = (_: dragEndProp) => {
+    object.event.input.dragEnd = (_: DragEndEventPayload) => {
 
       isDragging = false;
 

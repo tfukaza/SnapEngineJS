@@ -2,7 +2,10 @@ import type { Engine } from "./engine";
 import { releaseSafely } from "./errors";
 import { animationEngine, registerAnimationGroup } from "./object";
 
-export type KeyframeList = Record<string, PropertyIndexedKeyframes[string]>;
+export type AnimationKeyframes = Record<
+  string,
+  PropertyIndexedKeyframes[string]
+>;
 
 const INITIAL_VARIABLE_CHANNEL_COUNT = 2;
 const VARIABLE_CHANNEL_GROWTH_FACTOR = 2;
@@ -166,7 +169,7 @@ function releaseVariableChannels(target: Element, channels: VariableChannel[]) {
   }
 }
 
-export interface KeyframeProperty {
+export interface AnimationOptions {
   offset?: (number | string)[];
   easing?: string | string[];
   duration?: number | number[];
@@ -177,7 +180,7 @@ export interface KeyframeProperty {
   persist?: boolean;
 }
 
-export interface AnimationInterface {
+export interface AnimationPlayback {
   play(): void;
   pause(): void;
   cancel(): void;
@@ -185,10 +188,10 @@ export interface AnimationInterface {
   calculateFrame(currentTime: number): boolean;
   currentTime: number;
   progress: number;
-  requestDelete: boolean;
+  removalRequested: boolean;
 }
 
-interface NormalizedKeyframeProperty {
+interface NormalizedAnimationOptions {
   offset: number[];
   easing: string[];
   duration: number[];
@@ -208,7 +211,7 @@ interface KeyframeBuildResult {
   hasVariable: boolean;
 }
 
-const DEFAULT_KEYFRAME_PROPERTY = {
+const DEFAULT_ANIMATION_OPTIONS = {
   duration: 1000,
   delay: 0,
   easing: "linear",
@@ -216,7 +219,7 @@ const DEFAULT_KEYFRAME_PROPERTY = {
 } as const;
 
 /** Returns the longest authored property timeline, counting scalars as one frame. */
-function getKeyframeCount(keyframe: KeyframeList): number {
+function getKeyframeCount(keyframe: AnimationKeyframes): number {
   let count = 0;
   for (const value of Object.values(keyframe)) {
     count = Math.max(count, Array.isArray(value) ? value.length : 1);
@@ -256,26 +259,26 @@ function normalizeList<T>(value: T | T[]): T[] {
 }
 
 /** Owns timing arrays and fills unspecified segment easings with the last easing. */
-function normalizeKeyframeProperty(
-  keyframe: KeyframeList,
-  property: KeyframeProperty,
-): NormalizedKeyframeProperty {
-  const hasExplicitOffset = property.offset != null;
+function normalizeAnimationOptions(
+  keyframe: AnimationKeyframes,
+  options: AnimationOptions,
+): NormalizedAnimationOptions {
+  const hasExplicitOffset = options.offset != null;
   const offset =
-    property.offset?.map(normalizeOffset) ??
+    options.offset?.map(normalizeOffset) ??
     createDefaultOffsets(getKeyframeCount(keyframe));
   const easing = normalizeList(
-    property.easing ?? DEFAULT_KEYFRAME_PROPERTY.easing,
+    options.easing ?? DEFAULT_ANIMATION_OPTIONS.easing,
   );
   const duration = normalizeList(
-    property.duration ?? DEFAULT_KEYFRAME_PROPERTY.duration,
+    options.duration ?? DEFAULT_ANIMATION_OPTIONS.duration,
   );
   const totalDuration = duration.reduce((sum, value) => sum + value, 0);
   const desiredEasingLength = Math.max(1, offset.length - 1);
 
   if (easing.length < desiredEasingLength) {
     const lastEasing =
-      easing[easing.length - 1] ?? DEFAULT_KEYFRAME_PROPERTY.easing;
+      easing[easing.length - 1] ?? DEFAULT_ANIMATION_OPTIONS.easing;
     while (easing.length < desiredEasingLength) {
       easing.push(lastEasing);
     }
@@ -286,11 +289,11 @@ function normalizeKeyframeProperty(
     easing,
     duration,
     totalDuration,
-    delay: property.delay ?? DEFAULT_KEYFRAME_PROPERTY.delay,
-    tick: property.tick,
-    start: property.start,
-    finish: property.finish,
-    persist: property.persist ?? DEFAULT_KEYFRAME_PROPERTY.persist,
+    delay: options.delay ?? DEFAULT_ANIMATION_OPTIONS.delay,
+    tick: options.tick,
+    start: options.start,
+    finish: options.finish,
+    persist: options.persist ?? DEFAULT_ANIMATION_OPTIONS.persist,
     hasExplicitOffset,
   };
 }
@@ -315,10 +318,10 @@ function normalizeVariableValues(
  */
 function createKeyframeBuildResult(
   target: Element,
-  keyframe: KeyframeList,
+  keyframe: AnimationKeyframes,
   keyframeLength: number,
 ): KeyframeBuildResult {
-  const cssKeyframe: KeyframeList = {};
+  const cssKeyframe: AnimationKeyframes = {};
   const variableProperties: Record<string, string> = {};
   const variableEntries = Object.entries(keyframe).filter(([key]) =>
     key.startsWith("$"),
@@ -367,41 +370,41 @@ function createKeyframeBuildResult(
  * Custom variables are useful for animating non-CSS properties via the tick callback.
  *
  * Features:
- * - CSS property animations
+ * - CSS options animations
  * - Custom variable animations (e.g., $value, $progress)
  * - Per-keyframe easing functions
  * - Callbacks on each frame and completion
  */
-class AnimationObject implements AnimationInterface {
+class AnimationObject implements AnimationPlayback {
   #target: Element;
   #engine: Engine | undefined;
-  #property: NormalizedKeyframeProperty;
+  #options: NormalizedAnimationOptions;
   #variableProperties: Record<string, string>;
   #variableChannels: VariableChannel[];
   #animation: Animation;
   #hasVariable: boolean;
-  requestDelete: boolean;
+  removalRequested: boolean;
 
   constructor(
     target: Element | null,
-    keyframe: KeyframeList,
-    property?: KeyframeProperty,
+    keyframe: AnimationKeyframes,
+    options?: AnimationOptions,
     engine?: Engine,
   );
   constructor(
     target: Element | null,
-    keyframe: KeyframeList,
-    property: KeyframeProperty = {},
+    keyframe: AnimationKeyframes,
+    options: AnimationOptions = {},
     engine?: Engine,
   ) {
     this.#engine = engine;
     this.#target = target ?? getSharedAnimationTarget(engine);
-    this.#property = normalizeKeyframeProperty(keyframe, property);
+    this.#options = normalizeAnimationOptions(keyframe, options);
 
     const keyframeBuild = createKeyframeBuildResult(
       this.#target,
       keyframe,
-      this.#property.offset.length,
+      this.#options.offset.length,
     );
     const cssKeyframe = keyframeBuild.cssKeyframe;
     this.#variableProperties = keyframeBuild.variableProperties;
@@ -409,25 +412,25 @@ class AnimationObject implements AnimationInterface {
     this.#hasVariable = keyframeBuild.hasVariable;
 
     try {
-      if (this.#property.hasExplicitOffset) {
-        cssKeyframe.offset = this.#property.offset;
+      if (this.#options.hasExplicitOffset) {
+        cssKeyframe.offset = this.#options.offset;
       }
 
       const animationProperty: KeyframeEffectOptions = {
-        delay: this.#property.delay,
+        delay: this.#options.delay,
         fill: "both",
       };
 
-      if (this.#property.duration.length > 1) {
-        cssKeyframe.duration = this.#property.duration;
+      if (this.#options.duration.length > 1) {
+        cssKeyframe.duration = this.#options.duration;
       } else {
-        animationProperty.duration = this.#property.duration[0];
+        animationProperty.duration = this.#options.duration[0];
       }
 
-      if (this.#property.easing.length > 1) {
-        cssKeyframe.easing = this.#property.easing;
+      if (this.#options.easing.length > 1) {
+        cssKeyframe.easing = this.#options.easing;
       } else {
-        animationProperty.easing = this.#property.easing[0];
+        animationProperty.easing = this.#options.easing[0];
       }
 
       this.#animation = new Animation(
@@ -437,17 +440,17 @@ class AnimationObject implements AnimationInterface {
       this.#releaseVariableChannels();
       throw error;
     }
-    this.requestDelete = false;
+    this.removalRequested = false;
     this.#animation.onfinish = () => {
       this.#runCallback(() => {
-        const result = this.#property.finish?.();
+        const result = this.#options.finish?.();
         this.#commitStyles();
-        if (this.#property.persist) {
+        if (this.#options.persist) {
           this.#animation.pause();
         } else {
           this.#animation.cancel();
           this.#releaseVariableChannels();
-          this.requestDelete = true;
+          this.removalRequested = true;
         }
         return result;
       });
@@ -471,14 +474,14 @@ class AnimationObject implements AnimationInterface {
     const engine = animationEngine(this) ?? this.#engine;
     if (engine && !engine.hydrated) return;
     this.#animation.play();
-    this.#runCallback(() => this.#property.start?.());
+    this.#runCallback(() => this.#options.start?.());
   }
 
   /** Cancels playback and releases variable channels for another animation. */
   cancel() {
     this.#animation.cancel();
     this.#releaseVariableChannels();
-    this.requestDelete = true;
+    this.removalRequested = true;
   }
 
   /** Reverses browser playback from its current time. */
@@ -493,11 +496,9 @@ class AnimationObject implements AnimationInterface {
       return false;
     }
     if (this.#hasVariable) {
-      this.#runCallback(() =>
-        this.#property.tick?.(this.#readVariableValues()),
-      );
+      this.#runCallback(() => this.#options.tick?.(this.#readVariableValues()));
     } else {
-      this.#runCallback(() => this.#property.tick?.({}));
+      this.#runCallback(() => this.#options.tick?.({}));
     }
     return false;
   }
@@ -545,7 +546,7 @@ class AnimationObject implements AnimationInterface {
 
   set progress(progress: number) {
     this.currentTime =
-      (this.#property.totalDuration + this.#property.delay) * progress;
+      (this.#options.totalDuration + this.#options.delay) * progress;
   }
 }
 
@@ -553,18 +554,18 @@ class AnimationObject implements AnimationInterface {
  * Groups animations for simultaneous playback control. Time and progress reads
  * come from the first member; writes are forwarded to every member.
  */
-class SequenceObject implements AnimationInterface {
-  #animations: AnimationInterface[];
+class AnimationGroup implements AnimationPlayback {
+  #animations: AnimationPlayback[];
 
-  requestDelete: boolean;
+  removalRequested: boolean;
 
   constructor() {
     this.#animations = [];
-    this.requestDelete = false;
+    this.removalRequested = false;
   }
 
   /** Appends a member without changing its playback state. */
-  add(animation: AnimationInterface) {
+  add(animation: AnimationPlayback) {
     registerAnimationGroup(animation, this);
     this.#animations.push(animation);
   }
@@ -589,7 +590,7 @@ class SequenceObject implements AnimationInterface {
     for (const animation of this.#animations) {
       releaseSafely(() => animation.cancel());
     }
-    this.requestDelete = true;
+    this.removalRequested = true;
   }
 
   /** Reverses each member from its current playback position. */
@@ -630,4 +631,4 @@ class SequenceObject implements AnimationInterface {
   }
 }
 
-export { AnimationObject, SequenceObject };
+export { AnimationObject, AnimationGroup };

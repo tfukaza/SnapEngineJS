@@ -114,11 +114,11 @@ export class DirectDragController {
       async () => {
         await settleMutation();
 
-        if (root.isDeleteRequested || getDragSessionController(root)) return;
+        if (root.destroyed || getDragSessionController(root)) return;
         const item = root.findItemById(initiatingItemId);
         const inputElement = item?.inputElement;
 
-        if (!item || item.isDeleteRequested || !inputElement?.isConnected) {
+        if (!item || item.destroyed || !inputElement?.isConnected) {
           return;
         }
 
@@ -126,7 +126,7 @@ export class DirectDragController {
       },
       {
         stage: "WRITE_3",
-        queueId: `${this.#queueIdPrefix}-focus`,
+        taskId: `${this.#queueIdPrefix}-focus`,
       },
     );
   }
@@ -319,7 +319,7 @@ export class DirectDragController {
   ): void {
     const session = this.#session;
     const item = session.primaryItem;
-    const queueId = `${this.#queueIdPrefix}-move-${item.id}`;
+    const taskId = `${this.#queueIdPrefix}-move-${item.id}`;
 
     const placementTarget =
       candidate.kind === "swap" && candidateIndex === this.#homeCandidateIndex
@@ -348,7 +348,7 @@ export class DirectDragController {
       },
       {
         stage: "READ_1",
-        queueId: `${queueId}-read`,
+        taskId: `${taskId}-read`,
       },
     );
 
@@ -379,11 +379,11 @@ export class DirectDragController {
       },
       {
         stage: "WRITE_1",
-        queueId,
+        taskId,
       },
     );
 
-    session.root.queueReadTree("READ_2", queueId);
+    session.root.queueReadTree("READ_2", taskId);
   }
 
   /** Select an admitted destination and reserve movement ownership until it settles. */
@@ -533,7 +533,7 @@ export class DirectDragController {
     }
 
     if (
-      container.isDeleteRequested ||
+      container.destroyed ||
       container.rootContainer !== this.#session.root
     ) {
       throw new Error(

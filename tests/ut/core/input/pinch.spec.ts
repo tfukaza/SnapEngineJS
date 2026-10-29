@@ -36,9 +36,9 @@ for (const scope of ["object", "global"] as const) {
       const recipient =
         scope === "object" ? destination.event.input : h.engine.event.global;
       recipient.pinch = () => events.push("move");
-      recipient.pinchEnd = ({ cancelled }) => events.push(`end:${cancelled}`);
-      first.event.input.pointerUp = ({ event, cancelled }) =>
-        events.push(`up:${event.pointerId}:${cancelled}`);
+      recipient.pinchEnd = ({ canceled }) => events.push(`end:${canceled}`);
+      first.event.input.pointerUp = ({ event, canceled }) =>
+        events.push(`up:${event.pointerId}:${canceled}`);
       second.event.input.pointerUp = first.event.input.pointerUp;
       const targets =
         scope === "object" ? [elements[0], elements[0]] : elements;

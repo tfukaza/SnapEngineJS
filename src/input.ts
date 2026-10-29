@@ -1,13 +1,14 @@
+import { installInputEventServices } from "./runtime-events";
 import type { GestureEventPayloadMap } from "./gesture-types";
 export type {
-  dragStartProp,
-  dragProp,
-  dragEndProp,
-  pinchStartProp,
-  pinchProp,
-  pinchEndProp,
+  DragStartEventPayload,
+  DragEventPayload,
+  DragEndEventPayload,
+  PinchStartEventPayload,
+  PinchEventPayload,
+  PinchEndEventPayload,
   PinchSnapshot,
-  swipeProp,
+  SwipeEventPayload,
 } from "./gesture-types";
 import type { GlobalManager } from "./global";
 import { BaseObject, ElementObject } from "./object";
@@ -17,7 +18,7 @@ import { pointerPositionFromScreen } from "./camera";
 import { reportConsumerError } from "./errors";
 import type { Engine } from "./engine";
 
-export enum mouseButton {
+export enum MouseButton {
   LEFT = 0,
   MIDDLE = 1,
   RIGHT = 2,
@@ -25,7 +26,7 @@ export enum mouseButton {
   FORWARD = 4,
 }
 
-export enum mouseButtonBitmap {
+export enum MouseButtonMask {
   LEFT = 1,
   MIDDLE = 2,
   RIGHT = 4,
@@ -33,7 +34,7 @@ export enum mouseButtonBitmap {
   FORWARD = 16,
 }
 
-export interface pointerDownProp {
+export interface PointerDownEventPayload {
   event: PointerEvent;
   objectId: string | null;
   position: PointerPosition;
@@ -41,49 +42,49 @@ export interface pointerDownProp {
   isWithinEngine: boolean;
 }
 
-export interface pointerMoveProp {
+export interface PointerMoveEventPayload {
   event: PointerEvent | null;
   objectId: string | null;
   position: PointerPosition;
   button: number;
 }
 
-export interface pointerUpProp {
+export interface PointerUpEventPayload {
   event: PointerEvent;
   objectId: string | null;
   position: PointerPosition;
   button: number;
-  cancelled: boolean;
+  canceled: boolean;
 }
 
 export interface GestureHandoffControl {
   handoffTo(objectOrId: ElementObject<DomElement> | string): void;
 }
 
-export interface mouseWheelProp {
+export interface MouseWheelEventPayload {
   event: WheelEvent;
   objectId: string | null;
   position: PointerPosition;
   delta: number;
 }
 
-export interface keyDownProp {
+export interface KeyDownEventPayload {
   event: KeyboardEvent;
   /** DOM-backed object associated with the element focused for this key event. */
   focusedObject: ElementObject<DomElement> | null;
 }
 
 export interface BasicInputEventPayloadMap {
-  keyDown: keyDownProp;
-  pointerDown: pointerDownProp;
-  pointerMove: pointerMoveProp;
-  pointerUp: pointerUpProp;
-  mouseWheel: mouseWheelProp;
+  keyDown: KeyDownEventPayload;
+  pointerDown: PointerDownEventPayload;
+  pointerMove: PointerMoveEventPayload;
+  pointerUp: PointerUpEventPayload;
+  mouseWheel: MouseWheelEventPayload;
 }
 
 export interface InputEventPayloadMap
   extends BasicInputEventPayloadMap, GestureEventPayloadMap {}
-export type InputEventCallback = {
+export type InputEventCallbacks = {
   [Name in keyof InputEventPayloadMap]:
     ((prop: InputEventPayloadMap[Name]) => void) | null;
 };
@@ -91,7 +92,7 @@ export type InputEventCallback = {
 /**
  * General input event data struct for both mouse and touch pointers.
  */
-export type pointerData = {
+export type PointerState = {
   id: number; // pointer id
   callerObjectId: string | null; // ID of the object that triggered the pointer event
   timestamp: number; // Timestamp of the pointer event
@@ -122,11 +123,11 @@ type InputEventPayload = InputEventPayloadMap[keyof InputEventPayloadMap];
 type GlobalInputCallback = (prop: InputEventPayload) => void;
 
 type GlobalCallbackRegistry = Record<
-  keyof InputEventCallback,
+  keyof InputEventCallbacks,
   Record<string, { callback: GlobalInputCallback; engine: Engine | null }>
 >;
 
-export type InputPointer = pointerData & {
+export type InputPointer = PointerState & {
   originOwner: ElementObject<DomElement> | null;
   owner: ElementObject<DomElement> | null;
   currentOwner: ElementObject<DomElement> | null;
@@ -142,7 +143,7 @@ export type InputChange =
   | {
       type: "down" | "move" | "beforeUp" | "up" | "claim";
       pointer: InputPointer;
-      cancelled?: boolean;
+      canceled?: boolean;
     }
   | { type: "remove"; object: ElementObject<DomElement> }
   | { type: "reset" };
@@ -167,11 +168,11 @@ type HandoffDestination = {
 
 type FinalizePointerOptions = {
   event: PointerEvent;
-  cancelled: boolean;
+  canceled: boolean;
   dispatchTerminal?: boolean;
 };
 
-const inputEventKeys: Array<keyof InputEventCallback> = [
+const inputEventKeys: Array<keyof InputEventCallbacks> = [
   "keyDown",
   "pointerDown",
   "pointerMove",
@@ -205,7 +206,7 @@ class InputControl {
   #recognizers = new Map<string, InstalledRecognizer>();
   #pointers: Map<number, InputPointer>;
   global: GlobalManager | null;
-  globalCallbacks: GlobalCallbackRegistry;
+  #globalCallbacks: GlobalCallbackRegistry;
   constructor(global: GlobalManager, engine: Engine) {
     this.global = global;
     this.#document = document;
@@ -213,7 +214,12 @@ class InputControl {
     this.#elementByObjectId = new Map();
     this.#objectByElement = new WeakMap();
     this.#pointers = new Map();
-    this.globalCallbacks = this.#createGlobalCallbackRegistry();
+    this.#globalCallbacks = this.#createGlobalCallbackRegistry();
+    installInputEventServices(this, {
+      subscribe: this.#subscribeGlobalInput.bind(this),
+      unsubscribe: this.#unsubscribeGlobalInput.bind(this),
+      observe: this.#observePointers.bind(this),
+    });
   }
 
   /** Installs extensions atomically; identical configurations share one instance. */
@@ -283,7 +289,7 @@ class InputControl {
   }
 
   /** Observes native state without subscribing through claimed global callbacks. @internal */
-  observePointers(callback: (change: InputChange) => void): () => void {
+  #observePointers(callback: (change: InputChange) => void): () => void {
     this.#observers.add(callback);
     return () => {
       this.#observers.delete(callback);
@@ -392,7 +398,7 @@ class InputControl {
     this.#recognizers.clear();
     this.#observers.clear();
     this.#destroyListeners();
-    this.globalCallbacks = this.#createGlobalCallbackRegistry();
+    this.#globalCallbacks = this.#createGlobalCallbackRegistry();
     this.#container = null;
     this.#elementByObjectId.clear();
     this.#objectByElement = new WeakMap();
@@ -453,7 +459,7 @@ class InputControl {
     for (const pointer of affectedPointers) {
       this.#finalizePointer(pointer, {
         event: pointer.lastEvent,
-        cancelled: true,
+        canceled: true,
       });
     }
   }
@@ -488,13 +494,13 @@ class InputControl {
   }
 
   /** Replaces the named global subscription, optionally scoped to one engine. */
-  subscribeGlobalCursorEvent<EventName extends keyof InputEventCallback>(
+  #subscribeGlobalInput<EventName extends keyof InputEventCallbacks>(
     event: EventName,
     id: string,
     callback: (prop: InputEventPayloadMap[EventName]) => void,
     engine: Engine | null,
   ) {
-    const callbacks = this.globalCallbacks[event] as Record<
+    const callbacks = this.#globalCallbacks[event] as Record<
       string,
       { callback: GlobalInputCallback; engine: Engine | null }
     >;
@@ -505,8 +511,8 @@ class InputControl {
   }
 
   /** Removes the named global subscription if it is still registered. */
-  unsubscribeGlobalCursorEvent(event: keyof InputEventCallback, id: string) {
-    delete this.globalCallbacks[event][id];
+  #unsubscribeGlobalInput(event: keyof InputEventCallbacks, id: string) {
+    delete this.#globalCallbacks[event][id];
   }
 
   /** Detaches the current container and document listener sets together. */
@@ -577,7 +583,7 @@ class InputControl {
         `InputControl.handoffTo: destination must resolve to an ElementObject in this engine.`,
       );
     }
-    if (object.engine !== this.#engine || object.isDeleteRequested) {
+    if (object.engine !== this.#engine || object.destroyed) {
       throw new Error(
         `InputControl.handoffTo: destination ${object.id} is not live in this engine.`,
       );
@@ -621,7 +627,7 @@ class InputControl {
   cancelPointer(pointer: InputPointer): void {
     this.#finalizePointer(pointer, {
       event: pointer.lastEvent,
-      cancelled: true,
+      canceled: true,
     });
   }
 
@@ -650,7 +656,7 @@ class InputControl {
    */
   #finalizePointer(
     pointer: InputPointer,
-    { event, cancelled, dispatchTerminal = true }: FinalizePointerOptions,
+    { event, canceled, dispatchTerminal = true }: FinalizePointerOptions,
   ): void {
     if (pointer.finalizing || this.#pointers.get(pointer.id) !== pointer) {
       return;
@@ -662,22 +668,22 @@ class InputControl {
 
     try {
       if (dispatchTerminal) {
-        this.#notify({ type: "beforeUp", pointer, cancelled });
+        this.#notify({ type: "beforeUp", pointer, canceled });
         const currentOwner =
           pointer.captureElement != null
             ? pointer.owner
             : this.#getTargetOwner(event);
-        const pointerUp: pointerUpProp = {
+        const pointerUp: PointerUpEventPayload = {
           event,
           objectId: this.#getOwnerId(currentOwner),
           position: this.coordinates(event.clientX, event.clientY),
           button: event.buttons,
-          cancelled,
+          canceled,
         };
         this.#dispatchObjectEvent(currentOwner, "pointerUp", pointerUp);
         this.#dispatchGlobalEvent("pointerUp", pointerUp);
 
-        this.#notify({ type: "up", pointer, cancelled });
+        this.#notify({ type: "up", pointer, canceled });
       }
     } finally {
       this.releasePointerCapture(pointer);
@@ -693,7 +699,7 @@ class InputControl {
     for (const pointer of [...this.#pointers.values()]) {
       this.#finalizePointer(pointer, {
         event: pointer.lastEvent,
-        cancelled: true,
+        canceled: true,
         dispatchTerminal,
       });
     }
@@ -738,7 +744,7 @@ class InputControl {
     };
     this.#pointers.set(event.pointerId, pointer);
 
-    const prop: pointerDownProp = {
+    const prop: PointerDownEventPayload = {
       event,
       objectId: owner?.id ?? null,
       position,
@@ -785,7 +791,7 @@ class InputControl {
       ((pointer.captureElement && !pointer.captureElement.isConnected) ||
         (ownerElement && !ownerElement.isConnected))
     ) {
-      this.#finalizePointer(pointer, { event, cancelled: true });
+      this.#finalizePointer(pointer, { event, canceled: true });
       return;
     }
 
@@ -796,7 +802,7 @@ class InputControl {
       currentOwner = this.#getTargetOwner(event);
     }
     const position = this.coordinates(event.clientX, event.clientY);
-    const prop: pointerMoveProp = {
+    const prop: PointerMoveEventPayload = {
       event,
       objectId: currentOwner?.id ?? null,
       position,
@@ -843,7 +849,7 @@ class InputControl {
       return;
     }
     if (this.#recaptureMovedElement(pointer, captureElement, event)) return;
-    this.#finalizePointer(pointer, { event, cancelled: true });
+    this.#finalizePointer(pointer, { event, canceled: true });
   };
 
   /**
@@ -870,7 +876,7 @@ class InputControl {
   }
 
   /** Completes tracked gestures or reports a standalone release inside the engine. */
-  #finishPointer(event: PointerEvent, cancelled = false) {
+  #finishPointer(event: PointerEvent, canceled = false) {
     const pointer = this.#pointers.get(event.pointerId) ?? null;
     const isInsideContainer = this.#isEventInsideContainer(event);
     if (!pointer && !isInsideContainer) {
@@ -882,19 +888,19 @@ class InputControl {
       const currentOwner = isInsideContainer
         ? this.#getTargetOwner(event)
         : null;
-      const prop: pointerUpProp = {
+      const prop: PointerUpEventPayload = {
         event,
         objectId: currentOwner?.id ?? null,
         position: this.coordinates(event.clientX, event.clientY),
         button: event.buttons,
-        cancelled,
+        canceled,
       };
       this.#dispatchObjectEvent(currentOwner, "pointerUp", prop);
       this.#dispatchGlobalEvent("pointerUp", prop);
       return;
     }
 
-    this.#finalizePointer(pointer, { event, cancelled });
+    this.#finalizePointer(pointer, { event, canceled });
   }
 
   #onWheel = (event: WheelEvent) => {
@@ -903,7 +909,7 @@ class InputControl {
     }
 
     const owner = this.#getTargetOwner(event);
-    const prop: mouseWheelProp = {
+    const prop: MouseWheelEventPayload = {
       event,
       objectId: owner?.id ?? null,
       position: this.coordinates(event.clientX, event.clientY),
@@ -924,7 +930,7 @@ class InputControl {
     }
 
     const focusedObject = this.#getTargetOwner(event);
-    const prop: keyDownProp = {
+    const prop: KeyDownEventPayload = {
       event,
       focusedObject,
     };
@@ -954,7 +960,7 @@ class InputControl {
   }
 
   /** Delivers a snapshot of the live owner's ancestor chain, stopping when the engine retires. */
-  #dispatchObjectEvent<EventName extends keyof InputEventCallback>(
+  #dispatchObjectEvent<EventName extends keyof InputEventCallbacks>(
     owner: ElementObject<DomElement> | null,
     event: EventName,
     prop: InputEventPayloadMap[EventName],
@@ -980,7 +986,7 @@ class InputControl {
   }
 
   /** Delivers matching global subscriptions until the engine retires. */
-  #dispatchGlobalEvent<EventName extends keyof InputEventCallback>(
+  #dispatchGlobalEvent<EventName extends keyof InputEventCallbacks>(
     event: EventName,
     prop: InputEventPayloadMap[EventName],
   ) {
@@ -992,7 +998,7 @@ class InputControl {
       );
     }
     for (const { callback, engine } of Object.values(
-      this.globalCallbacks[event],
+      this.#globalCallbacks[event],
     )) {
       if (engine && engine !== this.#engine) {
         continue;
@@ -1043,7 +1049,7 @@ class InputControl {
 
   /** Tests current registration, including teardown that removed the whole engine. */
   #isObjectRegistered(owner: BaseObject) {
-    if (owner.isDeleteRequested || !this.global || !this.#engine) {
+    if (owner.destroyed || !this.global || !this.#engine) {
       return false;
     }
 
@@ -1095,10 +1101,10 @@ class InputControl {
 }
 
 /** Creates independent callback slots for an engine or object. @internal */
-export function createInputCallbacks(): InputEventCallback {
+export function createInputCallbacks(): InputEventCallbacks {
   return Object.fromEntries(
     inputEventKeys.map((key) => [key, null]),
-  ) as InputEventCallback;
+  ) as InputEventCallbacks;
 }
 
 export { InputControl };

@@ -81,8 +81,8 @@ test("identical registrations share recognition and last disposal cancels only d
     const releaseSecond = h.input.use(drag());
     const calls: string[] = [];
     h.owners[0].event.input.dragStart = () => calls.push("start");
-    h.owners[0].event.input.dragEnd = ({ cancelled }) =>
-      calls.push(`end:${cancelled}`);
+    h.owners[0].event.input.dragEnd = ({ canceled }) =>
+      calls.push(`end:${canceled}`);
     h.owners[0].event.input.pointerUp = () => calls.push("up");
     h.stroke(1);
     releaseFirst();
@@ -154,11 +154,11 @@ test("one-to-two-to-three contacts cancel derived sessions without cancelling ra
     const events: string[] = [];
     const callbacks = h.owners[0].event.input;
     callbacks.dragStart = () => events.push("drag");
-    callbacks.dragEnd = ({ cancelled }) => events.push(`dragEnd:${cancelled}`);
+    callbacks.dragEnd = ({ canceled }) => events.push(`dragEnd:${canceled}`);
     callbacks.pinchStart = () => events.push("pinch");
-    callbacks.pinchEnd = ({ cancelled }) =>
-      events.push(`pinchEnd:${cancelled}`);
-    callbacks.pointerUp = ({ cancelled }) => events.push(`up:${cancelled}`);
+    callbacks.pinchEnd = ({ canceled }) =>
+      events.push(`pinchEnd:${canceled}`);
+    callbacks.pointerUp = ({ canceled }) => events.push(`up:${canceled}`);
     callbacks.swipe = ({ fingers }) => events.push(`swipe:${fingers}`);
     h.send("down", 1, 0);
     h.send("move", 1, 10);
@@ -193,8 +193,8 @@ test("a late claim cancels global pinch while object capture and recognition rem
   const h = fixture(pinch());
   try {
     const events: string[] = [];
-    h.engine.event.global.pinchEnd = ({ cancelled }) =>
-      events.push(`global-end:${cancelled}`);
+    h.engine.event.global.pinchEnd = ({ canceled }) =>
+      events.push(`global-end:${canceled}`);
     h.engine.event.global.pinch = () => events.push("global-move");
     h.owners[0].event.input.pinch = () => events.push("object-move");
     h.send("down", 1, 0);
@@ -310,8 +310,8 @@ test("disposal during dragStart produces one cancellation and a fresh installati
       release();
     };
     h.owners[0].event.input.drag = () => events.push("move");
-    h.owners[0].event.input.dragEnd = ({ cancelled }) =>
-      events.push(`end:${cancelled}`);
+    h.owners[0].event.input.dragEnd = ({ canceled }) =>
+      events.push(`end:${canceled}`);
     h.send("down", 1, 0);
     h.send("move", 1, 10);
     h.input.use(drag());
@@ -436,8 +436,8 @@ test("a second owner's targeted drag can claim before its move reaches global pi
     };
     h.owners[1].event.input.drag = () => events.push("object-move");
     h.engine.event.global.pinch = () => events.push("global-move");
-    h.engine.event.global.pinchEnd = ({ cancelled }) =>
-      events.push(`global-end:${cancelled}`);
+    h.engine.event.global.pinchEnd = ({ canceled }) =>
+      events.push(`global-end:${canceled}`);
     h.send("down", 1, 0);
     h.send("down", 2, 20, 0, 0, 1);
     h.send("move", 2, 30, 0, 50, 1);
@@ -509,8 +509,8 @@ test("a new stream started from raw pointerUp cannot join the ending group", () 
     const events: string[] = [];
     h.owners[0].event.input.dragStart = ({ pointerId }) =>
       events.push(`start:${pointerId}`);
-    h.owners[0].event.input.dragEnd = ({ pointerId, cancelled }) =>
-      events.push(`end:${pointerId}:${cancelled}`);
+    h.owners[0].event.input.dragEnd = ({ pointerId, canceled }) =>
+      events.push(`end:${pointerId}:${canceled}`);
     h.owners[0].event.input.pinchStart = () => events.push("pinch");
     h.owners[0].event.input.pointerUp = ({ event }) => {
       if (event.pointerId === 1) h.send("down", 2, 0);

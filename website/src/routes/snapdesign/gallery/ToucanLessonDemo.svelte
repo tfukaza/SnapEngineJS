@@ -799,8 +799,7 @@
 
     const controller = new AbortController();
     pendingAutomationRestart = controller;
-    galleryEngine.frameController.subscribe(
-      () => {
+    galleryEngine.frameController.callbacks.pendingAutomationRestart = { callback: () => {
         if (pendingAutomationRestart !== controller) return;
 
         pendingAutomationRestart = null;
@@ -816,9 +815,7 @@
         ) {
           startLessonAutomation();
         }
-      },
-      { signal: controller.signal },
-    );
+      }, ...{ signal: controller.signal } };
   }
 
   function startLessonAutomation() {

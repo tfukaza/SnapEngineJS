@@ -1,4 +1,8 @@
+import { observeHydration } from "../runtime-events";
+export { observeHydration, observeContainer } from "../runtime-events";
+export { createEventCallbackProxy } from "../util";
 import type { CoreObject, Engine } from "../index";
+export { parseTransformString } from "../util";
 
 export type RuntimeParent = Engine | CoreObject;
 type Retirement = { host: Element | null; finish(): void };
@@ -56,9 +60,9 @@ export function observeActivation(
       starting = false;
     }
   };
-  const unsubscribe = parent.subscribeHydration(refresh);
+  const unsubscribe = observeHydration(parent, refresh);
   const unsubscribeEngine =
-    parent === engine ? () => {} : engine.subscribeHydration(refresh);
+    parent === engine ? () => {} : observeHydration(engine, refresh);
   refresh();
   return () => {
     mounted = false;

@@ -400,7 +400,7 @@ test("move, reorder, removal, and cancellation keep state live", async () => {
     root.readDragSnapshotTree();
     root.captureDragSnapshotTree();
     harness.global.currentStage = "IDLE";
-    for (const queue of Object.values(harness.global.queue) as Map<
+    for (const queue of Object.values(harness.global.frameTaskQueues) as Map<
       string,
       unknown
     >[]) {

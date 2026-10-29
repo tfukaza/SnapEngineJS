@@ -67,7 +67,7 @@ test("pending unmount cancels activation; native effect replay retains identity"
     await Promise.resolve();
     expect(object.destroyed).toBe(false);
     expect(object.hydrated).toBe(true);
-    expect(engine.getObject(object.id)).toBe(object);
+    expect(engine.query.get(ElementObject, object.id)).toBe(object);
     unmount();
     await Promise.resolve();
     expect(object.destroyed).toBe(true);

@@ -1,4 +1,5 @@
 "use client";
+import { observeHydration } from "../internal";
 import {
   createContext,
   forwardRef,
@@ -70,7 +71,7 @@ export const Engine = forwardRef<CoreEngine, EngineProps>(function Engine(
 
   useClientLayoutEffect(() => {
     generation.current++;
-    const unsubscribe = engine.subscribeHydration(() =>
+    const unsubscribe = observeHydration(engine, () =>
       setReady(engine.hydrated),
     );
     if (!host.current || engine.failure) return unsubscribe;
@@ -92,7 +93,7 @@ export const Engine = forwardRef<CoreEngine, EngineProps>(function Engine(
 
   useClientLayoutEffect(() => {
     if (engine.failure) return;
-    if (debug) engine.setDebugRenderer(new DebugRenderer());
+    if (debug) engine.enableDebug(new DebugRenderer());
     else engine.disableDebug();
     if (autoHydrate) engine.hydrate();
   }, [engine, autoHydrate, debug]);

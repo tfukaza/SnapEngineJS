@@ -1,22 +1,27 @@
+import { ObjectRegistry, type EngineQuery } from "./object-query";
 import { StationaryCamera } from "./camera";
-import type { Camera } from "./camera";
+import type { Camera, CameraEventCallbacks } from "./camera";
 import { GlobalManager } from "./global";
 import {
   InputControl,
   createInputCallbacks,
-  type InputEventCallback,
+  type InputEventCallbacks,
 } from "./input";
 import { boundsOf, type Bounds, type PointerPosition } from "./geometry";
-import { BaseObject, FrameTask, detachAnimationFromOwner } from "./object";
+import { CoreObject, detachAnimationFromOwner } from "./object";
+import type { FrameTaskQueue } from "./frame-task";
+import { CallbackSlots } from "./callback-slots";
+import {
+  installEngineEventSources,
+  installHydrationSource,
+} from "./runtime-events";
 import { reportConsumerError, releaseSafely, observeRejection } from "./errors";
 import type { CollisionEngine } from "./collision";
-import type { AnimationInterface } from "./animation";
+import type { AnimationPlayback } from "./animation";
 import type { DebugRenderer } from "./debug";
 import type { FrameStats } from "./object";
 import { EngineFrameController } from "./frame-controller";
 import type { FrameController, FrameInfo } from "./frame-controller";
-
-export interface EngineConfig {}
 
 /** The first terminal runtime failure of one engine; the original thrown value is retained. */
 export interface EngineFailure {
@@ -39,8 +44,6 @@ export interface EdgePanController {
   updateEdgePan(pointerId: number, position: PointerPosition): void;
   stopEdgePan(pointerId: number): void;
 }
-
-const DEFAULT_ENGINE_CONFIG: EngineConfig = {};
 
 type FailurePresentation = { reason: EngineFailure; contentHeight: number };
 
@@ -66,13 +69,12 @@ function canvasContentHeight(element: HTMLElement): number {
 /**
  * Available engine event types that can be subscribed to.
  */
-export type EngineEventType =
-  "containerAssigned" | "containerResized" | "containerMoved";
+export type ContainerEventName = "assigned" | "resized" | "moved";
 
 /**
  * Props passed to engine event callbacks.
  */
-export interface EngineEventProps {
+export interface ContainerEventPayload {
   element: HTMLElement;
   bounds: Bounds;
 }
@@ -109,6 +111,43 @@ export type DebugMarker = {
 let nextEngineIdentity = 0;
 
 class Engine {
+  #activatingObjects = new Set<CoreObject>();
+
+  /** Retains in-progress acquisitions for failure rollback without publishing them. @internal */
+  beginObjectActivation(object: CoreObject): void {
+    this.#activatingObjects.add(object);
+  }
+
+  /** Releases activation tracking after success, rollback, or terminal failure. @internal */
+  endObjectActivation(object: CoreObject): void {
+    this.#activatingObjects.delete(object);
+  }
+
+  /** Captures every object whose resources may still require engine services. */
+  #resourceOwners(): CoreObject[] {
+    return [
+      ...new Set([
+        ...this.#objectRegistry.retainedObjects.filter(
+          (object): object is CoreObject => object instanceof CoreObject,
+        ),
+        ...this.#activatingObjects,
+      ]),
+    ];
+  }
+
+  #objectRegistry = new ObjectRegistry(this);
+  readonly query: EngineQuery = this.#objectRegistry;
+
+  /** Publishes a successfully activated object. @internal */
+  registerRuntimeObject(object: { readonly id: string }): void {
+    this.#objectRegistry.register(object);
+  }
+
+  /** Removes public membership before object teardown. @internal */
+  unregisterRuntimeObject(object: { readonly id: string }): void {
+    this.#objectRegistry.unregister(object);
+  }
+
   #identity = ++nextEngineIdentity;
   #nextObjectIdentity = 0;
   /** Engine-local asset configuration; never shared between server renders. */
@@ -119,8 +158,28 @@ class Engine {
     return `${this.#identity}:${++this.#nextObjectIdentity}`;
   }
 
-  readonly event = { global: createInputCallbacks() };
-  #engineConfig: EngineConfig; // Engine configuration options
+  #containerEvents = {
+    assigned: new CallbackSlots<
+      (this: Engine, payload: ContainerEventPayload) => void
+    >(),
+    resized: new CallbackSlots<
+      (this: Engine, payload: ContainerEventPayload) => void
+    >(),
+    moved: new CallbackSlots<
+      (this: Engine, payload: ContainerEventPayload) => void
+    >(),
+  };
+
+  readonly event = {
+    global: createInputCallbacks(),
+    camera: { viewChanged: null } as CameraEventCallbacks,
+    container: {
+      assigned: this.#containerEvents.assigned.callbacks,
+      resized: this.#containerEvents.resized.callbacks,
+      moved: this.#containerEvents.moved.callbacks,
+    },
+  } as const;
+  #cameraObservers = new Map<string, () => void>();
   #global: GlobalManager | null = null; // Reference to the global manager
   #input: InputControl | null = null;
   #phase: "inert" | "activating" | "active" | "crashed" | "destroyed" = "inert";
@@ -135,21 +194,11 @@ class Engine {
   #camera: Camera | null = null; // Optional camera instance
   #edgePanController: EdgePanController | null = null;
   #collisionEngine: CollisionEngine | null = null; // Optional collision engine instance
-  #animationList: AnimationInterface[] = []; // List of active animations, if animation engine is enabled
+  #animations: AnimationPlayback[] = []; // List of active animations, if animation engine is enabled
   #animationProcessor: AnimationProcessor | null = null;
-  #debugMarkerList: Record<string, DebugMarker> = {}; // Debug markers by ID
+  #debugMarkers: Record<string, DebugMarker> = {}; // Debug markers by ID
   #debugEnabledTags: Set<string> | null = null; // null = show all, Set = filter to these tags
   #debugRenderer: DebugRenderer | null = null;
-
-  // Event subscribers - allows multiple listeners per event type
-  #eventSubscribers: Record<
-    EngineEventType,
-    Record<string, (props: EngineEventProps) => void>
-  > = {
-    containerAssigned: {},
-    containerResized: {},
-    containerMoved: {},
-  };
 
   #resizeObserver: ResizeObserver | null = null;
   #scrollHandler = () => {
@@ -159,29 +208,31 @@ class Engine {
     }
     this.runCallback(() => {
       this.#updateContainerBounds(element);
-      this.#publishEvent("containerMoved", element);
-    }, "containerMoved");
+      this.#publishEvent("moved", element);
+    }, "moved");
   };
 
-  constructor(config: EngineConfig = {}) {
+  constructor() {
     this.#frameController = new EngineFrameController((callback) =>
       this.runCallback(callback, "frame"),
     );
-    this.#engineConfig = {
-      ...DEFAULT_ENGINE_CONFIG,
-      ...config,
-    };
-  }
-
-  /** Observes Engine activation and terminal retirement. @internal */
-  subscribeHydration(callback: () => void): () => void {
-    const id = this.createId();
-    this.subscribeEvent("containerAssigned", id, callback);
-    this.frameController.signal.addEventListener("abort", callback);
-    return () => {
-      this.unsubscribeEvent("containerAssigned", id);
-      this.frameController.signal.removeEventListener("abort", callback);
-    };
+    installEngineEventSources(
+      this,
+      (event, callback, owner) =>
+        this.#containerEvents[event].addInternal(callback, owner),
+      (id, callback) => {
+        if (callback) this.#cameraObservers.set(id, callback);
+        else this.#cameraObservers.delete(id);
+      },
+    );
+    installHydrationSource(this, (callback) => {
+      const release = this.#containerEvents.assigned.addInternal(callback);
+      this.frameController.signal.addEventListener("abort", callback);
+      return () => {
+        release();
+        this.frameController.signal.removeEventListener("abort", callback);
+      };
+    });
   }
 
   /** Whether browser resources are attached and runtime objects may be created. */
@@ -251,7 +302,7 @@ class Engine {
     };
     this.#failure = presentation;
     const global = this.#global!;
-    const objects = Object.values(global.getEngineObjectTable(this));
+    const objects = this.#resourceOwners();
     this.#phase = "crashed";
     const element = this.#containerElement;
     if (element)
@@ -262,20 +313,21 @@ class Engine {
     for (const object of objects.reverse()) {
       releaseSafely(() => object.destroy(false));
       // Enforce Core cleanup even when an integration's public destroy method throws.
-      releaseSafely(() => BaseObject.prototype.destroy.call(object, false));
+      releaseSafely(() => CoreObject.prototype.destroy.call(object, false));
     }
-    for (const animation of [...this.#animationList]) {
+    for (const animation of [...this.#animations]) {
       releaseSafely(() => animation.cancel());
       detachAnimationFromOwner(animation);
     }
-    this.#animationList = [];
+    this.#animations = [];
     this.#animationProcessor = null;
     this.#collisionEngine = null;
     this.#edgePanController = null;
-    this.#debugMarkerList = {};
+    this.#debugMarkers = {};
     this.#releaseBrowserResources();
     this.#debugRenderer = null;
     this.#clearEventSubscribers();
+    this.#objectRegistry.dispose();
     global.afterFrame(() => this.#presentFailure());
     reportConsumerError(error);
   }
@@ -325,7 +377,9 @@ class Engine {
       this.#phase = "inert";
       throw error;
     }
-    this.#publishEvent("containerAssigned", element);
+    if (this.#camera) this.registerRuntimeObject(this.#camera);
+    this.notifyCameraViewChanged(this.#camera);
+    if (this.hydrated) this.#publishEvent("assigned", element);
   }
 
   /** Rejects lifecycle changes during activation or after terminal destruction. */
@@ -342,9 +396,7 @@ class Engine {
   /** Releases only this engine's browser resources, retaining retryable configuration. */
   #releaseBrowserResources(): void {
     if (this.#global) {
-      const objects = Object.values(
-        this.#global.findEngineObjectTable(this) ?? {},
-      );
+      const objects = this.#resourceOwners();
       for (const object of objects.reverse())
         releaseSafely(() => object.dehydrate());
     }
@@ -358,16 +410,8 @@ class Engine {
     releaseSafely(() => this.#debugRenderer?.disable());
     this.#global?.unregisterEngine(this);
     this.#global = null;
-    this.#camera = null;
+    this.camera = null;
     this.#containerBounds = null;
-  }
-
-  get engineConfig(): EngineConfig {
-    return this.#engineConfig;
-  }
-
-  set engineConfig(config: EngineConfig) {
-    this.#engineConfig = config;
   }
 
   get global(): GlobalManager | null {
@@ -416,7 +460,23 @@ class Engine {
   }
 
   set camera(camera: Camera | null) {
+    if (this.#camera === camera) return;
+    if (this.#camera) this.unregisterRuntimeObject(this.#camera);
     this.#camera = camera;
+    if (camera && this.hydrated) this.registerRuntimeObject(camera);
+    this.notifyCameraViewChanged(camera);
+  }
+
+  /** @internal Publishes active-camera invalidation without choosing a paint stage. */
+  notifyCameraViewChanged(camera: Camera | null): void {
+    if (camera !== this.#camera || !this.hydrated) return;
+    const callbacks = [...this.#cameraObservers];
+    this.runCallback(() => this.event.camera.viewChanged?.(), "camera.view");
+    for (const [id, callback] of callbacks) {
+      if (!this.hydrated) return;
+      if (this.#cameraObservers.get(id) === callback)
+        this.runCallback(callback, "camera.view");
+    }
   }
 
   get edgePanController(): EdgePanController | null {
@@ -435,20 +495,20 @@ class Engine {
     this.#collisionEngine = collisionEngine;
   }
 
-  get animationList(): AnimationInterface[] {
-    return this.#animationList;
+  get animations(): AnimationPlayback[] {
+    return this.#animations;
   }
 
-  set animationList(animationList: AnimationInterface[]) {
-    this.#animationList = animationList;
+  set animations(animations: AnimationPlayback[]) {
+    this.#animations = animations;
   }
 
-  get debugMarkerList(): Record<string, DebugMarker> {
-    return this.#debugMarkerList;
+  get debugMarkers(): Record<string, DebugMarker> {
+    return this.#debugMarkers;
   }
 
-  set debugMarkerList(debugMarkerList: Record<string, DebugMarker>) {
-    this.#debugMarkerList = debugMarkerList;
+  set debugMarkers(debugMarkers: Record<string, DebugMarker>) {
+    this.#debugMarkers = debugMarkers;
   }
 
   get debugEnabledTags(): Set<string> | null {
@@ -457,39 +517,6 @@ class Engine {
 
   set debugEnabledTags(tags: Set<string> | null) {
     this.#debugEnabledTags = tags;
-  }
-
-  /** Looks up a live object registered with this engine. */
-  getObject(id: string): BaseObject | null {
-    const table = this.#global?.getEngineObjectTable(this);
-    if (!table) return null;
-    return table[id] ?? null;
-  }
-
-  /**
-   * Subscribe to an engine event with a unique identifier.
-   * Multiple subscribers can listen to the same event.
-   *
-   * @param event - The event type to subscribe to
-   * @param id - A unique identifier for this subscription (used for unsubscribing)
-   * @param callback - The callback function to invoke when the event fires
-   */
-  subscribeEvent(
-    event: EngineEventType,
-    id: string,
-    callback: (props: EngineEventProps) => void,
-  ) {
-    this.#eventSubscribers[event][id] = callback;
-  }
-
-  /**
-   * Unsubscribe from an engine event.
-   *
-   * @param event - The event type to unsubscribe from
-   * @param id - The unique identifier used when subscribing
-   */
-  unsubscribeEvent(event: EngineEventType, id: string) {
-    delete this.#eventSubscribers[event][id];
   }
 
   /**
@@ -504,8 +531,9 @@ class Engine {
    * Publish an event to all subscribers.
    * @internal
    */
-  #publishEvent(event: EngineEventType, element: HTMLElement) {
-    const callbacks = Object.values(this.#eventSubscribers[event]);
+  #publishEvent(event: ContainerEventName, element: HTMLElement) {
+    const slots = this.#containerEvents[event];
+    const callbacks = slots.snapshot();
     if (callbacks.length === 0) {
       return;
     }
@@ -513,14 +541,15 @@ class Engine {
     // Ensure bounds are up-to-date for subscribers
     this.#updateContainerBounds(element);
 
-    const props: EngineEventProps = {
+    const props: ContainerEventPayload = {
       element,
       bounds: this.#containerBounds!,
     };
 
-    for (const callback of callbacks) {
+    for (const slot of callbacks) {
       if (!this.hydrated) break;
-      this.runCallback(() => callback(props), event);
+      if (!slots.has(slot)) continue;
+      this.runCallback(() => slot.value.call(this, props), event);
     }
   }
 
@@ -531,7 +560,7 @@ class Engine {
     this.#renderFailure = options.renderFailure;
     if (!this.hydrated) return;
     this.#bindContainer(element);
-    this.#publishEvent("containerAssigned", element);
+    this.#publishEvent("assigned", element);
   }
 
   /** Attaches browser observation without notifying consumers before activation commits. */
@@ -543,9 +572,9 @@ class Engine {
     this.#containerElement = element;
     // Camera may not be set if cameraControl was not used
     if (!this.#camera) {
-      this.#camera = new StationaryCamera(this);
+      this.camera = new StationaryCamera(this);
     }
-    this.#camera.containerDom = element;
+    this.#camera!.containerElement = element;
 
     // Always compute initial container bounds
     this.#updateContainerBounds(element);
@@ -559,16 +588,16 @@ class Engine {
       }
       this.runCallback(() => {
         this.#updateContainerBounds(containerElement);
-        this.#publishEvent("containerResized", containerElement);
-      }, "containerResized");
+        this.#publishEvent("resized", containerElement);
+      }, "resized");
     });
     this.#resizeObserver?.observe(element);
     this.#resizeObserver?.observe(window.document.body);
     window.addEventListener("scroll", this.#scrollHandler);
   }
 
-  set element(containerDom: HTMLElement) {
-    this.assignDom(containerDom);
+  set element(containerElement: HTMLElement) {
+    this.assignDom(containerElement);
   }
 
   /**
@@ -576,7 +605,7 @@ class Engine {
    *
    * @param renderer - The debug renderer instance to use
    */
-  setDebugRenderer(renderer: DebugRenderer) {
+  enableDebug(renderer: DebugRenderer) {
     this.#assertUsable();
     if (this.#debugRenderer) {
       return; // Already enabled
@@ -603,34 +632,24 @@ class Engine {
    * Executes this engine's tasks from a shared stage snapshot, stopping when it retires.
    * @internal
    */
-  async processStage(
-    _stage: string,
-    queue: Map<string, Map<string, FrameTask>>,
-  ) {
-    for (const queueEntry of queue.values()) {
+  async processStage(_stage: string, stageQueue: FrameTaskQueue) {
+    for (const objectTasks of stageQueue.values()) {
       // Check if the object belongs to this engine
       // All entries in the inner map belong to the same object.
-      const firstEntry = queueEntry.values().next().value;
-      if (!firstEntry || firstEntry.object.engine !== this) {
+      const firstTask = objectTasks.values().next().value;
+      if (!firstTask || firstTask.object.engine !== this) {
         continue;
       }
 
-      for (const objectEntry of queueEntry.values()) {
-        if (!objectEntry.callback) {
+      for (const task of objectTasks.values()) {
+        if (!task.callbacks) {
           continue;
         }
-        for (const callback of objectEntry.callback) {
+        for (const callback of task.callbacks) {
           if (!this.hydrated) return;
-          if (
-            objectEntry.signal.aborted ||
-            !objectEntry.object.hydrated ||
-            !objectEntry.callback
-          )
+          if (task.signal.aborted || !task.object.hydrated || !task.callbacks)
             break;
-          await this.#waitForTask(
-            this.#invokeCallback(callback),
-            objectEntry.signal,
-          );
+          await this.#waitForTask(this.#invokeCallback(callback), task.signal);
         }
       }
     }
@@ -706,12 +725,12 @@ class Engine {
     }
 
     this.#animationProcessor = (timestamp: number) => {
-      const newAnimationList: AnimationInterface[] = [];
-      for (const animation of this.#animationList) {
+      const newAnimationList: AnimationPlayback[] = [];
+      for (const animation of this.#animations) {
         if (!this.hydrated) return;
         const shouldKeep =
           animation.calculateFrame(timestamp) === false &&
-          animation.requestDelete === false;
+          animation.removalRequested === false;
 
         if (shouldKeep) {
           newAnimationList.push(animation);
@@ -719,7 +738,7 @@ class Engine {
           detachAnimationFromOwner(animation);
         }
       }
-      this.#animationList = newAnimationList;
+      this.#animations = newAnimationList;
     };
   }
 
@@ -741,25 +760,24 @@ class Engine {
     this.#containerElement = null;
     this.#collisionEngine = null;
     this.#edgePanController = null;
-    this.#animationList = [];
-    this.#debugMarkerList = {};
+    this.#animations = [];
+    this.#debugMarkers = {};
     this.#debugRenderer = null;
     this.#animationProcessor = null;
     this.#clearEventSubscribers();
+    this.#objectRegistry.dispose();
   }
 
   /** Drops engine-event closures after dependents have released their subscriptions. */
   #clearEventSubscribers(): void {
+    this.event.camera.viewChanged = null;
+    this.#cameraObservers.clear();
     for (const event of Object.keys(this.event.global) as Array<
-      keyof InputEventCallback
+      keyof InputEventCallbacks
     >) {
       this.event.global[event] = null;
     }
-    for (const event of Object.keys(
-      this.#eventSubscribers,
-    ) as EngineEventType[]) {
-      this.#eventSubscribers[event] = {};
-    }
+    for (const slots of Object.values(this.#containerEvents)) slots.clear();
   }
 }
 

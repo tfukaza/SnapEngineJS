@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { dragProp, dragStartProp } from "@snap-engine/core";
+import type { DragEventPayload, DragStartEventPayload } from "@snap-engine/core";
 import type { PointerPosition } from "@snap-engine/core/geometry";
 import type { ContainerCallbacks } from "@snap-engine/snapsort";
 import { Container, Item } from "@snap-engine/snapsort";
@@ -108,7 +108,7 @@ function pointerAt(x: number, y: number): PointerPosition {
   return { x, y, camera: { x, y }, screen: { x, y } };
 }
 
-function dragStartFor(item: Item, pointerId = 1): dragStartProp {
+function dragStartFor(item: Item, pointerId = 1): DragStartEventPayload {
   return {
     objectId: item.id,
     pointerId,
@@ -119,7 +119,7 @@ function dragStartFor(item: Item, pointerId = 1): dragStartProp {
   };
 }
 
-function dragMoveFor(item: Item, x: number, y: number): dragProp {
+function dragMoveFor(item: Item, x: number, y: number): DragEventPayload {
   return {
     objectId: item.id,
     pointerId: 1,
@@ -333,7 +333,7 @@ test("a queued final move stays publicly active while internal drop ownership re
 
     expect(publicStatuses).toEqual(["active"]);
     expect(internalStatuses).toEqual(["dropping"]);
-    expect(session.cancelled).toBe(false);
+    expect(session.canceled).toBe(false);
     expect(session.dropEffect).toBe<unknown>("move");
     expect(dragEndCount).toBe(1);
     expect(item.parent).toBe(destination);

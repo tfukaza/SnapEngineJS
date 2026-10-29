@@ -1,9 +1,7 @@
 "use client";
 import { mountObject } from "@snap-engine/core/internal";
 import {
-  forwardRef,
   useEffect,
-  useImperativeHandle,
   useLayoutEffect,
   useRef,
   type HTMLAttributes,
@@ -16,26 +14,22 @@ const useClientLayoutEffect =
   typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 export interface BackgroundProps extends HTMLAttributes<HTMLDivElement> {
-  backgroundObject?: BackgroundObject | null;
 }
 
-export const Background = forwardRef<BackgroundObject, BackgroundProps>(
-  function Background(
+export function Background(
     {
-      backgroundObject: providedBackground = null,
       className,
       id = "sl-background",
       style,
       ...divProps
-    },
-    ref,
+    }: BackgroundProps,
   ) {
     const engine = useSnapEngine();
     const elementRef = useRef<HTMLDivElement>(null);
     const parent = useRuntimeParent();
 
     const background = useObject(
-      () => providedBackground ?? new BackgroundObject(engine, null),
+      () => new BackgroundObject(engine, null),
     );
     useClientLayoutEffect(
       () =>
@@ -43,26 +37,18 @@ export const Background = forwardRef<BackgroundObject, BackgroundProps>(
           background,
           parent,
           () => {
-            if (background.engine !== engine)
-              throw new Error(
-                "The injected Background belongs to another Engine.",
-              );
             background.element = elementRef.current!;
             background.hydrate();
             return () => {
               background.detachElement();
             };
           },
-          providedBackground == null,
+          true,
           elementRef.current,
         ),
       [background, parent],
     );
-    const activeBackground = background;
 
-    useImperativeHandle(ref, () => activeBackground as BackgroundObject, [
-      activeBackground,
-    ]);
 
     return (
       <div
@@ -82,5 +68,4 @@ export const Background = forwardRef<BackgroundObject, BackgroundProps>(
         }}
       />
     );
-  },
-);
+  }

@@ -74,7 +74,7 @@ function drop(session: DragSession): void {
   } | null = null;
 
   const resolveDropTarget = () => {
-    if (session.cancelled) {
+    if (session.canceled) {
       return null;
     }
 
@@ -87,7 +87,7 @@ function drop(session: DragSession): void {
 
       const targetItem = root.findItemById(candidate.targetItemId);
 
-      if (!targetItem || targetItem.isDeleteRequested) {
+      if (!targetItem || targetItem.destroyed) {
         return null;
       }
 
@@ -130,7 +130,7 @@ function drop(session: DragSession): void {
       displacedAnimation.itemId = dropTarget.item.itemId;
       displacedAnimation.first = readVisualRect(dropTarget.item);
     },
-    { stage: "READ_1", queueId: `drag-end-swap-read-first-${item.id}` },
+    { stage: "READ_1", taskId: `drag-end-swap-read-first-${item.id}` },
   );
 
   item.schedule(
@@ -154,7 +154,7 @@ function drop(session: DragSession): void {
       const source = session.sources[0] ?? null;
 
       let destination: DragLocation | null =
-        session.cancelled || !source
+        session.canceled || !source
           ? null
           : buildDragLocation(source.container, source.index);
 
@@ -243,7 +243,7 @@ function drop(session: DragSession): void {
 
       session.complete(destination);
     },
-    { stage: "WRITE_1", queueId: `drag-end-swap-${item.id}` },
+    { stage: "WRITE_1", taskId: `drag-end-swap-${item.id}` },
   );
 
   root.schedule(
@@ -262,7 +262,7 @@ function drop(session: DragSession): void {
         : null;
       displacedAnimation.last = readVisualRect(currentDisplacedItem);
     },
-    { stage: "READ_2", queueId: `drag-end-swap-read-last-${item.id}` },
+    { stage: "READ_2", taskId: `drag-end-swap-read-last-${item.id}` },
   );
 
   root.schedule(
@@ -286,7 +286,7 @@ function drop(session: DragSession): void {
         );
       }
     },
-    { stage: "WRITE_2", queueId: `drag-end-swap-play-${item.id}` },
+    { stage: "WRITE_2", taskId: `drag-end-swap-play-${item.id}` },
   );
 }
 

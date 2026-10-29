@@ -1,3 +1,5 @@
+import { CallbackSlots, type CallbackDictionary } from "./callback-slots";
+
 export interface FrameInfo {
   /** The timestamp supplied by the shared requestAnimationFrame callback. */
   readonly timestamp: number;
@@ -5,16 +7,11 @@ export interface FrameInfo {
 
 export type FrameCallback = (frame: FrameInfo) => void;
 
-export interface FrameSubscribeOptions {
-  /** Removes the subscription synchronously when aborted. */
+/** A named frame callback and its optional independent cancellation lifetime. */
+export interface FrameCallbackEntry {
+  readonly callback: FrameCallback;
   readonly signal?: AbortSignal;
 }
-
-type FrameSubscription = {
-  callback: FrameCallback;
-  signal: AbortSignal | null;
-  unsubscribe: () => void;
-};
 
 /**
  * Engine-owned subscription point for work that must run at the beginning of
@@ -24,21 +21,20 @@ export interface FrameController {
   /** Aborts before this Engine tears down its input listeners. */
   readonly signal: AbortSignal;
 
-  /**
-   * Adds a synchronous beginning-of-frame callback in subscription order.
-   * Returns an idempotent unsubscribe function.
-   */
-  subscribe(
-    callback: FrameCallback,
-    options?: FrameSubscribeOptions,
-  ): () => void;
+  /** Named callbacks run in assignment order; null removes an entry. */
+  readonly callbacks: CallbackDictionary<FrameCallbackEntry>;
 }
 
 /** @internal Engine owns this concrete implementation and its lifecycle. */
 export class EngineFrameController implements FrameController {
   #controller = new AbortController();
   #invoke: (callback: () => unknown) => void;
-  #subscriptions = new Set<FrameSubscription>();
+  #slots = new CallbackSlots<FrameCallbackEntry>({
+    ownerSignal: this.#controller.signal,
+    entrySignal: (entry) => entry.signal,
+    copyEntry: ({ callback, signal }) => Object.freeze({ callback, signal }),
+  });
+  readonly callbacks = this.#slots.callbacks;
 
   constructor(invoke: (callback: () => unknown) => void) {
     this.#invoke = invoke;
@@ -48,42 +44,13 @@ export class EngineFrameController implements FrameController {
     return this.#controller.signal;
   }
 
-  subscribe(
-    callback: FrameCallback,
-    { signal = undefined }: FrameSubscribeOptions = {},
-  ): () => void {
-    if (this.#controller.signal.aborted || signal?.aborted) {
-      return () => {};
-    }
-
-    let active = true;
-    const subscription: FrameSubscription = {
-      callback,
-      signal: signal ?? null,
-      unsubscribe: () => {
-        if (!active) return;
-        active = false;
-        this.#subscriptions.delete(subscription);
-        signal?.removeEventListener("abort", subscription.unsubscribe);
-      },
-    };
-    this.#subscriptions.add(subscription);
-    signal?.addEventListener("abort", subscription.unsubscribe, { once: true });
-    return subscription.unsubscribe;
-  }
-
   /** Delivers a subscription snapshot synchronously, retiring the owner on callback failure. */
   processFrame(frame: FrameInfo): void {
     if (this.#controller.signal.aborted) return;
 
-    for (const subscription of [...this.#subscriptions]) {
-      if (
-        !this.#subscriptions.has(subscription) ||
-        subscription.signal?.aborted
-      ) {
-        continue;
-      }
-      this.#invoke(() => subscription.callback(frame));
+    for (const slot of this.#slots.snapshot()) {
+      if (!this.#slots.has(slot) || slot.value.signal?.aborted) continue;
+      this.#invoke(() => slot.value.callback(frame));
       if (this.#controller.signal.aborted) break;
     }
   }
@@ -93,9 +60,6 @@ export class EngineFrameController implements FrameController {
     if (this.#controller.signal.aborted) return;
 
     this.#controller.abort();
-    for (const subscription of [...this.#subscriptions]) {
-      subscription.unsubscribe();
-    }
-    this.#subscriptions.clear();
+    this.#slots.clear();
   }
 }

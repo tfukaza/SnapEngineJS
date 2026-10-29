@@ -14,7 +14,7 @@ test("construction and DOM assignment remain inert inside an active engine", asy
   try {
     expect(child.parent).toBe(parent);
     expect(parent.children).not.toContain(child);
-    expect(engine.getObject(child.id)).toBeNull();
+    expect(engine.query.get(ElementObject, child.id)).toBeNull();
     expect(child.hydrated).toBe(false);
     let frames = 0;
     child.schedule(
@@ -27,7 +27,7 @@ test("construction and DOM assignment remain inert inside an active engine", asy
     expect(frames).toBe(0);
     child.hydrate();
     child.hydrate();
-    expect(engine.getObject(child.id)).toBe(child);
+    expect(engine.query.get(ElementObject, child.id)).toBe(child);
     expect(parent.children.filter((entry) => entry === child)).toHaveLength(1);
     child.schedule(
       () => {
@@ -40,10 +40,10 @@ test("construction and DOM assignment remain inert inside an active engine", asy
     child.dehydrate();
     expect(child.element).toBe(element);
     expect(child.worldTransform.x).toBe(24);
-    expect(engine.getObject(child.id)).toBeNull();
+    expect(engine.query.get(ElementObject, child.id)).toBeNull();
     expect(parent.children).not.toContain(child);
     child.hydrate();
-    expect(engine.getObject(child.id)).toBe(child);
+    expect(engine.query.get(ElementObject, child.id)).toBe(child);
   } finally {
     child.destroy(false);
     parent.destroy(false);
@@ -106,9 +106,9 @@ test("DOM replacement requires rehydration and destruction is terminal", () => {
     object.assignDom(second);
     expect(object.hydrated).toBe(false);
     expect(object.element).toBe(second);
-    expect(engine.getObject(object.id)).toBeNull();
+    expect(engine.query.get(ElementObject, object.id)).toBeNull();
     object.hydrate();
-    expect(engine.getObject(object.id)).toBe(object);
+    expect(engine.query.get(ElementObject, object.id)).toBe(object);
     object.destroy(false);
     object.destroy(false);
     expect(() => object.hydrate()).toThrow("destroyed");
@@ -205,12 +205,12 @@ test("teardown during activation cannot revive a destroyed object", () => {
   const engine = environment.createEngine();
   const object = new ElementObject(engine);
   object.assignDom(environment.document.createElement("div"));
-  object.event.dom.onAssignDom = () => object.destroy(false);
+  object.event.dom.bound = () => object.destroy(false);
   try {
     object.hydrate();
     expect(object.destroyed).toBe(true);
     expect(object.hydrated).toBe(false);
-    expect(engine.getObject(object.id)).toBeNull();
+    expect(engine.query.get(ElementObject, object.id)).toBeNull();
   } finally {
     environment.cleanup();
   }
@@ -268,7 +268,7 @@ test("input and collider ownership are silent before hydration and reconnect aft
   object.event.input.pointerDown = () => {
     targeted++;
   };
-  object.event.dom.onAssignDom = () => {
+  object.event.dom.bound = () => {
     object.event.global.pointerDown = () => {
       global++;
     };

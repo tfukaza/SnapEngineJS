@@ -240,8 +240,8 @@ test("connector config updates stay live without replacing topology", () => {
   expect(source.isSource).toBe(true);
   expect(source.isTarget).toBe(true);
   expect(source.config.edgePan).toBe(false);
-  expect(source.colliderList[0]).toBeInstanceOf(CircleCollider);
-  expect((source.colliderList[0] as CircleCollider).radius).toBe(42);
+  expect(source.colliders[0]).toBeInstanceOf(CircleCollider);
+  expect((source.colliders[0] as CircleCollider).radius).toBe(42);
 
   source.updateConfig({
     callbacks: undefined,
@@ -265,7 +265,7 @@ test("connector config updates stay live without replacing topology", () => {
   });
   expect(source.isSource).toBe(false);
   expect(source.isTarget).toBe(true);
-  expect((source.colliderList[0] as CircleCollider).radius).toBe(30);
+  expect((source.colliders[0] as CircleCollider).radius).toBe(30);
 
   source.destroy();
   target.destroy();

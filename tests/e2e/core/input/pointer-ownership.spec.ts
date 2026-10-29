@@ -41,8 +41,8 @@ test.beforeEach(async ({ page }) => {
     };
     source.event.input.drag = () => record("source:drag");
     destination.event.input.drag = () => record("destination:drag");
-    destination.event.input.dragEnd = ({ cancelled }: { cancelled: boolean }) =>
-      record(`destination:end:${cancelled}`);
+    destination.event.input.dragEnd = ({ canceled }: { canceled: boolean }) =>
+      record(`destination:end:${canceled}`);
     destinationElement.addEventListener("gotpointercapture", () =>
       record("destination:captured"),
     );

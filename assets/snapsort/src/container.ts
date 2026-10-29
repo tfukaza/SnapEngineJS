@@ -373,7 +373,7 @@ export class Container extends Item {
       },
       {
         stage: "READ_1",
-        queueId: `${this.id}-visual-geometry-invalidated`,
+        taskId: `${this.id}-visual-geometry-invalidated`,
       },
     );
   }

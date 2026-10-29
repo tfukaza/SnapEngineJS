@@ -663,11 +663,11 @@ function collectDropCandidates(
   dragCenterY: number;
 } {
   const rootProp = requireDragSnapshotBox(root);
-  const dragProp = requireDragSnapshotBox(item);
-  const dragGhostW = dragProp.width;
-  const dragGhostH = dragProp.height;
-  const dragCenterX = item.dragPositionX + dragProp.width / 2;
-  const dragCenterY = item.dragPositionY + dragProp.height / 2;
+  const DragEventPayload = requireDragSnapshotBox(item);
+  const dragGhostW = DragEventPayload.width;
+  const dragGhostH = DragEventPayload.height;
+  const dragCenterX = item.dragPositionX + DragEventPayload.width / 2;
+  const dragCenterY = item.dragPositionY + DragEventPayload.height / 2;
   const layoutOrigin = contentRect(rootProp);
 
   const { candidates: virtualCandidates } = virtualLayoutRecursive(

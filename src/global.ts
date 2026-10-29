@@ -1,19 +1,10 @@
-import { BaseObject, FrameTask } from "./object";
-import type { FrameStages } from "./object";
+import type { BaseObject } from "./object";
+import type { FrameTask, FrameTaskQueue, FrameStage } from "./frame-task";
 import type { Engine } from "./engine";
 import { reportConsumerError, releaseSafely } from "./errors";
 import type { FrameInfo } from "./frame-controller";
 
-type renderEntry = Map<string, Map<string, FrameTask>>;
-
-interface RenderQueue {
-  READ_1: renderEntry;
-  WRITE_1: renderEntry;
-  READ_2: renderEntry;
-  WRITE_2: renderEntry;
-  READ_3: renderEntry;
-  WRITE_3: renderEntry;
-}
+type FrameTaskQueues = Record<FrameStage, FrameTaskQueue>;
 
 /**
  * Central state manager shared across all engine instances.
@@ -36,14 +27,14 @@ class GlobalManager {
 
   currentStage:
     "IDLE" | "READ_1" | "WRITE_1" | "READ_2" | "WRITE_2" | "READ_3" | "WRITE_3";
-  queue: RenderQueue;
+  frameTaskQueues: FrameTaskQueues;
 
   private constructor() {
     this.#engineObjectTables = new Map();
     this.#data = {};
     this.#id = 0;
     this.currentStage = "IDLE";
-    this.queue = {
+    this.frameTaskQueues = {
       READ_1: new Map(),
       WRITE_1: new Map(),
       READ_2: new Map(),
@@ -51,6 +42,23 @@ class GlobalManager {
       READ_3: new Map(),
       WRITE_3: new Map(),
     };
+  }
+
+  /** Enqueues work, replacing only the same task identity on the same object and stage. */
+  enqueueTask(stage: FrameStage, task: FrameTask): void {
+    const stageQueue = this.frameTaskQueues[stage];
+    let objectTasks = stageQueue.get(task.object.id);
+    if (!objectTasks) {
+      objectTasks = new Map();
+      stageQueue.set(task.object.id, objectTasks);
+    }
+    objectTasks.set(task.id, task);
+  }
+
+  /** Removes queued work for one object; snapshotted work is canceled by its lifetime signal. */
+  removeObjectTasks(objectId: string): void {
+    for (const stageQueue of Object.values(this.frameTaskQueues))
+      stageQueue.delete(objectId);
   }
 
   /**
@@ -103,7 +111,7 @@ class GlobalManager {
    */
   unregisterEngine(engine: Engine): void {
     this.#engineObjectTables.delete(engine);
-    for (const queue of Object.values(this.queue)) {
+    for (const queue of Object.values(this.frameTaskQueues)) {
       for (const [id, tasks] of queue) {
         if (tasks.values().next().value?.object.engine === engine)
           queue.delete(id);
@@ -189,10 +197,10 @@ class GlobalManager {
    * Takes this stage's queue snapshot before executing any tasks. Tasks queued
    * for the same stage during execution therefore wait until the next frame.
    */
-  async #drainStage(stage: FrameStages): Promise<void> {
+  async #drainStage(stage: FrameStage): Promise<void> {
     this.currentStage = stage;
-    const batch = this.queue[stage];
-    this.queue[stage] = new Map();
+    const batch = this.frameTaskQueues[stage];
+    this.frameTaskQueues[stage] = new Map();
     for (const engine of [...this.#engineObjectTables.keys()]) {
       if (!engine.hydrated) continue;
       try {

@@ -1,5 +1,5 @@
 import { BaseObject, ElementObject } from "@snap-engine/core";
-import type { pointerMoveProp } from "@snap-engine/core";
+import type { PointerMoveEventPayload } from "@snap-engine/core";
 
 class Background extends ElementObject {
   _tileSize: number = 40;
@@ -21,15 +21,15 @@ class Background extends ElementObject {
     this.moveBackground();
   }
 
-  moveBackground(_?: pointerMoveProp) {
-    const x = this.engine.camera?.cameraPositionX ?? 0;
-    const y = this.engine.camera?.cameraPositionY ?? 0;
+  moveBackground(_?: PointerMoveEventPayload) {
+    const x = this.engine.camera?.worldPositionX ?? 0;
+    const y = this.engine.camera?.worldPositionY ?? 0;
     const width =
-      (this.engine.camera?.cameraWidth ??
+      (this.engine.camera?.viewportWidth ??
         this.engine.containerElement?.clientWidth ??
         0) * 5;
     const height =
-      (this.engine.camera?.cameraHeight ??
+      (this.engine.camera?.viewportHeight ??
         this.engine.containerElement?.clientHeight ??
         0) * 5;
     this.worldTransform = {
@@ -42,7 +42,7 @@ class Background extends ElementObject {
     };
     this.schedule(() => this.writeDom(), {
       stage: "WRITE_1",
-      queueId: "WRITE_1",
+      taskId: "WRITE_1",
     });
   }
 }

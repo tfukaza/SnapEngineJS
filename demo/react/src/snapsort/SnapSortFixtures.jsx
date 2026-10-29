@@ -83,13 +83,13 @@ function ItemApiEntries() {
     const generatedItem = generatedItemRef.current;
     setReport(JSON.stringify({
       adoptedBound: adoptedIdentityRef.current && adoptedItem.element !== null,
-      adoptedDestroyed: adoptedItem.isDeleteRequested,
+      adoptedDestroyed: adoptedItem.destroyed,
       adoptedDetached: adoptedItem.element === null,
       adoptedMetadata: adoptedItem.metadata.origin,
       adoptedParent: adoptedItem.parent === container,
       adoptedSelected: adoptedItem.selected,
       generatedBound: generatedItem !== null && generatedItem.element !== null,
-      generatedDestroyed: generatedItem?.isDeleteRequested ?? false,
+      generatedDestroyed: generatedItem?.destroyed ?? false,
       generatedMetadata: generatedItem?.metadata.version ?? null,
       generatedParent: generatedItem?.parent === container,
       nativeClicks,

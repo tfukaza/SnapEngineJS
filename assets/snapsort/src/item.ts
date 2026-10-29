@@ -3,9 +3,9 @@ import {
   ElementObject,
   type BaseObject,
   type Engine,
-  type dragEndProp,
-  type dragProp,
-  type dragStartProp,
+  type DragEndEventPayload,
+  type DragEventPayload,
+  type DragStartEventPayload,
 } from "@snap-engine/core";
 import type { Container } from "./container";
 import type { ItemId, ItemSnapshot, ItemMetadata } from "./snapshot";
@@ -94,7 +94,7 @@ export class Item extends ElementObject {
     this.event.input.dragStart = this.dragStart;
     this.event.input.drag = this.drag;
     this.event.input.dragEnd = this.dragEnd;
-    this.event.dom.onAssignDom = () => {
+    this.event.dom.bound = () => {
       this.writeDom();
     };
     this.transformMode = "none";
@@ -523,14 +523,14 @@ export class Item extends ElementObject {
   /** Queue a subtree measurement in one read stage, coalesced by caller-owned ID. */
   queueReadTree(
     stage: "READ_1" | "READ_2" | "READ_3",
-    queueId: string,
+    taskId: string,
     config: { unapplyTransform?: boolean; saveWorldPosition?: boolean } = {},
   ) {
     this.schedule(
       async () => {
         this.#readDomTree(config);
       },
-      { stage, queueId },
+      { stage, taskId },
     );
   }
 
@@ -715,13 +715,13 @@ export class Item extends ElementObject {
           y: visual.y - ancestorOffset.y,
         });
       },
-      { stage: "READ_3", queueId: `dragged-read-${this.id}` },
+      { stage: "READ_3", taskId: `dragged-read-${this.id}` },
     );
     this.schedule(
       () => {
         this.writeDraggedTransform(session);
       },
-      { stage: "WRITE_3", queueId: `dragged-transform-${this.id}` },
+      { stage: "WRITE_3", taskId: `dragged-transform-${this.id}` },
     );
   }
 
@@ -1072,7 +1072,7 @@ export class Item extends ElementObject {
     const location = this.getIndexAndContainer();
     const container = location.container;
 
-    if (!container || this.#locked || this.#isGhost || this.isDeleteRequested) {
+    if (!container || this.#locked || this.#isGhost || this.destroyed) {
       return null;
     }
 
@@ -1094,7 +1094,7 @@ export class Item extends ElementObject {
    * @param prop
    * @returns
    */
-  dragStart(prop: dragStartProp) {
+  dragStart(prop: DragStartEventPayload) {
     if (prop.objectId !== this.id) return;
     const rootContainer = this.rootContainer;
     const root = rootContainer as unknown as Item;
@@ -1112,7 +1112,7 @@ export class Item extends ElementObject {
    * Handle drag movement updates.
    * @param prop Drag position property containing mouse coordinates.
    */
-  drag(prop: dragProp) {
+  drag(prop: DragEventPayload) {
     if (prop.objectId !== this.id) return;
     const session = getDragSessionController(this.rootContainer);
     if (!session || session.phase !== "active") return;
@@ -1120,7 +1120,7 @@ export class Item extends ElementObject {
   }
 
   /** Finalize the owning pointer gesture, releasing stale visual markers if absent. */
-  dragEnd(prop: dragEndProp) {
+  dragEnd(prop: DragEndEventPayload) {
     if (prop.objectId !== this.id) return;
     const session = getDragSessionController(this.rootContainer);
     if (!session) {

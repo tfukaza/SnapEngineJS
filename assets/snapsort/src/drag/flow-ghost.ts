@@ -455,7 +455,7 @@ function drop(session: DragSession): void {
     },
     {
       stage: "READ_1",
-      queueId: `drag-end-read-first-${session.pressedItem.id}`,
+      taskId: `drag-end-read-first-${session.pressedItem.id}`,
     },
   );
 
@@ -473,7 +473,7 @@ function drop(session: DragSession): void {
         ? { container: pending.container, index: pending.index }
         : live;
 
-      if (session.cancelled) {
+      if (session.canceled) {
         ghostPos = null;
       } else if (!ghostPos?.container) {
         const finalTarget =
@@ -526,7 +526,7 @@ function drop(session: DragSession): void {
 
       session.complete(destination);
     },
-    { stage: "WRITE_1", queueId: `drag-end-${session.pressedItem.id}` },
+    { stage: "WRITE_1", taskId: `drag-end-${session.pressedItem.id}` },
   );
 
   root.schedule(
@@ -542,7 +542,7 @@ function drop(session: DragSession): void {
     },
     {
       stage: "READ_2",
-      queueId: `drag-end-read-last-${session.pressedItem.id}`,
+      taskId: `drag-end-read-last-${session.pressedItem.id}`,
     },
   );
 
@@ -560,7 +560,7 @@ function drop(session: DragSession): void {
         );
       });
     },
-    { stage: "WRITE_2", queueId: `drag-end-play-${session.pressedItem.id}` },
+    { stage: "WRITE_2", taskId: `drag-end-play-${session.pressedItem.id}` },
   );
 }
 

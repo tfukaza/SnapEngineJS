@@ -200,7 +200,7 @@ export const Group = forwardRef<GroupNodeMirror, GroupProps>(function Group(
             : undefined;
           group.schedule(() => group.refreshMembership(true), {
             stage: "WRITE_3",
-            queueId: `${group.id}-seed`,
+            taskId: `${group.id}-seed`,
           });
           return () => {
             unregisterHandle?.();

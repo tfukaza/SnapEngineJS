@@ -1,4 +1,4 @@
-import type { BaseObject, dragStartProp } from "@snap-engine/core";
+import type { BaseObject, DragStartEventPayload } from "@snap-engine/core";
 import { buildDragLocation } from "../event-builders";
 import type { DragLocation } from "../events";
 import type { Item } from "../item";
@@ -75,7 +75,7 @@ function beginDragSession(
 /** @internal Build, install, and begin a DragSession for an Item gesture. */
 export function beginItemDrag(
   item: Item,
-  prop: dragStartProp,
+  prop: DragStartEventPayload,
 ): DragSessionController {
   return beginDragSession(item, {
     inputType: "pointer",

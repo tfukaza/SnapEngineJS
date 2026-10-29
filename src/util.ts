@@ -256,7 +256,7 @@ interface CallbackInterface extends Record<KeyType, CallbackFunction | null> {}
  * primary exists, and callback return values are not forwarded. An optional
  * dispatcher supplies the owning engine's runtime error boundary.
  */
-function EventProxyFactory<BindObject, Callback extends object>(
+function createEventCallbackProxy<BindObject, Callback extends object>(
   object: BindObject,
   dict: Callback,
   secondary: Callback | null = null,
@@ -297,7 +297,7 @@ function EventProxyFactory<BindObject, Callback extends object>(
 export type { MeasuredEdges };
 export {
   setDomStyle,
-  EventProxyFactory,
+  createEventCallbackProxy,
   EMPTY_ELEMENT_BOX,
   measureElementBox,
   elementBoxFromMeasurement,

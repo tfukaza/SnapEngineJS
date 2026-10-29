@@ -164,7 +164,7 @@ class LineMirror extends ElementObject {
    *
    * ```ts
    * const stop = line.onGeometryInvalidated(() =>
-   *   line.schedule(place, { stage: "WRITE_3", queueId: "label" }),
+   *   line.schedule(place, { stage: "WRITE_3", taskId: "label" }),
    * );
    * ```
    *
@@ -310,7 +310,7 @@ class LineMirror extends ElementObject {
   /**
    * The deferred re-glue: notify observers now, paint next WRITE_2.
    *
-   * Coalesces on `(objectId, queueId)`, so many invalidations in one frame
+   * Coalesces on `(objectId, taskId)`, so many invalidations in one frame
    * collapse to a single write task.
    */
   invalidateGeometry(): void {
@@ -320,7 +320,7 @@ class LineMirror extends ElementObject {
         this.updateAnchors();
         this.writeTransform();
       },
-      { stage: "WRITE_2", queueId: `${this.id}-transform` },
+      { stage: "WRITE_2", taskId: `${this.id}-transform` },
     );
   }
 

@@ -41,12 +41,9 @@ test("keydown exposes the focused input-alias owner through targeted bubbling an
     root.event.input.keyDown = (prop) => {
       deliveries.push({ scope: "root", ...prop });
     };
-    harness.input.subscribeGlobalCursorEvent(
-      "keyDown",
-      "keyboard-global",
-      (prop) => deliveries.push({ scope: "global", ...prop }),
-      harness.engine,
-    );
+    harness.engine.event.global.keyDown = (prop) => {
+      deliveries.push({ scope: "global", ...prop });
+    };
 
     focusElement.focus();
     const event = new harness.dom.window.KeyboardEvent("keydown", {

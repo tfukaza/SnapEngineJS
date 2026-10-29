@@ -15,11 +15,11 @@ useEngineEnvironment();
 
 function drain(global: any, stage: string): void {
   global.currentStage = stage;
-  const batch = global.queue[stage];
-  global.queue[stage] = new Map();
+  const batch = global.frameTaskQueues[stage];
+  global.frameTaskQueues[stage] = new Map();
   for (const entry of batch.values()) {
     for (const task of entry.values()) {
-      for (const callback of task.callback ?? []) callback();
+      for (const callback of task.callbacks ?? []) callback();
     }
   }
   global.currentStage = "IDLE";

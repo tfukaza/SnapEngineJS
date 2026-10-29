@@ -485,7 +485,7 @@
     if (!object) return;
     object.schedule(renderPrecisionMarkers, {
       stage: "WRITE_2",
-      queueId: "precision-slider-render",
+      taskId: "precision-slider-render",
     });
   }
 
@@ -548,7 +548,7 @@
       schedulePrecisionRender(object);
     }, {
       stage: "READ_1",
-      queueId: "precision-slider-measure",
+      taskId: "precision-slider-measure",
     });
   }
 
@@ -631,7 +631,7 @@
     const object = new ElementObject<HTMLSpanElement>(engine, null);
     precisionObject = object;
     object.element = ruler;
-    object.event.dom.onResize = () => schedulePrecisionMeasurement(object);
+    object.event.dom.resized = () => schedulePrecisionMeasurement(object);
     schedulePrecisionMeasurement(object);
 
     return () => {

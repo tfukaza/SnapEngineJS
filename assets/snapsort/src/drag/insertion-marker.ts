@@ -115,7 +115,7 @@ async function syncInsertionPlacement(
     },
     {
       stage: "READ_2",
-      queueId: `insertion-marker-read-last-${session.pressedItem.id}`,
+      taskId: `insertion-marker-read-last-${session.pressedItem.id}`,
     },
   );
   ghostItem.schedule(
@@ -132,7 +132,7 @@ async function syncInsertionPlacement(
     },
     {
       stage: "WRITE_2",
-      queueId: `insertion-marker-play-${session.pressedItem.id}`,
+      taskId: `insertion-marker-play-${session.pressedItem.id}`,
     },
   );
 }
@@ -174,13 +174,13 @@ function drop(session: DragSession): void {
     },
     {
       stage: "READ_1",
-      queueId: `drag-end-insertion-read-first-${session.pressedItem.id}`,
+      taskId: `drag-end-insertion-read-first-${session.pressedItem.id}`,
     },
   );
 
   session.pressedItem.schedule(
     async () => {
-      const commitTarget = session.cancelled ? null : session.pendingPlacement;
+      const commitTarget = session.canceled ? null : session.pendingPlacement;
 
       if (session.dragVisual === "item") await stopDragVisual(session);
       await clearInsertionPlacement(session);
@@ -227,7 +227,7 @@ function drop(session: DragSession): void {
     },
     {
       stage: "WRITE_1",
-      queueId: `drag-end-insertion-${session.pressedItem.id}`,
+      taskId: `drag-end-insertion-${session.pressedItem.id}`,
     },
   );
 
@@ -245,7 +245,7 @@ function drop(session: DragSession): void {
     },
     {
       stage: "READ_3",
-      queueId: `drag-end-insertion-read-last-${session.pressedItem.id}`,
+      taskId: `drag-end-insertion-read-last-${session.pressedItem.id}`,
     },
   );
 
@@ -264,7 +264,7 @@ function drop(session: DragSession): void {
     },
     {
       stage: "WRITE_3",
-      queueId: `drag-end-insertion-play-${session.pressedItem.id}`,
+      taskId: `drag-end-insertion-play-${session.pressedItem.id}`,
     },
   );
 }

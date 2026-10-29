@@ -543,7 +543,7 @@ export function prepareReorderAnimation(
         },
         {
           stage: "READ_2",
-          queueId: `${queuePrefix}-read-last`,
+          taskId: `${queuePrefix}-read-last`,
         },
       );
       root.schedule(
@@ -553,7 +553,7 @@ export function prepareReorderAnimation(
         },
         {
           stage: "WRITE_2",
-          queueId: `${queuePrefix}-play`,
+          taskId: `${queuePrefix}-play`,
         },
       );
     },
@@ -589,7 +589,7 @@ function withConfiguredAnimation(
     () => {
       snapshot = captureFlipSnapshot(root, excludedSet);
     },
-    { stage: "READ_2", queueId: `${queuePrefix}-read-first` },
+    { stage: "READ_2", taskId: `${queuePrefix}-read-first` },
   );
   root.schedule(
     async () => {
@@ -602,7 +602,7 @@ function withConfiguredAnimation(
       await settleMutation();
       mutationComplete = true;
     },
-    { stage: "WRITE_2", queueId: `${queuePrefix}-mutate` },
+    { stage: "WRITE_2", taskId: `${queuePrefix}-mutate` },
   );
   root.schedule(
     () => {
@@ -612,7 +612,7 @@ function withConfiguredAnimation(
     },
     {
       stage: "READ_3",
-      queueId: `${queuePrefix}-read-last`,
+      taskId: `${queuePrefix}-read-last`,
     },
   );
   root.schedule(
@@ -620,7 +620,7 @@ function withConfiguredAnimation(
       if (snapshot === null || !lastCaptureComplete) return;
       playFlipAnimations(snapshot, animationConfig, root, excludedItem);
     },
-    { stage: "WRITE_3", queueId: `${queuePrefix}-play` },
+    { stage: "WRITE_3", taskId: `${queuePrefix}-play` },
   );
 }
 

@@ -63,8 +63,8 @@ function stableGroupOrder(
   right: GroupNodeMirror,
 ): number {
   const areaDelta =
-    rectArea(left.hitBox.getWorldBoundsSnapshot()) -
-    rectArea(right.hitBox.getWorldBoundsSnapshot());
+    rectArea(left.hitBox.worldBoundsSnapshot) -
+    rectArea(right.hitBox.worldBoundsSnapshot);
   return areaDelta || String(left.id).localeCompare(String(right.id));
 }
 
@@ -287,8 +287,8 @@ class GroupNodeMirror extends NodeMirror {
 
   /** Applies center containment for nodes, full containment for groups, then application policy. */
   allowsMembership(node: NodeMirror): boolean {
-    const box = this.hitBox.getWorldBoundsSnapshot();
-    const nodeBounds = node.hitBox.getWorldBoundsSnapshot();
+    const box = this.hitBox.worldBoundsSnapshot;
+    const nodeBounds = node.hitBox.worldBoundsSnapshot;
     const centerContained = pointIntersectsRect(nodeBounds.center, box);
     const boundsContained = rectContainsRect(box, nodeBounds);
 

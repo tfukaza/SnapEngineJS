@@ -1,7 +1,7 @@
 import type { PointerPosition } from "./geometry";
 import type { GestureHandoffControl } from "./input";
 
-export interface dragStartProp extends GestureHandoffControl {
+export interface DragStartEventPayload extends GestureHandoffControl {
   objectId: string | null;
   pointerId: number;
   start: PointerPosition;
@@ -9,7 +9,7 @@ export interface dragStartProp extends GestureHandoffControl {
   isWithinEngine: boolean;
 }
 
-export interface dragProp extends GestureHandoffControl {
+export interface DragEventPayload extends GestureHandoffControl {
   objectId: string | null;
   pointerId: number;
   start: PointerPosition;
@@ -18,44 +18,44 @@ export interface dragProp extends GestureHandoffControl {
   button: number;
 }
 
-export interface dragEndProp {
+export interface DragEndEventPayload {
   event: PointerEvent;
   objectId: string | null;
   pointerId: number;
   start: PointerPosition;
   end: PointerPosition;
   button: number;
-  cancelled: boolean;
+  canceled: boolean;
 }
 
 export interface PinchSnapshot {
-  pointerList: PointerPosition[];
+  pointerPositions: PointerPosition[];
   distance: number;
 }
 
-export interface pinchStartProp extends GestureHandoffControl {
+export interface PinchStartEventPayload extends GestureHandoffControl {
   objectId: string | null;
-  gestureID: string;
+  gestureId: string;
   start: PinchSnapshot;
 }
 
-export interface pinchProp extends GestureHandoffControl {
+export interface PinchEventPayload extends GestureHandoffControl {
   objectId: string | null;
-  gestureID: string;
+  gestureId: string;
   start: PinchSnapshot;
   current: PinchSnapshot;
 }
 
-export interface pinchEndProp {
+export interface PinchEndEventPayload {
   objectId: string | null;
-  gestureID: string;
+  gestureId: string;
   start: PinchSnapshot;
   current: PinchSnapshot;
   end: PinchSnapshot;
-  cancelled: boolean;
+  canceled: boolean;
 }
 
-export interface swipeProp {
+export interface SwipeEventPayload {
   objectId: string | null;
   pointerIds: number[];
   fingers: number;
@@ -66,11 +66,11 @@ export interface swipeProp {
 }
 
 export interface GestureEventPayloadMap {
-  dragStart: dragStartProp;
-  drag: dragProp;
-  dragEnd: dragEndProp;
-  pinchStart: pinchStartProp;
-  pinch: pinchProp;
-  pinchEnd: pinchEndProp;
-  swipe: swipeProp;
+  dragStart: DragStartEventPayload;
+  drag: DragEventPayload;
+  dragEnd: DragEndEventPayload;
+  pinchStart: PinchStartEventPayload;
+  pinch: PinchEventPayload;
+  pinchEnd: PinchEndEventPayload;
+  swipe: SwipeEventPayload;
 }

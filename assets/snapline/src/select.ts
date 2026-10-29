@@ -1,9 +1,9 @@
 import type { Point, Rect } from "@snap-engine/core/geometry";
 import { BaseObject, ElementObject, type Engine } from "@snap-engine/core";
 import type {
-  pointerDownProp,
-  pointerMoveProp,
-  pointerUpProp,
+  PointerDownEventPayload,
+  PointerMoveEventPayload,
+  PointerUpEventPayload,
 } from "@snap-engine/core";
 import { RectCollider, Collider } from "@snap-engine/core/collision";
 import { NodeMirror, type SelectionMode } from "./node";
@@ -109,12 +109,12 @@ class RectSelectController extends ElementObject {
     this.#callbacks.onRectChange?.({ ...this.#rect });
     this.schedule(() => this.#geometryWriter?.({ ...this.#rect }), {
       stage: "WRITE_2",
-      queueId: `${this.id}-geometry`,
+      taskId: `${this.id}-geometry`,
     });
   }
 
   /** Begins primary-button selection when application policy permits the gesture. */
-  onGlobalCursorDown(prop: pointerDownProp): void {
+  onGlobalCursorDown(prop: PointerDownEventPayload): void {
     if (prop.event.button !== 0) {
       return;
     }
@@ -147,7 +147,7 @@ class RectSelectController extends ElementObject {
       selection: [...getGraphRegistry(this.engine).selection],
     });
 
-    this.#selectHitBox.event.collider.onBeginContact = (
+    this.#selectHitBox.event.collider.contactStarted = (
       _: Collider,
       otherObject: Collider,
     ) => {
@@ -164,7 +164,7 @@ class RectSelectController extends ElementObject {
         });
       }
     };
-    this.#selectHitBox.event.collider.onEndContact = (
+    this.#selectHitBox.event.collider.contactEnded = (
       _thisObject: Collider,
       otherObject: Collider,
     ) => {
@@ -180,7 +180,7 @@ class RectSelectController extends ElementObject {
   }
 
   /** Updates the world-space selection rectangle and its collision footprint. */
-  onGlobalCursorMove(prop: pointerMoveProp): void {
+  onGlobalCursorMove(prop: PointerMoveEventPayload): void {
     if (this.#state !== "dragging") return;
     const origin = this.#selectionOrigin;
     const width = Math.abs(prop.position.x - origin.x);
@@ -196,12 +196,12 @@ class RectSelectController extends ElementObject {
   }
 
   /** Hides the rectangle and releases the active selection gesture. */
-  onGlobalCursorUp(_prop: pointerUpProp): void {
+  onGlobalCursorUp(_prop: PointerUpEventPayload): void {
     const wasDragging = this.#state === "dragging";
     this.#state = "none";
 
-    this.#selectHitBox.event.collider.onBeginContact = null;
-    this.#selectHitBox.event.collider.onEndContact = null;
+    this.#selectHitBox.event.collider.contactStarted = null;
+    this.#selectHitBox.event.collider.contactEnded = null;
     if (wasDragging) this.#fireRect(0, 0, false);
   }
 }

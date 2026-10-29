@@ -9,12 +9,12 @@ import {
   type WorldToScreenMapper,
 } from "@snap-engine/core";
 import type {
-  dragEndProp,
-  dragProp,
-  dragStartProp,
+  DragEndEventPayload,
+  DragEventPayload,
+  DragStartEventPayload,
   PointerPosition,
-  pointerDownProp,
-  pointerUpProp,
+  PointerDownEventPayload,
+  PointerUpEventPayload,
 } from "@snap-engine/core";
 import { CircleCollider } from "@snap-engine/core/collision";
 import {
@@ -327,7 +327,7 @@ class ConnectorMirror extends ElementObject<DomElement> {
     );
     this.addCollider(this.#hitCircle);
 
-    this.event.dom.onAssignDom = () => {
+    this.event.dom.bound = () => {
       this.schedule(
         () => {
           this.measureLocalCenter("READ_1");
@@ -436,7 +436,7 @@ class ConnectorMirror extends ElementObject<DomElement> {
   }
 
   get geometry(): ConnectorGeometrySnapshot {
-    const bounds = this.parent.hitBox.getWorldBoundsSnapshot();
+    const bounds = this.parent.hitBox.worldBoundsSnapshot;
     return {
       connector: this,
       node: this.parent,
@@ -500,14 +500,14 @@ class ConnectorMirror extends ElementObject<DomElement> {
   }
 
   /** Arms a primary-button gesture owned by this connector. */
-  onCursorDown(prop: pointerDownProp): void {
+  onCursorDown(prop: PointerDownEventPayload): void {
     if (prop.event.button !== 0) return;
     this.armSurfaceGesture(prop, null);
   }
 
   /** Arms a reconnect for an occupied input, or a new preview when source capacity allows it. */
   armSurfaceGesture(
-    prop: pointerDownProp,
+    prop: PointerDownEventPayload,
     sourceHit: ConnectorResolvedHit | null,
   ): void {
     if (prop.event.button !== 0) return;
@@ -536,7 +536,7 @@ class ConnectorMirror extends ElementObject<DomElement> {
 
   /** Claims one idle pointer and records the surface and reconnect context for drag activation. */
   #arm(
-    prop: pointerDownProp,
+    prop: PointerDownEventPayload,
     options: Omit<ArmedConnection, "pointerId">,
   ): void {
     if (this.#state !== ConnectorState.IDLE) return;
@@ -556,7 +556,7 @@ class ConnectorMirror extends ElementObject<DomElement> {
   }
 
   /** Disarms clicks and remembers cancelled pointers until their drag-end delivery. */
-  #onPointerUp(prop: pointerUpProp): void {
+  #onPointerUp(prop: PointerUpEventPayload): void {
     const pointerId = prop.event.pointerId;
     const delegate = this.#dragDelegate;
     this.#dragDelegate = null;
@@ -568,7 +568,7 @@ class ConnectorMirror extends ElementObject<DomElement> {
       delegate.#resetGesture();
     }
     if (this.#armed?.pointerId !== pointerId) return;
-    if (prop.cancelled) {
+    if (prop.canceled) {
       this.#cancelledPointers.add(pointerId);
     }
     if (this.#state === ConnectorState.ARMED) {
@@ -577,7 +577,7 @@ class ConnectorMirror extends ElementObject<DomElement> {
   }
 
   /** Transfers reconnect ownership or activates a new line after the drag threshold is crossed. */
-  #onDragStart(prop: dragStartProp): void {
+  #onDragStart(prop: DragStartEventPayload): void {
     const delegate = this.#dragDelegate;
     if (delegate && delegate.#armed?.pointerId === prop.pointerId) {
       this.#dragDelegate = null;
@@ -761,7 +761,7 @@ class ConnectorMirror extends ElementObject<DomElement> {
   }
 
   /** Moves the active pointer-owned preview and coordinates optional camera edge panning. */
-  runDragOutLine(prop: dragProp): void {
+  runDragOutLine(prop: DragEventPayload): void {
     if (
       this.#state !== ConnectorState.DRAGGING ||
       this.#armed?.pointerId !== prop.pointerId
@@ -794,12 +794,12 @@ class ConnectorMirror extends ElementObject<DomElement> {
     this.#dragLine.setPreviewPosition(position);
     this.#dragLine.schedule(() => this.#dragLine?.writeTransform(), {
       stage: "WRITE_2",
-      queueId: `${this.#dragLine.id}-transform`,
+      taskId: `${this.#dragLine.id}-transform`,
     });
   }
 
   /** Resolves a terminal pointer event into cancellation or one controlled-graph proposal. */
-  endDragOutLine(prop: dragEndProp): void {
+  endDragOutLine(prop: DragEndEventPayload): void {
     if (
       this.#state !== ConnectorState.DRAGGING ||
       this.#armed?.pointerId !== prop.pointerId
@@ -812,7 +812,7 @@ class ConnectorMirror extends ElementObject<DomElement> {
       return;
     }
 
-    if (prop.cancelled || this.#cancelledPointers.has(prop.pointerId)) {
+    if (prop.canceled || this.#cancelledPointers.has(prop.pointerId)) {
       this.#discardDraggedLine(line, prop, "cancelled");
       return;
     }
@@ -844,7 +844,7 @@ class ConnectorMirror extends ElementObject<DomElement> {
   #endControlledDrop(
     line: LineMirror,
     candidate: ConnectorResolvedHit | null,
-    prop: dragEndProp,
+    prop: DragEndEventPayload,
   ): void {
     const target = candidate?.candidate.connector ?? null;
     let outcome: DragEndOutcome = "empty-space";
@@ -1073,7 +1073,7 @@ class ConnectorMirror extends ElementObject<DomElement> {
         !(connector instanceof ConnectorMirror) ||
         collider !== connector.#hitCircle ||
         connector.engine !== this.engine ||
-        connector.isDeleteRequested ||
+        connector.destroyed ||
         !this.#admitsConnection(connector, this.#dragLine, "candidate")
       ) {
         continue;
@@ -1164,7 +1164,7 @@ class ConnectorMirror extends ElementObject<DomElement> {
   /** Removes an unaccepted preview and reports its terminal gesture outcome. */
   #discardDraggedLine(
     line: LineMirror,
-    prop: dragEndProp,
+    prop: DragEndEventPayload,
     outcome: DragEndOutcome,
   ): void {
     if (this.#outgoingLines.includes(line)) this.deleteLine(line, "gesture");
@@ -1172,7 +1172,7 @@ class ConnectorMirror extends ElementObject<DomElement> {
   }
 
   /** Reports the terminal gesture outcome before releasing its interaction state. */
-  #finishGesture(prop: dragEndProp, outcome: DragEndOutcome): void {
+  #finishGesture(prop: DragEndEventPayload, outcome: DragEndOutcome): void {
     this.#callbacks.onDragEnd?.({
       connector: this,
       position: prop.end,
@@ -1256,12 +1256,12 @@ class ConnectorMirror extends ElementObject<DomElement> {
 
   /** Returns incoming lines that have not requested teardown. */
   #liveIncomingLines(): LineMirror[] {
-    return this.#incomingLines.filter((line) => !line.isDeleteRequested);
+    return this.#incomingLines.filter((line) => !line.destroyed);
   }
 
   /** Returns outgoing lines that have not requested teardown. */
   #liveOutgoingLines(): LineMirror[] {
-    return this.#outgoingLines.filter((line) => !line.isDeleteRequested);
+    return this.#outgoingLines.filter((line) => !line.destroyed);
   }
 
   /** Notifies the source before the target that a represented connection settled. */

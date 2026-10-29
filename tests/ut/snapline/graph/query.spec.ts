@@ -86,8 +86,8 @@ test("resize regions are ordinary child objects with node-owned teardown", () =>
   expect(east.handle).toBe("e");
 
   node.destroy(false);
-  expect(east.isDeleteRequested).toBe(true);
-  expect(secondEast.isDeleteRequested).toBe(true);
+  expect(east.destroyed).toBe(true);
+  expect(secondEast.destroyed).toBe(true);
 });
 
 test("duplicate ids never steal the index: first wins, diagnostic until resolved", () => {

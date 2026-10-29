@@ -213,17 +213,14 @@
 
     const controller = new AbortController();
     pendingStaticReset = controller;
-    galleryEngine.frameController.subscribe(
-      () => {
+    galleryEngine.frameController.callbacks.pendingStaticReset = { callback: () => {
         if (rootContainer?.dragSession != null) return;
         if (pendingStaticReset !== controller) return;
 
         pendingStaticReset = null;
         controller.abort();
         applyStaticNestedState();
-      },
-      { signal: controller.signal },
-    );
+      }, ...{ signal: controller.signal } };
   }
 
   function queryDemoElement(selector: string): HTMLElement {
@@ -476,8 +473,7 @@
 
     const controller = new AbortController();
     pendingAutomationRestart = controller;
-    galleryEngine.frameController.subscribe(
-      () => {
+    galleryEngine.frameController.callbacks.pendingAutomationRestart = { callback: () => {
         if (pendingAutomationRestart !== controller) return;
 
         pendingAutomationRestart = null;
@@ -492,9 +488,7 @@
         ) {
           startNestedAutomation();
         }
-      },
-      { signal: controller.signal },
-    );
+      }, ...{ signal: controller.signal } };
   }
 
   function startNestedAutomation() {

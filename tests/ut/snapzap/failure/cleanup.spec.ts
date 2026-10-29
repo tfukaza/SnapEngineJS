@@ -64,7 +64,7 @@ test("retained asset references can be disposed again after their Engine has bee
     expect(engine.failure?.error).toBe(error);
     expect(engine.global).toBeNull();
     for (const resource of resources) {
-      expect(resource.isDeleteRequested).toBe(true);
+      expect(resource.destroyed).toBe(true);
       expect(() => resource.destroy(false)).not.toThrow();
     }
     expect(reported).toEqual([error]);

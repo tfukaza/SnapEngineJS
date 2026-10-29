@@ -4,7 +4,7 @@
   import ClientDemoFrame from "$lib/components/ClientDemoFrame.svelte";
   import { Engine } from "@snap-engine/core/svelte";
 import { Camera as CameraControlComponent } from "@snap-engine/snapzap/svelte";
-  import type { CameraControl as CameraControlApi } from "@snap-engine/snapzap";
+  import { CameraControl } from "@snap-engine/snapzap";
   import { debugState } from "$lib/landing/debugState.svelte";
 
   const topoColumns = 148;
@@ -81,7 +81,9 @@ import { Camera as CameraControlComponent } from "@snap-engine/snapzap/svelte";
     };
   });
 
-  let cameraControl = $state<CameraControlApi | null>(null);
+  let engine = $state<import("@snap-engine/core").Engine | null>(null);
+  let cameraControl = $state.raw<CameraControl | null>(null);
+  $effect(() => { if (!engine) return; return engine.query.subscribe(CameraControl, () => { cameraControl = engine?.query.get(CameraControl) ?? null; }); });
   let cameraInitialized = $state(false);
   let topoCanvas = $state<HTMLCanvasElement | null>(null);
 
@@ -178,8 +180,8 @@ import { Camera as CameraControlComponent } from "@snap-engine/snapzap/svelte";
 
     const camera = cameraControl?.camera;
     const zoom = camera?.zoom ?? 1;
-    const cameraX = camera?.cameraPositionX ?? 0;
-    const cameraY = camera?.cameraPositionY ?? 0;
+    const cameraX = camera?.worldPositionX ?? 0;
+    const cameraY = camera?.worldPositionY ?? 0;
 
     const dpr = window.devicePixelRatio || 1;
     const targetWidth = Math.round(viewportWidth * dpr);
@@ -288,7 +290,7 @@ import { Camera as CameraControlComponent } from "@snap-engine/snapzap/svelte";
     // slower cadence is most of the frame budget back on weak hardware.
     const render = (time: number) => {
       const camera = cameraControl?.camera;
-      const cameraKey = `${camera?.zoom ?? 1}|${camera?.cameraPositionX ?? 0}|${camera?.cameraPositionY ?? 0}|${viewportWidth}x${viewportHeight}`;
+      const cameraKey = `${camera?.zoom ?? 1}|${camera?.worldPositionX ?? 0}|${camera?.worldPositionY ?? 0}|${viewportWidth}x${viewportHeight}`;
       const cameraMoved = cameraKey !== lastCameraKey;
       const phaseDue = time - lastPhaseDraw >= TOPO_FRAME_INTERVAL;
 
@@ -344,9 +346,9 @@ import { Camera as CameraControlComponent } from "@snap-engine/snapzap/svelte";
       {#snippet fallback()}
         <div class="camera-scene camera-skeleton" aria-hidden="true"></div>
       {/snippet}
-      <Engine id="camera-control-highlight" debug={debugState.enabled}>
+      <Engine bind:engine id="camera-control-highlight" debug={debugState.enabled}>
       <CameraControlComponent
-        bind:cameraControl
+
         {cameraConfig}
         pointerPanLock="touch"
         wheelZoomModifier="ctrlOrMeta"
@@ -356,7 +358,7 @@ import { Camera as CameraControlComponent } from "@snap-engine/snapzap/svelte";
             <h3>Camera<br />Control</h3>
             <p>Built-in camera module manages zoom and pan for any DOM element.<br>
                 Gesture support on mobile devices.</p>
-                <CardDocsLink href="/docs/snapengine/introduction/05_camera" label="Camera docs" />
+                <CardDocsLink href="/docs/snapengine/learn/05_camera" label="Camera docs" />
           </div>
         </div>
       </CameraControlComponent>

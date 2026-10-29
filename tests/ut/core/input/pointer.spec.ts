@@ -141,11 +141,11 @@ test("dragStart handoff transfers capture and later delivery to a DOM-backed obj
     destination.event.input.drag = ({ objectId }) => {
       received.push(`drag:${objectId}`);
     };
-    destination.event.input.pointerUp = ({ objectId, event, cancelled }) => {
-      received.push(`up:${objectId}:${event.type}:${cancelled}`);
+    destination.event.input.pointerUp = ({ objectId, event, canceled }) => {
+      received.push(`up:${objectId}:${event.type}:${canceled}`);
     };
-    destination.event.input.dragEnd = ({ objectId, event, cancelled }) => {
-      received.push(`end:${objectId}:${event.type}:${cancelled}`);
+    destination.event.input.dragEnd = ({ objectId, event, canceled }) => {
+      received.push(`end:${objectId}:${event.type}:${canceled}`);
     };
 
     sourceElement.dispatchEvent(
@@ -337,8 +337,8 @@ test("untrusted NotFoundError uses logical capture through drag handoff", () => 
     destination.event.input.drag = ({ objectId }) => {
       received.push(`drag:${objectId}`);
     };
-    destination.event.input.dragEnd = ({ objectId, cancelled }) => {
-      received.push(`end:${objectId}:${cancelled}`);
+    destination.event.input.dragEnd = ({ objectId, canceled }) => {
+      received.push(`end:${objectId}:${canceled}`);
     };
 
     sourceElement.dispatchEvent(
@@ -433,20 +433,20 @@ test("failed drag handoff capture leaves the original pointer stream active", ()
     source.event.input.drag = ({ objectId }) => {
       received.push(`drag:${objectId}`);
     };
-    source.event.input.pointerUp = ({ objectId, event, cancelled }) => {
-      received.push(`up:${objectId}:${event.type}:${cancelled}`);
+    source.event.input.pointerUp = ({ objectId, event, canceled }) => {
+      received.push(`up:${objectId}:${event.type}:${canceled}`);
     };
-    source.event.input.dragEnd = ({ objectId, event, cancelled }) => {
-      received.push(`end:${objectId}:${event.type}:${cancelled}`);
+    source.event.input.dragEnd = ({ objectId, event, canceled }) => {
+      received.push(`end:${objectId}:${event.type}:${canceled}`);
     };
     destination.event.input.drag = ({ objectId }) => {
       received.push(`destination-drag:${objectId}`);
     };
-    destination.event.input.pointerUp = ({ objectId, cancelled }) => {
-      received.push(`destination-up:${objectId}:${cancelled}`);
+    destination.event.input.pointerUp = ({ objectId, canceled }) => {
+      received.push(`destination-up:${objectId}:${canceled}`);
     };
-    destination.event.input.dragEnd = ({ objectId, cancelled }) => {
-      received.push(`destination-end:${objectId}:${cancelled}`);
+    destination.event.input.dragEnd = ({ objectId, canceled }) => {
+      received.push(`destination-end:${objectId}:${canceled}`);
     };
 
     sourceElement.dispatchEvent(
@@ -593,12 +593,9 @@ test("targeted input bubbles leaf-to-root before global fan-out", () => {
     root.event.input.pointerDown = (prop) => {
       order.push(`root:${prop.objectId}`);
     };
-    input.subscribeGlobalCursorEvent(
-      "pointerDown",
-      "global",
-      (prop) => order.push(`global:${prop.objectId}`),
-      engine,
-    );
+    engine.event.global.pointerDown = (prop) => {
+      order.push(`global:${prop.objectId}`);
+    };
 
     leafElement.dispatchEvent(
       pointerEvent(dom.window, "pointerdown", {

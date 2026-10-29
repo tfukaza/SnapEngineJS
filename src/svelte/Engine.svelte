@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { observeHydration } from "../internal";
   import {
     onDestroy,
     onMount,
@@ -69,14 +70,14 @@
         failure = { reason, height: contentHeight };
       },
     });
-    const unsubscribe = resolvedEngine.subscribeHydration(() => {
+    const unsubscribe = observeHydration(resolvedEngine, () => {
       ready = resolvedEngine.hydrated;
     });
     mounted = true;
     if (autoHydrate) resolvedEngine.hydrate();
 
     if (pendingDebugEnable && !resolvedEngine.failure) {
-      resolvedEngine.setDebugRenderer(new DebugRenderer());
+      resolvedEngine.enableDebug(new DebugRenderer());
       pendingDebugEnable = false;
     }
     ready = resolvedEngine.hydrated;
@@ -100,7 +101,7 @@
     if (resolvedEngine.failure) return;
     if (debug) {
       if (mounted) {
-        resolvedEngine.setDebugRenderer(new DebugRenderer());
+        resolvedEngine.enableDebug(new DebugRenderer());
       } else {
         pendingDebugEnable = true;
       }
@@ -113,7 +114,7 @@
   export function enableDebug() {
     if (!resolvedEngine || resolvedEngine.failure) return;
     if (mounted) {
-      resolvedEngine.setDebugRenderer(new DebugRenderer());
+      resolvedEngine.enableDebug(new DebugRenderer());
     } else {
       pendingDebugEnable = true;
     }

@@ -16,7 +16,7 @@ test("visual rectangles are immutable world-space snapshots and cache reads", ()
       zoomBounds: { min: 0.2, max: 4 },
     });
     harness.engine.camera = camera;
-    camera.handleScroll(1, 0, 0);
+    camera.zoom = 2;
     const root = mountRoot(harness);
     const item = mountItem(harness, root, "item", {
       x: 30,

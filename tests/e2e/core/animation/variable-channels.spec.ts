@@ -21,13 +21,13 @@ test("a subsequent animation starts from its own value", async ({ page }) => {
       { duration: 40 },
     );
     first.play();
-    for (let frame = 0; frame < 20 && !first.requestDelete; frame++) {
+    for (let frame = 0; frame < 20 && !first.removalRequested; frame++) {
       await new Promise<void>((resolve) =>
         requestAnimationFrame(() => resolve()),
       );
     }
 
-    const firstFinished = first.requestDelete;
+    const firstFinished = first.removalRequested;
     const samples: number[] = [];
     const second = new AnimationObject(
       target,

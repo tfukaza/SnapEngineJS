@@ -52,8 +52,8 @@
       this.#animation.progress = progress;
     }
 
-    get requestDelete(): boolean {
-      return this.#animation.requestDelete;
+    get removalRequested(): boolean {
+      return this.#animation.removalRequested;
     }
   }
 

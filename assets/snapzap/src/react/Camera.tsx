@@ -1,11 +1,7 @@
 "use client";
 import { mountObject } from "@snap-engine/core/internal";
 import {
-  createContext,
-  forwardRef,
-  useContext,
   useEffect,
-  useImperativeHandle,
   useRef,
   type HTMLAttributes,
   type ReactNode,
@@ -25,25 +21,10 @@ import {
   useClientLayoutEffect,
 } from "@snap-engine/core/internal/react";
 
-export const CameraControlContext = createContext<
-  CameraControl | null | undefined
->(undefined);
-
-export function useCameraControl(): CameraControl | null {
-  const cameraControl = useContext(CameraControlContext);
-  if (cameraControl === undefined) {
-    throw new Error(
-      "SnapEngine React camera consumers must be rendered inside <Camera>.",
-    );
-  }
-  return cameraControl;
-}
-
 export interface CameraProps extends Omit<
   HTMLAttributes<HTMLDivElement>,
   "children"
 > {
-  cameraControl?: CameraControl | null;
   /** Options forwarded to the underlying Camera, e.g. zoomBounds and panBounds. */
   cameraConfig?: CameraConfig;
   children: ReactNode;
@@ -69,9 +50,8 @@ export interface CameraProps extends Omit<
   zoomLock?: boolean;
 }
 
-export const Camera = forwardRef<CameraControl, CameraProps>(function Camera(
+export function Camera(
   {
-    cameraControl: providedCameraControl = null,
     cameraConfig,
     children,
     className,
@@ -89,8 +69,7 @@ export const Camera = forwardRef<CameraControl, CameraProps>(function Camera(
     style,
     zoomLock = false,
     ...divProps
-  },
-  ref,
+  }: CameraProps,
 ) {
   const engine = useSnapEngine();
   // Preserve the server view until attachment, even if props change while pending.
@@ -103,7 +82,6 @@ export const Camera = forwardRef<CameraControl, CameraProps>(function Camera(
 
   const cameraControl = useObject(
     () =>
-      providedCameraControl ??
       new CameraControl(engine, {
         panLock,
         zoomLock,
@@ -125,17 +103,13 @@ export const Camera = forwardRef<CameraControl, CameraProps>(function Camera(
         cameraControl,
         parent,
         () => {
-          if (cameraControl.engine !== engine)
-            throw new Error(
-              "The injected CameraControl belongs to another Engine.",
-            );
           cameraControl.element = elementRef.current!;
           cameraControl.hydrate();
           return () => {
             cameraControl.detachElement();
           };
         },
-        providedCameraControl == null,
+        true,
         elementRef.current,
       ),
     [cameraControl, parent],
@@ -183,9 +157,6 @@ export const Camera = forwardRef<CameraControl, CameraProps>(function Camera(
     activeCameraControl.setCameraConfig(cameraConfig);
   }, [activeCameraControl, cameraConfig]);
 
-  useImperativeHandle(ref, () => activeCameraControl as CameraControl, [
-    activeCameraControl,
-  ]);
 
   return (
     <div
@@ -206,10 +177,8 @@ export const Camera = forwardRef<CameraControl, CameraProps>(function Camera(
       }}
     >
       <RuntimeParentContext.Provider value={cameraControl}>
-        <CameraControlContext.Provider value={activeCameraControl}>
-          {children}
-        </CameraControlContext.Provider>
+        {children}
       </RuntimeParentContext.Provider>
     </div>
   );
-});
+}

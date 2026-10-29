@@ -256,7 +256,7 @@ test("swap lifecycle reconciles framework-owned replacement Items", async () => 
     await drainFrames(harness.global);
 
     expect(swapCount).toBe(1);
-    expect(session.cancelled).toBe(false);
+    expect(session.canceled).toBe(false);
     expect(source.itemList).toEqual<unknown>([secondReplacement]);
     expect(destination.itemList).toEqual<unknown>([firstReplacement]);
     expect(source.children).toEqual<unknown>([secondReplacement]);

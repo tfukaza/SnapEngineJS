@@ -1,17 +1,18 @@
+import { observeContainer } from "@snap-engine/core/internal";
 import { pinch } from "@snap-engine/core/gestures";
 import type {
-  pointerDownProp,
-  pointerMoveProp,
-  pointerUpProp,
-  mouseWheelProp,
-  pinchProp,
+  PointerDownEventPayload,
+  PointerMoveEventPayload,
+  PointerUpEventPayload,
+  MouseWheelEventPayload,
+  PinchEventPayload,
   PointerPosition,
   EdgePanController,
 } from "@snap-engine/core";
 import { ElementObject, pointerPositionFromScreen } from "@snap-engine/core";
 import { Camera } from "@snap-engine/core";
 import { pointIntersectsRect, type Point } from "@snap-engine/core/geometry";
-import type { CameraConfig } from "@snap-engine/core";
+import type { CameraConfig, CameraView } from "@snap-engine/core";
 
 /** What the mouse wheel / trackpad two-finger scroll does. */
 export type CameraWheelConfig = {
@@ -134,6 +135,18 @@ export function resolveCameraOptions(
   };
 }
 
+/** Ignores recreated adapter option objects when effective input capabilities are unchanged. */
+function cameraControlConfigKey(config: CameraControlConfig): string {
+  return JSON.stringify([
+    config.zoomLock ?? false,
+    config.panLock ?? false,
+    resolveCameraOptions(config),
+    config.edgePan?.enabled ?? false,
+    config.edgePan?.edgeDistance ?? 64,
+    config.edgePan?.maxSpeed ?? 720,
+  ]);
+}
+
 type PinchAnchor = {
   centerX: number;
   centerY: number;
@@ -148,6 +161,7 @@ class CameraControl extends ElementObject {
   #mouseDownX: number;
   #mouseDownY: number;
   #panPointerId: number | null = null;
+  #panStart: Point | null = null;
   #pinchAnchor: PinchAnchor | null = null;
   #edgePanRequest: {
     pointerId: number;
@@ -157,7 +171,30 @@ class CameraControl extends ElementObject {
   #releaseEdgePanFrame: (() => void) | null = null;
   #edgePanTimestamp: number | null = null;
 
-  config: CameraControlConfig = {};
+  #config: CameraControlConfig = {};
+  #configKey = cameraControlConfigKey(this.#config);
+  #configObservers = new Set<() => void>();
+
+  get config(): CameraControlConfig {
+    return this.#config;
+  }
+  set config(value: CameraControlConfig) {
+    this.#config = value;
+    const key = cameraControlConfigKey(value);
+    if (key === this.#configKey) return;
+    this.#configKey = key;
+    for (const callback of [...this.#configObservers])
+      if (this.#configObservers.has(callback))
+        this.engine.runCallback(callback, "camera-control.config");
+  }
+
+  /** Observes explicit configuration assignments without replacing camera input callbacks. */
+  subscribeConfig(callback: () => void): () => void {
+    this.#configObservers.add(callback);
+    return () => {
+      this.#configObservers.delete(callback);
+    };
+  }
 
   camera: Camera | null = null;
 
@@ -194,7 +231,9 @@ class CameraControl extends ElementObject {
       ...this.config,
       camera: { ...this.config.camera, ...config },
     };
-    this.#commitCamera(() => this.camera?.setConfig(config));
+    this.#commitCamera((camera) => {
+      camera.config = config;
+    });
   }
 
   /** Acquires the Engine's camera slot and commits the initial view before descendants activate. */
@@ -211,11 +250,11 @@ class CameraControl extends ElementObject {
     super.hydrateResources();
     this.engine.edgePanController = this as EdgePanController;
     this.ownHydrationCleanup(() => {
-      this.engine.unsubscribeEvent("containerResized", this.id);
       if (this.#edgePanRequest)
         this.stopEdgePan(this.#edgePanRequest.pointerId);
       this.#state = "idle";
       this.#panPointerId = null;
+      this.#panStart = null;
       this.#pinchAnchor = null;
       if (this.engine.edgePanController === this)
         this.engine.edgePanController = null;
@@ -225,10 +264,10 @@ class CameraControl extends ElementObject {
     this.ownHydrationCleanup(this.engine.input.acquire(pinch()));
     this.camera ??= new Camera(this.engine, this.config.camera);
     this.engine.camera = this.camera;
-    this.camera.containerDom = this.engine.containerElement ?? this.element;
+    this.camera.containerElement = this.engine.containerElement ?? this.element;
     this.paintCamera();
-    this.engine.subscribeEvent("containerResized", this.id, () =>
-      this.paintCamera(),
+    this.ownHydrationCleanup(
+      observeContainer(this.engine, "resized", () => this.paintCamera()),
     );
   }
 
@@ -239,15 +278,15 @@ class CameraControl extends ElementObject {
    * it would convert the old on-screen size with the new zoom.
    */
   paintCamera() {
-    this.engine.camera?.updateCamera();
-    this.style.transform = this.engine.camera?.canvasStyle as string;
+    this.engine.camera?.refreshTransform();
+    this.style.transform = this.engine.camera?.transformStyle as string;
     if (this.element && this.#canWriteNow()) {
       this.writeTransform();
       return;
     }
     this.schedule(() => this.writeTransform(), {
       stage: "WRITE_2",
-      queueId: `${this.id}-transform`,
+      taskId: `${this.id}-transform`,
     });
   }
 
@@ -278,33 +317,101 @@ class CameraControl extends ElementObject {
 
   // Camera Methods
 
+  /** Copies the camera view, or null before its first activation. */
+  get view(): CameraView | null {
+    return this.camera?.view ?? null;
+  }
+
+  /** Commits a bounded view and its DOM transform together; locks retain the locked capability. */
+  set view(value: CameraView) {
+    if (
+      !value ||
+      ![value.center.x, value.center.y, value.zoom].every(Number.isFinite) ||
+      value.zoom <= 0
+    )
+      throw new Error(
+        "Camera view requires a finite center and positive zoom.",
+      );
+    const requested = { center: { ...value.center }, zoom: value.zoom };
+    this.#commitCamera((camera) => {
+      const current = camera.view;
+      camera.view = {
+        center: this.config.panLock ? current.center : requested.center,
+        zoom: this.config.zoomLock ? current.zoom : requested.zoom,
+      };
+    });
+  }
+
   updateCameraCenterPosition(x: number = 0, y: number = 0) {
-    this.#commitCamera((camera) => camera.setCameraCenterPosition(x, y));
+    this.#commitCamera((camera) => (camera.worldCenter = { x: x, y: y }));
   }
 
   setCameraPosition(x: number, y: number) {
-    this.#commitCamera((camera) => camera.setCameraPosition(x, y));
+    this.#commitCamera((camera) => (camera.worldPosition = { x: x, y: y }));
   }
 
   setCameraCenterPosition(x: number, y: number) {
-    this.#commitCamera((camera) => camera.setCameraCenterPosition(x, y));
+    this.#commitCamera((camera) => (camera.worldCenter = { x: x, y: y }));
   }
 
   getCameraCenterPosition() {
-    return this.engine.camera?.getCameraCenterPosition() || { x: 0, y: 0 };
+    return this.engine.camera?.worldCenter || { x: 0, y: 0 };
   }
 
   zoomBy(deltaZoom: number, originX?: number, originY?: number) {
     if (this.config.zoomLock) {
       return;
     }
-    this.#commitCamera((camera) =>
-      camera.handleScroll(
-        deltaZoom,
-        originX ?? camera.cameraWidth / 2,
-        originY ?? camera.cameraHeight / 2,
-      ),
-    );
+    this.#commitCamera((camera) => {
+      this.#zoomAt(
+        camera,
+        camera.zoom + deltaZoom,
+        originX ?? camera.viewportWidth / 2,
+        originY ?? camera.viewportHeight / 2,
+      );
+    });
+  }
+
+  /** Resolves effective zoom before calculating the world-space anchor compensation. */
+  #boundedZoom(camera: Camera, requested: number): number {
+    if (!camera.config.enableZoom) return camera.zoom;
+    const bounds = camera.config.zoomBounds ?? { min: 0.2, max: 1 };
+    return Math.max(bounds.min, Math.min(bounds.max, requested));
+  }
+
+  /** Zooms around a camera-space point; disabled pan retains the world's top-left. */
+  #zoomAt(camera: Camera, requested: number, x: number, y: number): void {
+    if (!camera.config.enableZoom) return;
+    const zoom = this.#boundedZoom(camera, requested);
+    if (
+      !camera.config.enablePan ||
+      camera.viewportWidth <= 0 ||
+      camera.viewportHeight <= 0
+    ) {
+      camera.zoom = zoom;
+      return;
+    }
+    const [worldX, worldY] = camera.getWorldFromCamera(x, y);
+    camera.view = {
+      center: {
+        x: worldX + (camera.viewportWidth / 2 - x) / zoom,
+        y: worldY + (camera.viewportHeight / 2 - y) / zoom,
+      },
+      zoom,
+    };
+  }
+
+  /** Applies a screen-pixel pan increment through the Core view's bounds and capabilities. */
+  #panBy(camera: Camera, deltaX: number, deltaY: number): void {
+    if (!camera.config.enablePan) return;
+    const center = camera.worldCenter;
+    camera.view = {
+      center: {
+        x: center.x + deltaX / camera.zoom,
+        y: center.y + deltaY / camera.zoom,
+      },
+      zoom: camera.zoom,
+    };
   }
 
   /** Starts frame-coordinated edge panning only while this controller is active. */
@@ -351,10 +458,15 @@ class CameraControl extends ElementObject {
   /** Runs camera movement before the shared frame's geometry reads and paints. */
   #scheduleEdgePanFrame(): void {
     if (this.#releaseEdgePanFrame || !this.#edgePanRequest) return;
-    this.#releaseEdgePanFrame = this.engine.frameController.subscribe(
-      ({ timestamp }) => this.#runEdgePanFrame(timestamp),
-      { signal: this.hydrationSignal },
-    );
+    const callbacks = this.engine.frameController.callbacks;
+    const key = Symbol("camera edge pan");
+    callbacks[key] = {
+      callback: ({ timestamp }) => this.#runEdgePanFrame(timestamp),
+      signal: this.hydrationSignal,
+    };
+    this.#releaseEdgePanFrame = () => {
+      callbacks[key] = null;
+    };
   }
 
   /** Advances the camera and drag owner together before geometry is measured. */
@@ -371,8 +483,8 @@ class CameraControl extends ElementObject {
     const maxSpeed = Math.max(0, config.maxSpeed ?? 600);
     const left = camera.containerOffsetX;
     const top = camera.containerOffsetY;
-    const right = left + camera.cameraWidth;
-    const bottom = top + camera.cameraHeight;
+    const right = left + camera.viewportWidth;
+    const bottom = top + camera.viewportHeight;
     const axisSpeed = (value: number, min: number, max: number): number => {
       if (value < min + edgeDistance) {
         return -Math.min(1, (min + edgeDistance - value) / edgeDistance);
@@ -396,7 +508,11 @@ class CameraControl extends ElementObject {
       (velocityX !== 0 || velocityY !== 0) &&
       elapsedSeconds > 0
     ) {
-      camera.handlePan(velocityX * elapsedSeconds, velocityY * elapsedSeconds);
+      this.#panBy(
+        camera,
+        velocityX * elapsedSeconds,
+        velocityY * elapsedSeconds,
+      );
       this.paintCamera();
       request.onFrame(
         this.#positionFromScreen(
@@ -416,14 +532,14 @@ class CameraControl extends ElementObject {
     return pointIntersectsRect(screen, {
       x: camera.containerOffsetX,
       y: camera.containerOffsetY,
-      width: camera.cameraWidth,
-      height: camera.cameraHeight,
+      width: camera.viewportWidth,
+      height: camera.viewportHeight,
     });
   }
 
   // Event Handlers
 
-  onCursorDown(prop: pointerDownProp) {
+  onCursorDown(prop: PointerDownEventPayload) {
     const options = resolveCameraOptions(this.config);
     // Left button is 0, middle button is 1. The pan button is configurable so
     // consumers can reserve the left button for another gesture.
@@ -462,11 +578,11 @@ class CameraControl extends ElementObject {
     this.#mouseDownX = prop.position.screen.x;
     this.#mouseDownY = prop.position.screen.y;
     this.#pinchAnchor = null;
-    this.engine.camera?.handlePanStart();
+    this.#panStart = this.engine.camera?.worldPosition ?? null;
     prop.event.preventDefault();
   }
 
-  onCursorMove(prop: pointerMoveProp) {
+  onCursorMove(prop: PointerMoveEventPayload) {
     if (this.#state != "panning") {
       return;
     }
@@ -480,11 +596,19 @@ class CameraControl extends ElementObject {
     }
     const dx = prop.position.screen.x - this.#mouseDownX;
     const dy = prop.position.screen.y - this.#mouseDownY;
-    this.engine.camera?.handlePanDrag(dx, dy);
+    const camera = this.engine.camera;
+    if (!camera || !this.#panStart || !camera.config.enablePan) return;
+    camera.view = {
+      center: {
+        x: this.#panStart.x + (camera.viewportWidth / 2 - dx) / camera.zoom,
+        y: this.#panStart.y + (camera.viewportHeight / 2 - dy) / camera.zoom,
+      },
+      zoom: camera.zoom,
+    };
     this.paintCamera();
   }
 
-  onCursorUp(prop: pointerUpProp) {
+  onCursorUp(prop: PointerUpEventPayload) {
     this.stopEdgePan(prop.event.pointerId);
     if (this.#state != "panning") {
       return;
@@ -494,11 +618,11 @@ class CameraControl extends ElementObject {
     }
     this.#state = "idle";
     this.#panPointerId = null;
-    this.engine.camera?.handlePanEnd();
+    this.#panStart = null;
     this.paintCamera();
   }
 
-  onZoom(prop: mouseWheelProp) {
+  onZoom(prop: MouseWheelEventPayload) {
     const options = resolveCameraOptions(this.config);
     const event = prop.event as WheelEvent;
     const zoomIntent = event.ctrlKey || event.metaKey;
@@ -533,7 +657,7 @@ class CameraControl extends ElementObject {
     prop.event.preventDefault();
   }
 
-  private panByWheel(prop: mouseWheelProp, sensitivity: number) {
+  private panByWheel(prop: MouseWheelEventPayload, sensitivity: number) {
     if (this.config.panLock) {
       return;
     }
@@ -549,11 +673,9 @@ class CameraControl extends ElementObject {
     if (!this.#isWithinCamera(camera, prop.position.screen)) {
       return;
     }
-    // Wheel deltas are screen pixels in the document-scroll sense (deltaY > 0 =
-    // scroll down); handlePan reads them the same way (positive = pan down) and
-    // divides by zoom, giving 1:1 screen-pixel panning like a pointer drag.
+    // Wheel deltas are screen pixels; positive deltas move the view down/right.
     const event = prop.event as WheelEvent;
-    camera.handlePan(event.deltaX * sensitivity, event.deltaY * sensitivity);
+    this.#panBy(camera, event.deltaX * sensitivity, event.deltaY * sensitivity);
     this.paintCamera();
     prop.event.preventDefault();
   }
@@ -570,10 +692,10 @@ class CameraControl extends ElementObject {
     this.#state = "pinching";
     this.#panPointerId = null;
     this.#pinchAnchor = null;
-    this.engine.camera?.handlePanEnd();
+    this.#panStart = null;
   }
 
-  onPinch(prop: pinchProp) {
+  onPinch(prop: PinchEventPayload) {
     if (this.config.zoomLock && this.config.panLock) {
       return;
     }
@@ -582,7 +704,7 @@ class CameraControl extends ElementObject {
     if (this.global.data.allowCameraControl === false) {
       return;
     }
-    const [pointer0, pointer1] = prop.current.pointerList;
+    const [pointer0, pointer1] = prop.current.pointerPositions;
     const center = {
       x: (pointer0.camera.x + pointer1.camera.x) / 2,
       y: (pointer0.camera.y + pointer1.camera.y) / 2,
@@ -591,6 +713,8 @@ class CameraControl extends ElementObject {
     if (!camera) {
       return;
     }
+
+    if (!camera.config.enablePan && !camera.config.enableZoom) return;
 
     if (this.#state !== "pinching") {
       this.#state = "pinching";
@@ -608,21 +732,28 @@ class CameraControl extends ElementObject {
       return;
     }
 
-    camera.handlePinch({
-      anchorWorldX: this.#pinchAnchor.worldX,
-      anchorWorldY: this.#pinchAnchor.worldY,
-      baseZoom: this.#pinchAnchor.zoom,
-      baseDistance: this.config.zoomLock
-        ? prop.current.distance
-        : this.#pinchAnchor.distance,
-      currentDistance: prop.current.distance,
-      currentCameraX: this.config.panLock
-        ? this.#pinchAnchor.centerX
-        : center.x,
-      currentCameraY: this.config.panLock
-        ? this.#pinchAnchor.centerY
-        : center.y,
-    });
+    const anchor = this.#pinchAnchor;
+    const zoom = this.#boundedZoom(
+      camera,
+      prop.current.distance <= 0
+        ? camera.zoom
+        : this.config.zoomLock
+          ? anchor.zoom
+          : anchor.zoom * (prop.current.distance / anchor.distance),
+    );
+    if (!camera.config.enablePan) {
+      camera.zoom = zoom;
+    } else {
+      const x = this.config.panLock ? anchor.centerX : center.x;
+      const y = this.config.panLock ? anchor.centerY : center.y;
+      camera.view = {
+        center: {
+          x: anchor.worldX + (camera.viewportWidth / 2 - x) / zoom,
+          y: anchor.worldY + (camera.viewportHeight / 2 - y) / zoom,
+        },
+        zoom,
+      };
+    }
 
     this.paintCamera();
   }
@@ -636,7 +767,6 @@ class CameraControl extends ElementObject {
   }
 
   protected override destroyResources(removeDom: boolean): void {
-    this.engine.unsubscribeEvent("containerResized", this.id);
     if (this.#edgePanRequest) {
       this.stopEdgePan(this.#edgePanRequest.pointerId);
     }
@@ -644,6 +774,7 @@ class CameraControl extends ElementObject {
       this.engine.edgePanController = null;
     }
     super.destroyResources(removeDom);
+    this.#configObservers.clear();
   }
 
   #createPinchAnchor(center: Point, distance: number) {

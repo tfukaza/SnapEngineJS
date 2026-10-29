@@ -7,7 +7,7 @@
     // let pointerPosition: any = $state({x: 0, y: 0, screen: {x: 0, y: 0}, camera: {x: 0, y: 0}});
     // let style = $derived(`top: ${pointerPosition.screen.y}px; left: ${pointerPosition.screen.x}px;`);
 
-    // function updateMousePosition(prop: pointerMoveProp) {
+    // function updateMousePosition(prop: PointerMoveEventPayload) {
     //     pointerPosition = prop.position;
     //     for (const [key, value] of Object.entries(prop.position)) {
     //         // Round to the nearest 1/100th of a pixel

@@ -52,9 +52,9 @@ test("activation is explicit, idempotent, and terminal after destruction", () =>
     engine.assignDom(element);
     expect(engine.global).toBeNull();
     let notifications = 0;
-    engine.subscribeEvent("containerAssigned", "test", () => {
+    engine.event.container.assigned.test = () => {
       notifications++;
-    });
+    };
     engine.hydrate();
     const input = engine.input;
     engine.hydrate();
@@ -83,7 +83,7 @@ test("a failed browser activation can retry without duplicating its notification
     }
   }
   const renderer = new ActivationRenderer();
-  engine.setDebugRenderer(renderer);
+  engine.enableDebug(renderer);
   try {
     engine.assignDom(environment.document.createElement("div"));
     globalThis.ResizeObserver = class extends Observer {

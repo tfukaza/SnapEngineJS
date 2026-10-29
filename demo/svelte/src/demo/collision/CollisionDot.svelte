@@ -9,7 +9,7 @@
   import { BaseObject, ElementObject } from "@snap-engine/core";
   import { PointCollider } from "@snap-engine/core/collision";
   import type { Engine } from "@snap-engine/core";
-  import type { dragProp, dragStartProp, dragEndProp } from "@snap-engine/core";
+  import type { DragEventPayload, DragStartEventPayload, DragEndEventPayload } from "@snap-engine/core";
 
   let { title = "Dot", initialX = 0, initialY = 0, dotOffsetX = 80, dotOffsetY = 0 } = $props();
 
@@ -55,22 +55,22 @@
     dotObject.addCollider(collider);
 
     // Collision events
-    collider.event.collider.onBeginContact = (_, other) => {
+    collider.event.collider.contactStarted = (_, other) => {
         const otherId = (other.parent as any).element?.querySelector('h2, h1')?.innerText || other.parent.id;
         addLog(`Hit: ${otherId}`);
     };
 
-    collider.event.collider.onEndContact = (_, other) => {
+    collider.event.collider.contactEnded = (_, other) => {
         const otherId = (other.parent as any).element?.querySelector('h2, h1')?.innerText || other.parent.id;
         addLog(`Left: ${otherId}`);
     };
 
     // Set up drag on box element using input engine
-    boxObject.event.input.dragStart = (_: dragStartProp) => {
+    boxObject.event.input.dragStart = (_: DragStartEventPayload) => {
         isDragging = true;
     };
 
-    boxObject.event.input.drag = (prop: dragProp) => {
+    boxObject.event.input.drag = (prop: DragEventPayload) => {
         boxObject.worldTransform = {
           x: prop.position.x - 75,
           y: prop.position.y - 37.5,
@@ -83,7 +83,7 @@
         };
     };
 
-    boxObject.event.input.dragEnd = (_: dragEndProp) => {
+    boxObject.event.input.dragEnd = (_: DragEndEventPayload) => {
         isDragging = false;
     };
   }));

@@ -9,7 +9,7 @@
   import { ElementObject } from "@snap-engine/core";
   import { PointCollider } from "@snap-engine/core/collision";
   import type { Engine } from "@snap-engine/core";
-  import type { dragProp, dragStartProp, dragEndProp } from "@snap-engine/core";
+  import type { DragEventPayload, DragStartEventPayload, DragEndEventPayload } from "@snap-engine/core";
 
   let { title = "Line", initialX1 = 0, initialY1 = 0, initialX2 = 100, initialY2 = 100 } = $props();
 
@@ -65,54 +65,54 @@
     point2Object.addCollider(collider2);
 
     // Collision events for point 1
-    collider1.event.collider.onBeginContact = (_, other) => {
+    collider1.event.collider.contactStarted = (_, other) => {
         const otherId = (other.parent as any).element?.querySelector('h2, h1')?.innerText || other.parent.id;
         addLog(`P1 Hit: ${otherId}`);
     };
 
-    collider1.event.collider.onEndContact = (_, other) => {
+    collider1.event.collider.contactEnded = (_, other) => {
         const otherId = (other.parent as any).element?.querySelector('h2, h1')?.innerText || other.parent.id;
         addLog(`P1 Left: ${otherId}`);
     };
 
     // Collision events for point 2
-    collider2.event.collider.onBeginContact = (_, other) => {
+    collider2.event.collider.contactStarted = (_, other) => {
         const otherId = (other.parent as any).element?.querySelector('h2, h1')?.innerText || other.parent.id;
         addLog(`P2 Hit: ${otherId}`);
     };
 
-    collider2.event.collider.onEndContact = (_, other) => {
+    collider2.event.collider.contactEnded = (_, other) => {
         const otherId = (other.parent as any).element?.querySelector('h2, h1')?.innerText || other.parent.id;
         addLog(`P2 Left: ${otherId}`);
     };
 
     // Drag events for point 1
-    point1Object.event.input.dragStart = (_: dragStartProp) => {
+    point1Object.event.input.dragStart = (_: DragStartEventPayload) => {
         isDraggingPoint1 = true;
     };
 
-    point1Object.event.input.drag = (prop: dragProp) => {
+    point1Object.event.input.drag = (prop: DragEventPayload) => {
         x1 = prop.position.x;
         y1 = prop.position.y;
         point1Object.worldTransform = { x: x1, y: y1 };
     };
 
-    point1Object.event.input.dragEnd = (_: dragEndProp) => {
+    point1Object.event.input.dragEnd = (_: DragEndEventPayload) => {
         isDraggingPoint1 = false;
     };
 
     // Drag events for point 2
-    point2Object.event.input.dragStart = (_: dragStartProp) => {
+    point2Object.event.input.dragStart = (_: DragStartEventPayload) => {
         isDraggingPoint2 = true;
     };
 
-    point2Object.event.input.drag = (prop: dragProp) => {
+    point2Object.event.input.drag = (prop: DragEventPayload) => {
         x2 = prop.position.x;
         y2 = prop.position.y;
         point2Object.worldTransform = { x: x2, y: y2 };
     };
 
-    point2Object.event.input.dragEnd = (_: dragEndProp) => {
+    point2Object.event.input.dragEnd = (_: DragEndEventPayload) => {
         isDraggingPoint2 = false;
     };
   }));

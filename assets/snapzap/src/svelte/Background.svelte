@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getContext, onMount, setContext } from "svelte";
+  import { getContext, onMount } from "svelte";
   import { mountObject } from "@snap-engine/core/internal";
   import { getRuntimeParent } from "@snap-engine/core/internal/svelte";
   import type { HTMLAttributes } from "svelte/elements";
@@ -7,12 +7,10 @@
   import type { Engine } from "@snap-engine/core";
 
   type BackgroundProps = HTMLAttributes<HTMLDivElement> & {
-    backgroundObject?: BackgroundObject | null;
     className?: string;
   };
 
   let {
-    backgroundObject = $bindable<BackgroundObject | null>(null),
     class: classValue = "",
     className = "",
     id = "sl-background",
@@ -27,10 +25,8 @@
     );
   }
 
-  const ownsBackground = backgroundObject == null;
-  const suppliedBackground = backgroundObject;
 
-  const background = suppliedBackground ?? new BackgroundObject(engine, null);
+  const background = new BackgroundObject(engine, null);
   const runtimeParent = getRuntimeParent();
   let releaseBinding: (() => void) | undefined;
 
@@ -40,25 +36,20 @@
       background,
       runtimeParent,
       () => {
-        if (background.engine !== engine)
-          throw new Error("The injected Background belongs to another Engine.");
         background.element = backgroundElement!;
         background.hydrate();
-        backgroundObject = background;
 
         return () => {
-          backgroundObject = null;
           background.detachElement();
         };
       },
-      ownsBackground,
+      true,
       backgroundElement,
     );
     return () => {
       releaseBinding?.();
     };
   }
-  setContext("bg", background);
 
   let backgroundElement: HTMLDivElement | null = null;
   const mergedClass = $derived(`${classValue} ${className}`.trim());
