@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { sessionPointerId } from "./session-pointer";
+  import { sessionPointerId } from "$lib/demos/session-pointer";
   import SeoHead from "$lib/components/SeoHead.svelte";
   import CodeLcdDisplay from "$lib/components/CodeLcdDisplay.svelte";
   import Dial from "$lib/components/Dial.svelte";
@@ -9,9 +9,9 @@
   import NestedGalleryDemo from "./NestedGalleryDemo.svelte";
   import SidewaysGalleryDemo from "./SidewaysGalleryDemo.svelte";
   import TodoGalleryDemo from "./TodoGalleryDemo.svelte";
-  import ToucanLessonDemo from "./ToucanLessonDemo.svelte";
-  import GalleryVirtualPointer from "./GalleryVirtualPointer.svelte";
-  import { VirtualPointerController } from "./virtual-pointer";
+  import ToucanLessonDemo from "$lib/demos/ToucanLessonDemo.svelte";
+  import GalleryVirtualPointer from "$lib/demos/GalleryVirtualPointer.svelte";
+  import { VirtualPointerController } from "$lib/demos/virtual-pointer";
   import { Engine } from "@snap-engine/core/svelte";
   import type { Engine as SnapEngine } from "@snap-engine/core";
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
@@ -40,7 +40,7 @@
     | "onGhostChange"
   >;
 
-  function renderTreeCallbacks(
+  function sortTreeCallbacks(
     apply: (event: SortChange) => void,
   ): ReducerCallbacks {
     return {
@@ -101,7 +101,7 @@
   );
 
   const swapCallbacks = {
-    ...renderTreeCallbacks((event) => {
+    ...sortTreeCallbacks((event) => {
       swap = applySortChange(swap, event);
     }),
     onDragStart(event) {
@@ -589,11 +589,11 @@
           </div>
           <p class="exhibit-caption">
             A compact two-column workspace keeps task movement direct while
-            showing how progressive placement works across lists.
+            showing how Euclidean placement works across lists.
           </p>
           <dl class="exhibit-metadata">
             <div><dt>Engine</dt><dd>SnapSort</dd></div>
-            <div><dt>Mode</dt><dd>Progressive / Multi-container</dd></div>
+            <div><dt>Mode</dt><dd>Euclidean / Multi-container</dd></div>
           </dl>
         </header>
         <div

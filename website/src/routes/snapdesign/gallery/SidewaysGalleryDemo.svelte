@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { sessionPointerId } from "./session-pointer";
+  import { sessionPointerId } from "$lib/demos/session-pointer";
   import clubsUrl from "$lib/assets/gallery/playing-cards/clubs.svg?url";
   import diamondsUrl from "$lib/assets/gallery/playing-cards/diamonds.svg?url";
   import heartsUrl from "$lib/assets/gallery/playing-cards/hearts.svg?url";
@@ -18,12 +18,12 @@
   } from "@snap-engine/snapsort";
   import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
   import { getContext, onMount, untrack } from "svelte";
-  import GalleryVirtualPointer from "./GalleryVirtualPointer.svelte";
+  import GalleryVirtualPointer from "$lib/demos/GalleryVirtualPointer.svelte";
   import PlayingCard from "./PlayingCard.svelte";
   import {
     VirtualPointerController,
     type VirtualPointerPoint,
-  } from "./virtual-pointer";
+  } from "$lib/demos/virtual-pointer";
 
   type SidewaysCard = {
     id: string;
@@ -198,14 +198,14 @@
 
     const controller = new AbortController();
     pendingStaticReset = controller;
-    galleryEngine.frameController.callbacks.pendingStaticReset = { callback: () => {
+    galleryEngine.frameController.callbacks[Symbol("frame update")] = { callback: () => {
         if (sidewaysContainer?.dragSession != null) return;
         if (pendingStaticReset !== controller) return;
 
         pendingStaticReset = null;
         controller.abort();
         resetSidewaysState();
-      }, ...{ signal: controller.signal } };
+      }, signal: controller.signal  };
   }
 
   function queryDemoElement(selector: string): HTMLElement {
@@ -435,7 +435,7 @@
 
     const controller = new AbortController();
     pendingAutomationRestart = controller;
-    galleryEngine.frameController.callbacks.pendingAutomationRestart = { callback: () => {
+    galleryEngine.frameController.callbacks[Symbol("frame update")] = { callback: () => {
         if (pendingAutomationRestart !== controller) return;
 
         pendingAutomationRestart = null;
@@ -449,7 +449,7 @@
         ) {
           startSidewaysAutomation();
         }
-      }, ...{ signal: controller.signal } };
+      }, signal: controller.signal  };
   }
 
   function startSidewaysAutomation() {

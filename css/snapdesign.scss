@@ -18,10 +18,13 @@ body {
 }
 
 :root {
+  --content-max-width: 1200px;
+  --content-gutter: 32px;
+  --content-width: min(var(--content-max-width), calc(100% - var(--content-gutter) * 2));
   --color-primary: #ff5d0f;
   --color-action: #c94000;
   --color-action-hover: #a93600;
-  --color-selection: #ff5d0f;
+  --color-selection: #000000;
   --color-secondary-1: #f34336;
   --color-accent: #ff0e56;
   --color-background: #ffffff;
@@ -72,10 +75,7 @@ body {
 ::selection {
   background: var(--color-selection);
   color: #fff;
-  text-shadow:
-    0 0 3px rgb(255 255 255 / 90%),
-    0 0 8px rgb(255 255 255 / 65%),
-    0 0 14px rgb(255 93 15 / 90%);
+  text-shadow: none;
 }
 
 .pixel-font {
@@ -234,9 +234,7 @@ article {
 }
 
 section {
-  --page-gutter: clamp(var(--size-16), 5vw, var(--size-64));
-
-  width: min(1200px, calc(100% - (var(--page-gutter) * 2)));
+  width: var(--content-width);
   margin: 0 auto;
   box-sizing: border-box;
 
@@ -515,10 +513,11 @@ label:has(input[type="radio"]) {
   margin: 0px;
 
   input + span {
+    --selection-size: calc(var(--size-16) * 0.8);
     top: 0;
-    width: var(--size-16);
-    height: var(--size-16);
-    border-radius: var(--size-4);
+    width: var(--selection-size);
+    height: var(--selection-size);
+    border-radius: calc(var(--size-4) * 0.8);
     background-color: var(--color-background-tint);
     box-shadow:
       -0.3px -0.3px 0.5px 0px rgba(73, 40, 49, 0.25),
@@ -547,10 +546,10 @@ label {
     gap: var(--size-4);
 
     input + span {
-      --checkbox-size: var(--size-12);
-      width: var(--size-12);
-      height: var(--size-12);
-      --toggle-square-size: calc(var(--size-12) - 4px);
+      --checkbox-size: calc(var(--size-12) * 0.8);
+      width: var(--checkbox-size);
+      height: var(--checkbox-size);
+      --toggle-square-size: calc((var(--size-12) - 4px) * 0.8);
     }
 
     span::after {
@@ -561,8 +560,8 @@ label {
 
 label:has(input[type="checkbox"]) {
   input + span {
-    --checkbox-size: var(--size-16);
-    --toggle-square-size: calc(var(--size-16) - 4px);
+    --checkbox-size: var(--selection-size);
+    --toggle-square-size: calc((var(--size-16) - 4px) * 0.8);
     --checkbox-expand-scale: calc(
       var(--checkbox-size) / var(--toggle-square-size)
     );
@@ -572,7 +571,7 @@ label:has(input[type="checkbox"]) {
     position: relative;
     width: var(--checkbox-size);
     height: var(--checkbox-size);
-    border-radius: calc(var(--size-4) - 1px);
+    border-radius: calc((var(--size-4) - 1px) * 0.8);
     overflow: hidden;
 
     &::before,
@@ -580,7 +579,7 @@ label:has(input[type="checkbox"]) {
       position: absolute;
       width: var(--toggle-square-size);
       height: var(--toggle-square-size);
-      border-radius: calc(var(--size-4) - 2px);
+      border-radius: calc((var(--size-4) - 2px) * 0.8);
       top: calc((var(--checkbox-size) - var(--toggle-square-size)) / 2);
       left: var(--checkbox-size);
       transform: scale(0.9);
@@ -614,7 +613,7 @@ label:has(input[type="checkbox"]) {
       align-items: center;
       justify-content: center;
       font-family: var(--font-code);
-      font-size: 11px;
+      font-size: 8.8px;
       font-weight: 600;
       letter-spacing: -0.05em;
       color: #fff;
@@ -646,10 +645,10 @@ label:has(input[type="radio"]) {
     border-radius: 50%;
 
     &::before {
-      left: 16px;
-      top: calc(var(--size-16) / 4);
-      width: calc(var(--size-16) / 2);
-      height: calc(var(--size-16) / 2);
+      left: var(--selection-size);
+      top: calc(var(--selection-size) / 4);
+      width: calc(var(--selection-size) / 2);
+      height: calc(var(--selection-size) / 2);
       border-radius: 50%;
       box-shadow:
         0px 0px 1px 0.5px #ffffff6c inset,
@@ -682,7 +681,7 @@ label:has(input[type="radio"]) {
 
   input:checked + span {
     &::before {
-      left: calc(var(--size-16) / 4);
+      left: calc(var(--selection-size) / 4);
     }
   }
 }
@@ -926,16 +925,12 @@ input[type="text"] {
   font-family: var(--font-code);
   font-size: 1rem;
   user-select: none;
-  border: none;
+  border: 1px solid #b8b8b8;
   border-radius: var(--ui-radius);
   background-color: var(--color-background);
   padding: 0px var(--size-8);
   box-sizing: border-box;
-  box-shadow:
-    inset 1.5px 1.5px 4px 0px rgba(48, 41, 58, 0.31),
-    inset 0px 0px 4px -2px rgba(23, 38, 83, 0.232),
-    -0.5px -0.5px 1px 0px rgba(8, 16, 67, 0.259),
-    0.5px 0.5px 1px 0px rgba(255, 255, 255, 0.259);
+  box-shadow: none;
 
   &:focus {
     background-color: var(--color-background-tint);
@@ -1272,6 +1267,12 @@ table {
   position: absolute;
   left: -4ch;
   animation: ascii-progress-scan 1.4s steps(24, end) infinite;
+}
+
+@media (max-width: 850px) {
+  :root {
+    --content-gutter: 16px;
+  }
 }
 
 @keyframes ascii-progress-scan {

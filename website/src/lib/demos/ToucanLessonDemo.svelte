@@ -29,12 +29,20 @@
     rejectDrop,
   } from "@snap-engine/snapsort/callbacks";
   import { getContext, onMount, untrack } from "svelte";
+  import ToucanMascot from "./ToucanMascot.svelte";
   import toucanUrl from "$lib/assets/gallery/toucan.svg?url";
   import GalleryVirtualPointer from "./GalleryVirtualPointer.svelte";
   import {
     VirtualPointerController,
     type VirtualPointerPoint,
   } from "./virtual-pointer";
+
+  let { autoplay = true, embedded = false }: {
+    autoplay?: boolean;
+    embedded?: boolean;
+  } = $props();
+
+  let mascotReaction = $state({ kind: "idle" as "idle" | "correct" | "incorrect", revision: 0 });
 
   type LessonZone = "answer" | "bank";
 
@@ -325,7 +333,7 @@
         ? "Try again"
         : "Check",
   );
-  const autoplayActive = $derived(documentVisible && !prefersReducedMotion);
+  const autoplayActive = $derived(autoplay && documentVisible && !prefersReducedMotion);
   const lessonContainersReady = $derived(
     LESSON_TILES.every((tile) => slotContainers[tile.id] !== null),
   );
@@ -339,6 +347,8 @@
   }
 
   function resumeLessonAutomation() {
+    manualResumeTimer = null;
+    if (!autoplay) return;
     if (
       answerContainer?.dragSession != null ||
       bankContainer?.dragSession != null
@@ -346,7 +356,6 @@
       manualResumeTimer = window.setTimeout(resumeLessonAutomation, 250);
       return;
     }
-    manualResumeTimer = null;
     resetLessonState(false);
     manualInteraction = false;
   }
@@ -355,6 +364,7 @@
     manualInteraction = true;
     stopLessonAutomation();
     if (manualResumeTimer !== null) window.clearTimeout(manualResumeTimer);
+    if (!autoplay) return;
     manualResumeTimer = window.setTimeout(
       resumeLessonAutomation,
       LESSON_MANUAL_RESUME_MS,
@@ -491,6 +501,7 @@
     }
     lessonCheckState = answerIsCorrect ? "correct" : "incorrect";
     lessonPhase = answerIsCorrect ? "complete" : "drafting";
+    mascotReaction = { kind: lessonCheckState, revision: mascotReaction.revision + 1 };
   }
 
   function queryLessonElement(selector: string): HTMLElement {
@@ -797,7 +808,7 @@
 
     const controller = new AbortController();
     pendingAutomationRestart = controller;
-    galleryEngine.frameController.callbacks.pendingAutomationRestart = { callback: () => {
+    galleryEngine.frameController.callbacks[Symbol("frame update")] = { callback: () => {
         if (pendingAutomationRestart !== controller) return;
 
         pendingAutomationRestart = null;
@@ -813,7 +824,7 @@
         ) {
           startLessonAutomation();
         }
-      }, ...{ signal: controller.signal } };
+      }, signal: controller.signal  };
   }
 
   function startLessonAutomation() {
@@ -895,7 +906,7 @@
       if (manualResumeTimer !== null) window.clearTimeout(manualResumeTimer);
       manualResumeTimer = null;
       manualInteraction = false;
-      resetLessonState(nextReducedMotion);
+      if (autoplay) resetLessonState(nextReducedMotion);
     };
     const syncDocumentVisibility = () => {
       documentVisible = document.visibilityState === "visible";
@@ -923,6 +934,7 @@
   class:complete={answerIsCorrect}
   class:resetting={lessonPhase === "resetting"}
   class="toucan-lesson"
+  class:embedded
   data-lesson-active={autoplayActive}
   data-lesson-answer-order={answerOrder}
   data-lesson-bank-order={bankOrder}
@@ -934,7 +946,11 @@
   style={`--lesson-reset-duration: ${LESSON_RESET_FADE_MS}ms;`}
 >
   <div class="lesson-scene">
-    <img src={toucanUrl} alt="" class="lesson-toucan" />
+    {#if embedded}
+      <div class="lesson-toucan"><ToucanMascot reaction={mascotReaction} /></div>
+    {:else}
+      <img src={toucanUrl} alt="" class="lesson-toucan" />
+    {/if}
     <div class="speech-bubble">
       <p>There are a lot of ways<br />you can use this library.</p>
     </div>
@@ -963,7 +979,7 @@
             mode: "progressive",
             direction: "row",
             name: "toucan-answer",
-            animation: ZONE_ANIMATIONS,
+            animation: prefersReducedMotion ? {} : ZONE_ANIMATIONS,
             callbacks: { getDropPriority: prioritizeAnswer },
           }}
           locked={true}
@@ -1007,7 +1023,7 @@
             direction: "row",
             mainAxisAlign: "center",
             name: "toucan-bank",
-            animation: ZONE_ANIMATIONS,
+            animation: prefersReducedMotion ? {} : ZONE_ANIMATIONS,
             callbacks: { getDropPriority: prioritizeBankReturn },
           }}
           locked={true}
@@ -1028,7 +1044,7 @@
                   mode: "progressive",
                   direction: "row",
                   name: child.itemId,
-                  animation: ZONE_ANIMATIONS,
+                  animation: prefersReducedMotion ? {} : ZONE_ANIMATIONS,
                   callbacks: slotDropCallbacks(child.value.tileId),
                 }}
                 locked={true}
@@ -1092,7 +1108,7 @@
       >{checkButtonLabel}</SnapButton>
     </div>
   </Container>
-  <GalleryVirtualPointer bind:element={cursorElement} />
+  {#if autoplay}<GalleryVirtualPointer bind:element={cursorElement} />{/if}
 </div>
 
 <style>
@@ -1113,6 +1129,35 @@
     container-type: size;
     opacity: 1;
     transition: opacity var(--lesson-reset-duration) ease;
+  }
+
+  .toucan-lesson.embedded {
+    width: 100%;
+    height: auto;
+    min-height: 440px;
+    container-type: inline-size;
+    grid-template-rows: max-content minmax(250px, 1fr);
+    gap: 12px;
+    color: #000;
+  }
+
+  .embedded .lesson-scene { min-height: 160px; gap: 12px; }
+  .embedded .lesson-toucan { align-self: end; }
+  .embedded .speech-bubble { padding: 14px 16px; border-width: 1px; border-color: #b8b8b8; }
+  .embedded .speech-bubble p { color: #000; font-size: clamp(12px, 3.2cqi, 17px); }
+  .embedded .lesson-word,
+  .embedded .lesson-slot-measure,
+  .embedded .lesson-slot-surface { font-size: clamp(14px, 3.4cqi, 18px); padding-inline: 10px; }
+  .embedded :global(.toucan-answer-zone) { height: auto; }
+  .embedded :global(.toucan-bank-zone) { padding-inline: 0; min-height: 150px; }
+  @container (min-width: 400px) {
+    .embedded :global(.toucan-bank-zone) { min-height: 111px; }
+  }
+  .embedded :global(.lesson-tile-ghost:not([data-snapsort-ghost="pointer"]):not([data-snapsort-ghost="insertion"])) {
+    border: 0 !important;
+    background: #d7d5d5 !important;
+    outline: 0 !important;
+    box-shadow: none !important;
   }
 
   .toucan-lesson.resetting {

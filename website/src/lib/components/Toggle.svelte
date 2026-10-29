@@ -33,6 +33,14 @@
   const mergedClass = $derived(
     `toggle ${checked ? "checked" : ""} ${classValue} ${className}`.trim(),
   );
+  const visualScale = 0.8;
+  const surfaceMaterial = $derived<MaterialSettings>({
+    ...material,
+    shadowDistance: material.shadowDistance * visualScale,
+    shadowBlur: material.shadowBlur * visualScale,
+    rimWidth: material.rimWidth * visualScale,
+    rimBlur: material.rimBlur * visualScale,
+  });
 
   function handleClick(
     event: MouseEvent & { currentTarget: EventTarget & HTMLButtonElement },
@@ -51,15 +59,16 @@
   aria-checked={checked}
   onclick={handleClick}
   style:--toggle-accent-color={accentColor}
+  style:--toggle-scale={visualScale}
 >
-  <Slot {material}>
+  <Slot width={36 * visualScale} height={22 * visualScale} material={surfaceMaterial}>
     <span class="toggle-track-fill" aria-hidden="true"></span>
   </Slot>
   <span class="toggle-thumb-clip" aria-hidden="true">
     <span class="toggle-thumb" aria-hidden="true">
       <Circle
-        size={18}
-        {material}
+        size={18 * visualScale}
+        material={surfaceMaterial}
         style="
           --circle-color: var(--toggle-thumb-color);
           --circle-shadow-far: hsl(from var(--toggle-thumb-color) h s calc(l - 27) / 0.7);
@@ -74,18 +83,18 @@
 
 <style>
   .toggle {
-    --toggle-width: 36px;
-    --toggle-height: 22px;
-    --toggle-radius: 11px;
-    --toggle-thumb-size: 18px;
-    --toggle-thumb-offset: 1.5px;
-    --toggle-thumb-travel: 14px;
-    --toggle-thumb-center-start: 10.5px;
-    --toggle-track-overhang: 1px;
+    --toggle-width: calc(36px * var(--toggle-scale));
+    --toggle-height: calc(22px * var(--toggle-scale));
+    --toggle-radius: calc(11px * var(--toggle-scale));
+    --toggle-thumb-size: calc(18px * var(--toggle-scale));
+    --toggle-thumb-offset: calc(1.5px * var(--toggle-scale));
+    --toggle-thumb-travel: calc(14px * var(--toggle-scale));
+    --toggle-thumb-center-start: calc(10.5px * var(--toggle-scale));
+    --toggle-track-overhang: calc(1px * var(--toggle-scale));
     --toggle-thumb-color: var(--toggle-accent-color);
     --toggle-track-on-color: var(--toggle-accent-color);
-    --toggle-reflection-width: 1px;
-    --toggle-reflection-blur: 0.5px;
+    --toggle-reflection-width: calc(1px * var(--toggle-scale));
+    --toggle-reflection-blur: calc(0.5px * var(--toggle-scale));
 
     position: relative;
     display: inline-flex;
@@ -123,9 +132,9 @@
   .toggle-thumb-clip {
     position: absolute;
     z-index: 1;
-    inset: 0.5px;
+    inset: calc(0.5px * var(--toggle-scale));
     overflow: hidden;
-    border-radius: calc(var(--toggle-radius) - 0.5px);
+    border-radius: calc(var(--toggle-radius) - 0.5px * var(--toggle-scale));
     pointer-events: none;
   }
 
@@ -159,7 +168,7 @@
       hsl(from var(--toggle-thumb-color) h s l / 0) 78%
     );
     background-position: 0 50%;
-    background-size: 24px 100%;
+    background-size: calc(24px * var(--toggle-scale)) 100%;
     background-repeat: no-repeat;
     mask:
       linear-gradient(#000 0 0) content-box,
@@ -176,6 +185,14 @@
 
   .toggle.checked .toggle-rim-reflection {
     background-position: var(--toggle-thumb-travel) 50%;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .toggle-track-fill,
+    .toggle-thumb,
+    .toggle-rim-reflection {
+      transition: none;
+    }
   }
 
   .toggle:disabled {

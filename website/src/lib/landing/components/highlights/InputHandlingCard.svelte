@@ -338,7 +338,7 @@
           drag and pinch. It also handles edge cases like tracking
           drag gestures even while mouse leaves the browser window.
         </p>
-          <CardDocsLink href="/docs/snapengine/introduction/04_input_system" label="Input system docs" />
+          <CardDocsLink href="/docs/snapengine/learn/04_input_system" label="Input system docs" />
     </div>
 
     <div class="input-card-body card">

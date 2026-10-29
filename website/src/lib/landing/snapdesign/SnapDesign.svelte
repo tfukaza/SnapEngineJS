@@ -1,34 +1,17 @@
 <script lang="ts">
-  import MaterialControlPanel, {
-    type MaterialControlTarget,
-  } from "$lib/components/MaterialControlPanel.svelte";
-  import Checkbox from "$lib/components/Checkbox.svelte";
-  import Dial from "$lib/components/Dial.svelte";
-  import MaterialSurface from "$lib/components/MaterialSurface.svelte";
-  import Radio from "$lib/components/Radio.svelte";
+  import { goto } from "$app/navigation";
   import SnapButton from "$lib/components/SnapButton.svelte";
   import Slider from "$lib/components/Slider.svelte";
   import Toggle from "$lib/components/Toggle.svelte";
+  import Checkbox from "$lib/components/Checkbox.svelte";
+  import Radio from "$lib/components/Radio.svelte";
+  import MaterialSurface from "$lib/components/MaterialSurface.svelte";
   import {
-    defaultButtonMaterialSettings,
-    defaultDialMaterialSettings,
     defaultInsetSlotMaterialSettings,
-    defaultRaisedCardMaterialSettings,
-    defaultSliderMaterialSettings,
-    defaultToggleMaterialSettings,
-    type MaterialSettings,
   } from "$lib/components/materialSurface";
   import SnapDesignCodeTabs, {
     type SnapDesignCodeTab,
   } from "./SnapDesignCodeTabs.svelte";
-
-  type MaterialTargetId =
-    | "dial"
-    | "button"
-    | "toggle"
-    | "slider"
-    | "raisedCard"
-    | "insetSlot";
 
   let {
     codeExamples,
@@ -39,607 +22,313 @@
     };
   } = $props();
 
-  let materialCheckboxChecked = $state(true);
-  let materialRadioValue = $state("first");
-  let rangeValue = $state(50);
-  let precisionRangeValue = $state(50);
-  let minimalCheckboxChecked = $state(true);
-  let minimalRadioValue = $state("first");
-  let minimalRangeValue = $state(50);
-  let textValue = $state("");
-  let numberValue = $state(42);
-  let selectValue = $state("option1");
-  let dateValue = $state("");
-  const minimalProgressValue = 65;
-  let dialValue = $state(320);
-  let minimalDialValue = $state(40);
-  let toggleEnabled = $state(true);
-  let minimalToggleEnabled = $state(true);
-  const materialTargets = [
-    { id: "dial", label: "Dial" },
-    { id: "button", label: "Button" },
-    { id: "toggle", label: "Toggle" },
-    { id: "slider", label: "Slider" },
-    { id: "raisedCard", label: "Raised Card" },
-    { id: "insetSlot", label: "Inset Slot" },
-  ] satisfies MaterialControlTarget[];
-  const materialDefaultConfigurations: Record<MaterialTargetId, MaterialSettings> = {
-    dial: { ...defaultDialMaterialSettings },
-    button: { ...defaultButtonMaterialSettings },
-    toggle: { ...defaultToggleMaterialSettings },
-    slider: { ...defaultSliderMaterialSettings },
-    raisedCard: { ...defaultRaisedCardMaterialSettings },
-    insetSlot: { ...defaultInsetSlotMaterialSettings },
-  };
-  const minimalDialMaterial: MaterialSettings = {
-    lightAngle: 0,
-    ambientBrightness: 1,
-    shadowDistance: 0,
-    shadowBlur: 0,
-    shadowStrength: 0,
-    specularIntensity: 0,
-    specularPower: 1,
-    rimWidth: 0,
-    rimBlur: 0,
-    creviceBrightness: 0,
-    shadedRim: false,
-    creviceOutline: true,
-  };
-  let materialConfigurations = $state<Record<MaterialTargetId, MaterialSettings>>({
-    dial: { ...materialDefaultConfigurations.dial },
-    button: { ...materialDefaultConfigurations.button },
-    toggle: { ...materialDefaultConfigurations.toggle },
-    slider: { ...materialDefaultConfigurations.slider },
-    raisedCard: { ...materialDefaultConfigurations.raisedCard },
-    insetSlot: { ...materialDefaultConfigurations.insetSlot },
-  });
-  let selectedMaterialTarget = $state<MaterialTargetId>("button");
-  const progressCellCount = 20;
-  const progressCellIndexes = Array.from(
-    { length: progressCellCount },
-    (_, index) => index,
-  );
-  const brailleCellCount = 40;
-  const brailleCellIndexes = Array.from(
-    { length: brailleCellCount },
-    (_, index) => index,
-  );
-
-  function filledProgressCells(value: number, max = 100, cellCount = progressCellCount) {
-    const ratio = Math.max(0, Math.min(value / max, 1));
-    return Math.round(ratio * cellCount);
-  }
-
+  let sliderValue = $state(75);
+  let firstToggle = $state(true);
+  let secondToggle = $state(false);
+  let radioValue = $state("selected");
+  let materialSliderValue = $state(75);
+  let materialFirstToggle = $state(true);
+  let materialSecondToggle = $state(false);
+  let materialCheckboxes = $state([true, false, false]);
+  let materialRadioValue = $state("selected");
+  let dropdownValue = $state("SnapEngine");
+  let dropdownOpen = $state(false);
 </script>
 
-<div class="css-showcase">
-    <section class="showcase-section showcase-header">
-      <div class="showcase-hero-copy">
-        <h1 class="showcase-title">Snap<br />Design</h1>
-      </div>
-      <div class="hero-specimen" aria-hidden="true"></div>
-    </section>
+<svelte:head>
+  <title>SnapEngine Design Guidelines</title>
+  <meta
+    name="description"
+    content="Color, typography, and interface specimens for SnapEngine."
+  />
+</svelte:head>
 
-    <section class="showcase-section foundation-section">
-      <aside class="color-aside" id="colors">
-        <h2>Color</h2>
-        <div class="color-grid">
-          <div class="color-swatch background"><span>Gray 01</span><code>#f6f6f6</code></div>
-          <div class="color-swatch background-tint"><span>Gray 02</span><code>#ececeb</code></div>
-          <div class="color-swatch black"><span>Black</span><code>#000000</code></div>
-          <div class="color-swatch primary"><span>Primary</span><code>#ff5d0f</code></div>
+<div class="design-sheet">
+  <header class="title-panel">
+    <h1>SnapEngine<br />Design Guidelines</h1>
+  </header>
+
+  <section class="palette" aria-label="Color palette">
+    <div class="swatch black" aria-label="Black, #000000">#000000</div>
+    <div class="swatch orange" aria-label="Orange, #ff5d0f">#FF5D0F</div>
+    <div class="swatch gray" aria-label="Light gray, #efefef">#EFEFEF</div>
+    <div class="swatch paper" aria-label="Paper gray, #f6f6f6">#F6F6F6</div>
+  </section>
+
+  <section class="foundations" aria-label="Typography and code">
+    <div class="type-specimen">
+      <div class="heading-stack" aria-label="Heading scale">
+        <p class="heading-one">Heading 1</p>
+        <h2>Heading 2</h2>
+        <h3>Heading 3</h3>
+        <h4>Heading 4</h4>
+        <h5>Heading 5</h5>
+        <h6>Heading 6</h6>
+      </div>
+      <p class="body-specimen">
+        Body copy should remain calm and readable across documentation, product
+        interfaces, and longer explanations. A second sentence demonstrates the
+        rhythm of a typical paragraph.
+      </p>
+      <p class="inline-elements">
+        <a href="#ui-elements">Link</a>, <strong>strong</strong>,
+        <em>emphasis</em>, <mark>highlight</mark>,
+        <abbr title="Snap Design System">abbreviation</abbr>,
+        <code>inlineCode()</code>, <kbd>⌘ K</kbd>,
+        <samp>sample output</samp>, <del>deleted</del>,
+        <ins>inserted</ins>, H<sub>2</sub>O, x<sup>2</sup>, and
+        <small>small print</small>.
+      </p>
+    </div>
+
+    <div class="code-specimens">
+      <div class="standalone-code" aria-label="Standalone code example">
+        {@html codeExamples.standalone}
+      </div>
+      <SnapDesignCodeTabs tabs={codeExamples.tabs} />
+    </div>
+  </section>
+
+  <section id="ui-elements" class="controls-grid" aria-label="Interface controls">
+    <div class="control-cell control-stack">
+      <button class="documentation-button" type="button">Button</button>
+      <button class="documentation-button is-active" type="button" aria-pressed="true">
+        Active
+      </button>
+      <button class="documentation-button" type="button" disabled>
+        Disabled
+      </button>
+    </div>
+
+    <div class="control-cell">
+      <input
+        class="range"
+        type="range"
+        min="0"
+        max="100"
+        bind:value={sliderValue}
+        style={`--slider-progress: ${sliderValue / 100}`}
+        aria-label="Example slider"
+      />
+    </div>
+
+    <div class="control-cell control-stack">
+      <button
+        class="specimen-switch"
+        class:is-on={firstToggle}
+        type="button"
+        role="switch"
+        aria-checked={firstToggle}
+        aria-label="First example toggle"
+        onclick={() => (firstToggle = !firstToggle)}
+        ><span aria-hidden="true"></span></button
+      >
+      <button
+        class="specimen-switch"
+        class:is-on={secondToggle}
+        type="button"
+        role="switch"
+        aria-checked={secondToggle}
+        aria-label="Second example toggle"
+        onclick={() => (secondToggle = !secondToggle)}
+        ><span aria-hidden="true"></span></button
+      >
+    </div>
+
+    <div class="control-cell selection-controls">
+      <fieldset class="selection-group" aria-label="Checkboxes">
+        {#each [1, 2, 3] as option}
+          <label>
+            <input class="checkbox" type="checkbox" checked={option === 1} aria-label={`Checkbox option ${option}`} />
+            <span class="selection-indicator" aria-hidden="true"></span>
+          </label>
+        {/each}
+      </fieldset>
+      <fieldset class="selection-group" aria-label="Radio buttons">
+        {#each ["selected", "second", "third"] as option, index}
+          <label>
+            <input class="radio" type="radio" name="design-radio" value={option} bind:group={radioValue} aria-label={`Radio option ${index + 1}`} />
+            <span class="selection-indicator" aria-hidden="true"></span>
+          </label>
+        {/each}
+      </fieldset>
+    </div>
+
+    <div class="control-cell">
+      <SnapButton
+        aria-label="Skeuomorphic documentation button"
+        onclick={() => goto("/docs/snapengine/learn")}
+        >Documentation</SnapButton
+      >
+    </div>
+
+    <div class="control-cell">
+      <Slider
+        id="material-slider"
+        min={0}
+        max={100}
+        step={1}
+        fluid
+        bind:value={materialSliderValue}
+        aria-label="Skeuomorphic slider"
+      />
+    </div>
+
+    <div class="control-cell control-stack">
+      <Toggle
+        bind:checked={materialFirstToggle}
+        aria-label="First skeuomorphic toggle"
+      />
+      <Toggle
+        bind:checked={materialSecondToggle}
+        aria-label="Second skeuomorphic toggle"
+      />
+    </div>
+
+    <div class="control-cell selection-controls">
+      <fieldset class="selection-group" aria-label="Skeuomorphic checkboxes">
+        {#each materialCheckboxes as _, index}
+          <label>
+            <Checkbox bind:checked={materialCheckboxes[index]} aria-label={`Skeuomorphic checkbox option ${index + 1}`} />
+          </label>
+        {/each}
+      </fieldset>
+      <fieldset class="selection-group" aria-label="Skeuomorphic radio buttons">
+        {#each ["selected", "second", "third"] as option, index}
+          <label>
+            <Radio name="material-design-radio" value={option} bind:group={materialRadioValue} aria-label={`Skeuomorphic radio option ${index + 1}`} />
+          </label>
+        {/each}
+      </fieldset>
+    </div>
+
+    <div class="control-cell dropdown-cell">
+      <details class="dropdown" bind:open={dropdownOpen}>
+        <summary aria-label={`Selected option: ${dropdownValue}`}>{dropdownValue}</summary>
+        <div class="dropdown-options" role="group" aria-label="Options">
+          {#each ["SnapEngine", "SnapSort", "SnapLine"] as option}
+            <button
+              type="button"
+              aria-pressed={dropdownValue === option}
+              onclick={(event) => {
+                dropdownValue = option;
+                dropdownOpen = false;
+                event.currentTarget.closest("details")?.querySelector("summary")?.focus();
+              }}
+            >{option}</button>
+          {/each}
         </div>
-      </aside>
+      </details>
+    </div>
 
-      <div class="foundation-main">
-        <article class="type-article prose">
-          <div class="type-grid">
-            <div class="type-column primary-type-column">
-              <p class="type-group-label">Heading</p>
-              <div class="heading-stack">
-                <h1>Heading 1</h1>
-                <h2>Heading 2</h2>
-                <h3>Heading 3</h3>
-                <h4>Heading 4</h4>
-                <h5>Heading 5</h5>
-                <h6>Heading 6</h6>
-              </div>
-
-              <p class="number-specimen" aria-label="Number specimen: zero through nine">0123456789</p>
-              <hr />
-              <p class="type-group-label">Paragraph & Quote</p>
-              <p>
-                Body copy should remain calm and readable across documentation,
-                product interfaces, and longer explanations. A second sentence
-                demonstrates the rhythm of a typical paragraph.
-              </p>
-              <blockquote>
-                <p>Useful details should support the interaction, never obscure it.</p>
-                <cite>SnapDesign principle</cite>
-              </blockquote>
-            </div>
-
-            <div class="type-column code-column">
-              <p class="type-group-label">Inline Elements</p>
-              <p class="inline-elements">
-                <a href="#ui-elements">Link</a>, <strong>strong</strong>,
-                <em>emphasis</em>, <mark>highlight</mark>,
-                <abbr title="Snap Design System">abbreviation</abbr>,
-                <code>inlineCode()</code>, <kbd>⌘ K</kbd>,
-                <samp>sample output</samp>, <del>deleted</del>,
-                <ins>inserted</ins>, H<sub>2</sub>O, x<sup>2</sup>, and
-                <small>small print</small>.
-              </p>
-
-              <div class="code-specimens">
-                <div>
-                  <p class="type-group-label">Code Block</p>
-                  <div class="specimen-code" aria-label="Light code display example">
-                    {@html codeExamples.standalone}
-                  </div>
-                </div>
-                <div>
-                  <p class="type-group-label">Tabbed Code</p>
-                  <SnapDesignCodeTabs tabs={codeExamples.tabs} />
-                </div>
-              </div>
-            </div>
-          </div>
-        </article>
-      </div>
-    </section>
-
-    <section class="showcase-section elements-section" id="ui-elements">
-      <div class="elements-grid">
-        <header class="oversized-section-title">
-          <h2>UI<br />Elements</h2>
-        </header>
-
-        <article class="element-card control-card buttons-card">
-          <header class="control-card-heading"><span class="control-index" aria-hidden="true">01</span><h3>Buttons</h3></header>
-          <div class="control-stage variant-stage">
-            <div class="control-variant button-stack" role="group" aria-label="Skeuomorphic buttons">
-              <SnapButton material={materialConfigurations.button}>Default</SnapButton>
-              <SnapButton material={materialConfigurations.button} className="primary">Primary</SnapButton>
-              <SnapButton material={materialConfigurations.button} className="active" aria-pressed="true">Active</SnapButton>
-            </div>
-            <div class="control-variant button-stack" role="group" aria-label="Minimal buttons">
-              <button type="button" class="minimal-button">Default</button>
-              <button type="button" class="minimal-button primary">Primary</button>
-              <button type="button" class="minimal-button active" aria-pressed="true">Active</button>
-            </div>
-          </div>
-        </article>
-
-        <article class="element-card control-card dial-card">
-          <header class="control-card-heading"><span class="control-index" aria-hidden="true">05</span><h3>Dial</h3></header>
-          <div class="control-stage variant-stage dial-stage">
-            <div class="control-variant dial-stack" role="group" aria-label="Skeuomorphic dial">
-              <Dial size={88} step={10} bind:value={dialValue} material={materialConfigurations.dial} aria-label="Skeuomorphic dial" />
-            </div>
-            <div class="control-variant dial-stack" role="group" aria-label="Minimal dial">
-              <Dial size={88} step={10} bind:value={minimalDialValue} material={minimalDialMaterial} aria-label="Minimal dial" />
-            </div>
-          </div>
-        </article>
-
-        <article class="element-card control-card sliders-card">
-          <header class="control-card-heading"><span class="control-index" aria-hidden="true">02</span><h3>Sliders</h3></header>
-          <div class="control-stage variant-stage slider-variants-stage">
-            <div class="control-variant slider-stack" role="group" aria-label="Skeuomorphic sliders">
-              <Slider id="material-range" min={0} max={100} step={10} markers="dots" width={150} bind:value={rangeValue} material={materialConfigurations.slider} aria-label="Skeuomorphic slider" />
-            </div>
-            <div class="control-variant slider-stack" role="group" aria-label="Minimal sliders">
-              <input id="minimal-range" class="minimal-range" type="range" min="0" max="100" bind:value={minimalRangeValue} aria-label="Minimal slider" />
-            </div>
-            <div class="control-variant precision-slider-stack">
-              <Slider id="precision-range" min={0} max={100} step={1} markers="precision" fluid bind:value={precisionRangeValue} material={materialConfigurations.slider} aria-label="Precision slider" />
-            </div>
-          </div>
-        </article>
-
-        <article class="element-card control-card selection-card">
-          <header class="control-card-heading"><span class="control-index" aria-hidden="true">03</span><h3>Selection</h3></header>
-          <div class="control-stage variant-stage">
-            <div class="control-variant choice-stack" role="group" aria-label="Skeuomorphic selection controls">
-              <div class="toggle-demo"><Toggle bind:checked={toggleEnabled} material={materialConfigurations.toggle} aria-label="Skeuomorphic toggle" /><span>{toggleEnabled ? "On" : "Off"}</span></div>
-              <label class="checkbox-label"><Checkbox bind:checked={materialCheckboxChecked} material={materialConfigurations.toggle} />Checkbox</label>
-              <label class="radio-label"><Radio name="material-radio" value="first" bind:group={materialRadioValue} material={materialConfigurations.toggle} />First</label>
-              <label class="radio-label"><Radio name="material-radio" value="second" bind:group={materialRadioValue} material={materialConfigurations.toggle} />Second</label>
-            </div>
-            <div class="control-variant choice-stack minimal-choices" role="group" aria-label="Minimal selection controls">
-              <label class="minimal-toggle"><input type="checkbox" bind:checked={minimalToggleEnabled} /><span aria-hidden="true"></span><span>{minimalToggleEnabled ? "On" : "Off"}</span></label>
-              <label class="minimal-checkbox"><input type="checkbox" bind:checked={minimalCheckboxChecked} /><span class="minimal-checkbox-box" aria-hidden="true"></span><span>Checkbox</span></label>
-              <label class="minimal-radio"><input type="radio" name="minimal-radio" value="first" bind:group={minimalRadioValue} /><span class="minimal-radio-ring" aria-hidden="true"></span><span>First</span></label>
-              <label class="minimal-radio"><input type="radio" name="minimal-radio" value="second" bind:group={minimalRadioValue} /><span class="minimal-radio-ring" aria-hidden="true"></span><span>Second</span></label>
-            </div>
-          </div>
-        </article>
-
-        <article class="element-card control-card progress-card">
-          <header class="control-card-heading"><span class="control-index" aria-hidden="true">04</span><h3>Progress</h3></header>
-          <div class="control-stage progress-stage">
-            <div class="progress-stack" role="group" aria-label="Minimal progress">
-              <div class="ascii-progress">
-                <progress class="ascii-progress-native" id="minimal-progress" value={minimalProgressValue} max="100"></progress>
-                <span class="ascii-progress-visual" aria-hidden="true">
-                  <span>├</span>
-                  <span class="ascii-progress-cells">
-                    {#each progressCellIndexes as index}
-                      <span class:ascii-progress-filled={index < filledProgressCells(minimalProgressValue)} class:ascii-progress-empty={index >= filledProgressCells(minimalProgressValue)}>{index < filledProgressCells(minimalProgressValue) ? "■" : "□"}</span>
-                    {/each}
-                  </span>
-                  <span>┤</span>
-                </span>
-                <span class="ascii-progress-value" aria-hidden="true">{minimalProgressValue}%</span>
-              </div>
-              <div class="ascii-progress loading-progress">
-                <progress class="ascii-progress-native" id="loading-progress" max="100" aria-label="Loading"></progress>
-                <span class="ascii-loading-visual" aria-hidden="true">
-                  <span>├</span>
-                  <span class="ascii-loading-cells">
-                    {#each progressCellIndexes as index}
-                      <span class="ascii-loading-cell" style:animation-delay={`${index * -55}ms`}>│</span>
-                    {/each}
-                  </span>
-                  <span>┤</span>
-                </span>
-              </div>
-              <div class="ascii-progress braille-progress">
-                <progress class="ascii-progress-native" id="braille-progress" value={minimalProgressValue} max="100" aria-label="Braille progress"></progress>
-                <span class="ascii-progress-visual braille-progress-visual" aria-hidden="true">
-                  <span>⡇</span>
-                  <span class="ascii-progress-cells braille-progress-cells">
-                    {#each brailleCellIndexes as index}
-                      <span class:ascii-progress-filled={index < filledProgressCells(minimalProgressValue, 100, brailleCellCount)} class:ascii-progress-empty={index >= filledProgressCells(minimalProgressValue, 100, brailleCellCount)}>{index < filledProgressCells(minimalProgressValue, 100, brailleCellCount) ? "⣿" : "⣀"}</span>
-                    {/each}
-                  </span>
-                  <span>⢸</span>
-                </span>
-                <span class="ascii-progress-value" aria-hidden="true">{minimalProgressValue}%</span>
-              </div>
-              <div class="ascii-progress braille-loading-progress">
-                <progress class="ascii-progress-native" id="braille-loading-progress" max="100" aria-label="Braille loading"></progress>
-                <span class="ascii-loading-visual braille-loading-visual" aria-hidden="true">
-                  <span>⡇</span>
-                  <span class="ascii-loading-cells braille-loading-cells">
-                    {#each brailleCellIndexes as index}
-                      <span class="braille-loading-cell" style:animation-delay={`${index * -28}ms`}></span>
-                    {/each}
-                  </span>
-                  <span>⢸</span>
-                </span>
-              </div>
-            </div>
-          </div>
-        </article>
-
-        <article class="element-card form-control-group dropdown-card">
-          <header class="control-card-heading"><span class="control-index" aria-hidden="true">06</span><h3>Dropdowns</h3></header>
-          <div class="form-group">
-            <label for="select-default">Default Select</label>
-            <select id="select-default" bind:value={selectValue}>
-              <option value="option1">Option One</option>
-              <option value="option2">Option Two</option>
-              <option value="option3">Option Three</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label for="select-grouped">Grouped Options</label>
-            <select id="select-grouped">
-              <optgroup label="Category A"><option>Item A1</option><option>Item A2</option></optgroup>
-              <optgroup label="Category B"><option>Item B1</option><option>Item B2</option></optgroup>
-            </select>
-          </div>
-          <div class="form-group">
-            <label for="select-icons">Dropdown with Icons</label>
-            <select id="select-icons" class="select-with-icons">
-              <button>
-                <selectedcontent></selectedcontent>
-              </button>
-              <option value="palette" selected>
-                <span class="material-symbols-rounded" aria-hidden="true">palette</span>
-                <span>Design</span>
-              </option>
-              <option value="code">
-                <span class="material-symbols-rounded" aria-hidden="true">code</span>
-                <span>Development</span>
-              </option>
-              <option value="animation">
-                <span class="material-symbols-rounded" aria-hidden="true">animation</span>
-                <span>Motion</span>
-              </option>
-            </select>
-          </div>
-        </article>
-
-        <article class="element-card form-control-group">
-          <header class="control-card-heading"><span class="control-index" aria-hidden="true">07</span><h3>Date Selectors</h3></header>
-          <div class="form-group">
-            <label for="date-input">Date Input</label>
-            <input type="date" id="date-input" bind:value={dateValue} />
-          </div>
-          <div class="form-group">
-            <label for="datetime-input">DateTime Input</label>
-            <input type="datetime-local" id="datetime-input" />
-          </div>
-          <div class="form-group">
-            <label for="time-input">Time Input</label>
-            <input type="time" id="time-input" />
-          </div>
-        </article>
-
-        <article class="element-card form-control-group">
-          <header class="control-card-heading"><span class="control-index" aria-hidden="true">08</span><h3>Text Inputs</h3></header>
-          <div class="form-group">
-            <label for="text-input">Text Input</label>
-            <input type="text" id="text-input" bind:value={textValue} placeholder="Enter text..." />
-          </div>
-          <div class="form-group">
-            <label for="number-input">Number Input</label>
-            <input type="number" id="number-input" bind:value={numberValue} />
-          </div>
-          <div class="form-group">
-            <label for="disabled-input">Disabled Text Input</label>
-            <input type="text" id="disabled-input" value="Cannot edit this" disabled />
-          </div>
-        </article>
-
-        <article class="element-card control-card chips-card">
-          <header class="control-card-heading"><span class="control-index" aria-hidden="true">09</span><h3>Chips</h3></header>
-          <div class="control-stage shared-stage chip-board">
-            <span class="chip chip-ready">Ready</span>
-            <span class="chip chip-active">Active</span>
-            <span class="chip chip-warning">Needs read</span>
-            <span class="chip chip-draft">Draft</span>
-            <span class="chip chip-muted">Disabled</span>
-            <span class="chip chip-code">READ_1</span>
-          </div>
-        </article>
-
-      </div>
-    </section>
-
-    <section class="showcase-section layout-section">
-      <header class="section-heading">
-        <h2>Layout</h2>
-      </header>
-      <div class="layout-grid">
-        <article class="layout-card container-card">
-          <div class="cards-slots-stage">
-            <MaterialSurface depth="raised" shape="rounded" radius={16} material={materialConfigurations.raisedCard} className="specimen-card">
-              <h3>Raised<br />cards</h3>
-            </MaterialSurface>
-            <MaterialSurface depth="recessed" shape="rounded" radius={16} material={materialConfigurations.insetSlot} className="specimen-slot">
-              <div class="slot-content">
-                <h3>Inset Slot</h3>
-              </div>
-            </MaterialSurface>
-            <div class="compact-specimen"><div class="compact-card"><h3>Simple<br />card</h3></div></div>
-            <div class="compact-specimen"><div class="compact-slot"><h3>Simple<br />slot</h3></div></div>
-          </div>
-        </article>
-
-        <article class="layout-card table-card">
-          <h3>Table</h3>
-          <div class="table-shell">
-            <table>
-              <thead><tr><th>Asset</th><th>Status</th><th>Updated</th></tr></thead>
-              <tbody>
-                <tr><td>SnapSort</td><td><span class="chip chip-ready">Ready</span></td><td>Today</td></tr>
-                <tr><td>SnapLine</td><td><span class="chip chip-draft">Draft</span></td><td>This week</td></tr>
-                <tr><td>SnapZap</td><td><span class="chip chip-muted">Queued</span></td><td>Later</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </article>
-      </div>
-    </section>
-
-    <details class="material-editor">
-      <summary>
-        <span>Material editor</span>
-        <small>Advanced surface controls</small>
-      </summary>
-      <div class="material-panel-section">
-        <MaterialControlPanel
-          targets={materialTargets}
-          defaults={materialDefaultConfigurations}
-          bind:configurations={materialConfigurations}
-          bind:selectedTarget={selectedMaterialTarget}
-        />
-      </div>
-    </details>
+    <div class="control-cell container-example">
+      <MaterialSurface
+        depth="recessed"
+        shape="rounded"
+        radius={0}
+        material={defaultInsetSlotMaterialSettings}
+        color="#e9e9e9"
+        creviceOutline={false}
+        className="design-container-sample"
+      />
+    </div>
+  </section>
 </div>
 
-
 <style lang="scss">
-  .css-showcase {
-    width: 100%;
-    min-height: 100%;
-    box-sizing: border-box;
-    padding: clamp(18px, 3vw, 44px);
+  :global(body:has(.design-sheet)) {
     background: #f6f6f6;
   }
 
-  .showcase-section,
-  .material-editor {
-    width: min(1400px, 100%);
-    margin-inline: auto;
-    margin-bottom: clamp(32px, 5vw, 60px);
-    box-sizing: border-box;
-  }
-
-  .showcase-section {
-    border: 1px solid #d7d7d7;
-  }
-
-  .showcase-header {
-    display: grid;
-    grid-template-columns: minmax(0, 0.85fr) minmax(380px, 1.15fr);
-    min-height: clamp(300px, 43vw, 520px);
-    align-items: stretch;
-  }
-
-  .showcase-hero-copy {
+  .design-sheet {
+    --sheet-paper: #f6f6f6;
+    --sheet-rule: #999;
+    --sheet-guide: #ddd;
+    --sheet-ink: #000;
     display: flex;
-    min-width: 0;
-    align-items: center;
-    padding: clamp(40px, 7vw, 96px);
-  }
-
-  .hero-specimen {
-    min-width: 0;
-    margin: clamp(18px, 2.5vw, 34px);
-    border-radius: var(--size-16);
-    background: #ececeb;
-  }
-
-  .showcase-title {
-    margin: 0;
-    color: #080808;
-    font-family: "Geist", sans-serif;
-    font-size: clamp(72px, 11vw, 156px);
-    font-weight: 500;
-    letter-spacing: -0.075em;
-    line-height: 0.86;
-  }
-
-  .foundation-section {
-    display: grid;
-    grid-template-columns: minmax(240px, 0.62fr) minmax(0, 2.38fr);
-    gap: 0;
-    align-items: stretch;
-  }
-
-  .foundation-main,
-  .color-aside {
-    min-width: 0;
-    box-sizing: border-box;
-  }
-
-  .foundation-main {
-    padding: clamp(36px, 4.5vw, 64px);
-  }
-
-  .color-aside {
-    padding: clamp(24px, 2.5vw, 36px) clamp(18px, 2vw, 28px);
-  }
-
-  .type-article {
-    width: 100%;
-    margin: 0;
-  }
-
-  .number-specimen {
-    margin: clamp(40px, 5vw, 64px) 0 var(--size-32) !important;
-    overflow-wrap: anywhere;
-    color: #080808;
-    font-family: "Zen Dots", sans-serif;
-    font-size: clamp(1.65rem, 3vw, 3.25rem);
-    font-weight: 400;
-    line-height: 1;
-  }
-
-  .type-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 0.82fr) minmax(420px, 1.18fr);
-    gap: clamp(40px, 5vw, 72px);
-    align-items: start;
-  }
-
-  .code-specimens {
-    display: flex;
+    width: var(--content-width);
     flex-direction: column;
-    gap: var(--size-24);
-    margin-top: clamp(36px, 4vw, 52px);
+    margin: 32px auto;
+    color: var(--sheet-ink);
+    font-family: var(--font-body);
   }
 
-  .type-column {
-    min-width: 0;
-
-    > :last-child {
-      margin-bottom: 0;
-    }
-
-    h1,
-    h2,
-    h3,
-    h4,
-    h5,
-    h6 {
-      margin: 0;
-      font-family: var(--font-label);
-      font-weight: 400;
-      letter-spacing: 0;
-      line-height: 1;
-    }
+  .title-panel {
+    display: grid;
+    min-height: 330px;
+    place-items: center;
+    padding: 32px;
+    border: 1px solid var(--sheet-rule);
+    background: var(--sheet-paper);
+    text-align: center;
+    box-sizing: border-box;
 
     h1 {
-      font-size: clamp(44px, 4.5vw, 68px);
-    }
-
-    h2 {
-      font-size: clamp(34px, 3.5vw, 50px);
-    }
-
-    h3 {
-      font-size: 25px;
-    }
-
-    h4 {
-      font-size: 21px;
-    }
-
-    h5 {
-      font-size: 19px;
-    }
-
-    h6 {
-      font-size: 17px;
+      margin: 0;
+      color: inherit;
+      font-family: var(--font-body);
+      font-size: clamp(36px, 4.4vw, 56px);
+      font-weight: 500;
+      letter-spacing: -0.055em;
+      line-height: 1.05;
     }
   }
 
-  .type-group-label {
-    margin: 0 0 var(--size-12) !important;
-    color: var(--color-primary);
-    font-family: var(--font-label);
-    font-size: 0.86rem;
-    line-height: 1;
-    text-transform: uppercase;
+  .palette {
+    width: 100%;
+    gap: 0;
+    align-items: stretch;
+    display: grid;
+    height: 102px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin-top: 44px;
+    border: 1px solid var(--sheet-rule);
   }
 
-  .heading-stack {
+  .swatch {
     display: flex;
-    flex-direction: column;
-    gap: var(--size-12);
+    align-items: flex-end;
+    padding: 12px;
+    font-family: monospace;
+    font-size: 12px;
   }
 
-  .type-column > hr {
-    margin: var(--size-32) 0;
-    border: 0;
-    border-top: 1px solid #d7d7d7;
+  .black {
+    background: #000;
+    color: #fff;
+  }
+  .orange {
+    background: var(--color-primary);
+  }
+  .gray {
+    background: #efefef;
+  }
+  .paper {
+    background: var(--sheet-paper);
   }
 
-  .type-column blockquote {
-    margin: var(--size-24) 0;
-    padding-left: var(--size-20);
-    border-left: 2px solid var(--color-primary);
-
-    p {
-      margin-bottom: var(--size-8);
-    }
-
-    cite {
-      color: var(--color-text-muted);
-      font-family: var(--font-code);
-      font-size: 0.75rem;
-      font-style: normal;
-    }
+  .foundations {
+    width: 100%;
+    gap: 0;
+    align-items: stretch;
+    display: grid;
+    min-height: 590px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 80px;
+    border: 1px solid var(--sheet-rule);
+    background: var(--sheet-paper);
   }
 
   .inline-elements {
+    margin: 24px 0 0;
+    font-size: 14px;
     line-height: 2;
+
+    a {
+      color: inherit;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
 
     mark,
     code,
@@ -650,7 +339,8 @@
     }
 
     mark {
-      background: color-mix(in srgb, var(--color-primary) 28%, white);
+      color: #fff;
+      background: #000;
     }
 
     code,
@@ -666,1031 +356,577 @@
     }
   }
 
-  .specimen-code {
-    min-width: 0;
-    overflow: hidden;
-    border: 1px solid #d7d7d7;
-    border-radius: var(--ui-radius);
-    background: #fff;
+  .type-specimen,
+  .code-specimens {
+    --padding-guide-inset: 40px;
+    position: relative;
+    isolation: isolate;
+    padding: 40px var(--padding-guide-inset);
 
-    :global(pre.shiki.display) {
-      margin: 0;
-      padding: 0;
-      overflow: hidden;
-      border: 0;
-      border-radius: 0;
-      background: #fff !important;
-      box-shadow: none;
-    }
-
-    :global(pre.shiki.display::before),
-    :global(pre.shiki.display::after) {
-      display: none;
-    }
-
-    :global(pre.shiki.display code) {
-      display: block;
-      box-sizing: border-box;
-      padding: var(--size-16) 0;
-      overflow-x: auto;
-      background: transparent !important;
-      line-height: 1.6;
-    }
-
-    :global(.line::before) {
-      content: attr(data-line);
-      display: inline-block;
-      width: 3ch;
-      margin-right: var(--size-16);
-      padding: 0 var(--size-12);
-      border-right: 1px solid #d7d7d7;
-      color: var(--color-text-subtle);
-      font-variant-numeric: tabular-nums;
-      text-align: right;
-      user-select: none;
+    &::before {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      left: var(--padding-guide-inset);
+      right: var(--padding-guide-inset);
+      top: 0;
+      bottom: 0;
+      border-left: 1px solid var(--sheet-guide);
+      border-right: 1px solid var(--sheet-guide);
+      pointer-events: none;
     }
   }
 
-  .color-aside {
+  .type-specimen {
+    min-width: 0;
+    border-right: 1px solid var(--sheet-rule);
+  }
+
+  .heading-stack {
     display: flex;
     flex-direction: column;
-    border-right: 1px solid #d7d7d7;
+    align-items: flex-start;
+    gap: 0;
 
-    > h2 {
-      margin: 0 0 var(--size-20);
-      padding-left: var(--ui-radius);
+    > * {
+      margin: 0 0 var(--heading-margin, 16px);
+      color: inherit;
       font-family: var(--font-label);
-      font-size: 28px;
       font-weight: 400;
-    }
-  }
+      line-height: 1.15;
+      text-wrap: nowrap;
 
-  .color-grid {
-    display: grid;
-    flex: 1;
-    min-height: 520px;
-    grid-template-rows: 42% 28% 16% 14%;
-    overflow: hidden;
-    border: 1px solid #d7d7d7;
-    border-radius: var(--size-16);
-  }
-
-  .color-swatch {
-    display: flex;
-    min-height: 0;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: var(--size-12);
-    padding: var(--size-12) var(--size-16);
-
-    span {
-      font-family: var(--font-code);
-      font-weight: 600;
+      &:last-child {
+        margin-bottom: 0;
+      }
     }
 
-    code {
-      font-size: 0.75rem;
-      opacity: 0.8;
+    .heading-one {
+      --heading-margin: 32px;
+      font-family: var(--font-body);
+      font-size: 56px;
+      font-weight: 500;
+      letter-spacing: -0.055em;
     }
-
-    &.background {
-      color: var(--color-text);
-      background: #f6f6f6;
-    }
-
-    &.background-tint {
-      color: var(--color-text);
-      background: #ececeb;
-    }
-
-    &.black {
-      color: #fff;
-      background: #000;
-    }
-
-    &.primary {
-      color: #fff;
-      background: var(--color-primary);
-    }
-
-    &.black code,
-    &.primary code {
-      color: #fff;
-    }
-  }
-
-  .elements-section {
-    border: 0;
-  }
-
-  .elements-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 1px;
-    padding: 1px;
-    background: #d7d7d7;
-  }
-
-  .oversized-section-title,
-  .element-card {
-    min-width: 0;
-    box-sizing: border-box;
-    background: #f6f6f6;
-  }
-
-  .oversized-section-title {
-    container-type: inline-size;
-    display: flex;
-    min-height: 390px;
-    align-items: center;
-    padding: clamp(28px, 4vw, 64px);
-    overflow: hidden;
 
     h2 {
-      max-width: 100%;
-      margin: 0;
-      color: #080808;
-      font-family: "Geist", sans-serif;
-      font-size: clamp(3.1rem, 18cqi, 7rem);
-      font-weight: 500;
-      letter-spacing: -0.07em;
-      line-height: 0.88;
+      --heading-margin: 28px;
+      font-size: 40px;
     }
-  }
-
-  .element-card {
-    padding: clamp(22px, 2.5vw, 34px);
-  }
-
-  .control-card {
-    container-type: inline-size;
-    min-height: 390px;
-  }
-
-  .sliders-card {
-    grid-column: span 2;
-  }
-
-  .control-card-heading {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--size-12);
-    margin-bottom: var(--size-20);
-
     h3 {
-      margin: 0;
-      font-family: var(--font-label);
-      font-size: 1.05rem;
-      font-weight: 400;
-      letter-spacing: 0;
-      line-height: 1;
+      --heading-margin: 24px;
+      font-size: 32px;
+    }
+    h4 {
+      --heading-margin: 20px;
+      font-size: 26px;
+    }
+    h5 {
+      font-size: 22px;
+    }
+    h6 {
+      font-size: 18px;
     }
   }
 
-  .control-index {
-    color: #080808;
-    font-family: "Zen Dots", sans-serif;
-    font-size: clamp(2.25rem, 3vw, 3rem);
-    font-weight: 400;
-    line-height: 0.8;
+  .body-specimen {
+    max-width: 60ch;
+    margin: 40px 0 0;
+    font-size: 14px;
+    line-height: 1.5;
   }
 
-  .control-stage {
-    min-height: 270px;
-    padding: clamp(20px, 6cqi, 32px);
-    border-radius: var(--size-16);
-    background: #ececeb;
-    box-sizing: border-box;
-  }
-
-  .variant-stage {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: clamp(18px, 5cqi, 30px);
-  }
-
-  .control-variant {
+  .code-specimens {
+    --code-block-padding: 24px;
     display: flex;
     min-width: 0;
     flex-direction: column;
-    justify-content: center;
-    gap: var(--size-12);
+    gap: var(--padding-guide-inset);
   }
 
-  .button-stack {
-    align-items: center;
+  .standalone-code {
+    min-width: 0;
+    border: 1px solid var(--sheet-rule);
+    background: #fff;
   }
 
-  .slider-stack {
-    align-items: flex-start;
-  }
-
-  .slider-variants-stage {
-    align-items: center;
-  }
-
-  .precision-slider-stack {
-    grid-column: span 1;
-    width: 100%;
-    padding-top: clamp(18px, 4cqi, 28px);
-    border-top: 1px solid color-mix(
-      in srgb,
-      var(--color-background-dark) 18%,
-      transparent
-    );
-    box-sizing: border-box;
-  }
-
-  .toggle-demo > span {
-    color: var(--color-background-dark);
-    font-family: var(--font-code);
-    font-size: 0.9rem;
-  }
-
-  .dial-stage {
-    align-items: center;
-  }
-
-  .dial-stack {
-    align-items: center;
-  }
-
-  .toggle-demo,
-  .choice-stack label,
-  .minimal-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--size-8);
-  }
-
-  .checkbox-label,
-  .radio-label {
-    padding: 2px var(--size-4);
-  }
-
-  .radio-label {
-    cursor: pointer;
-  }
-
-  .minimal-button {
-    --minimal-button-background: #fff;
-    --minimal-button-interaction-color: #000;
-
-    min-height: 38px;
-    padding: 10px 14px 8px;
-    border: 1px solid #d7d7d7;
-    border-radius: 8px;
-    background: var(--minimal-button-background);
-    color: #000;
-    font: inherit;
-    font-family: var(--font-label);
-    font-weight: 400;
-    cursor: pointer;
-    transition: background-color 120ms ease;
-
-    &.primary {
-      --minimal-button-background: var(--color-primary);
-      --minimal-button-interaction-color: #fff;
-      color: #fff;
-    }
-
-    &.active {
-      --minimal-button-background: #000;
-      --minimal-button-interaction-color: #fff;
-      color: #fff;
-    }
-
-    &:hover:not(:disabled) {
-      background: color-mix(
-        in srgb,
-        var(--minimal-button-background) 92%,
-        var(--minimal-button-interaction-color) 8%
-      );
-    }
-
-    &:active:not(:disabled) {
-      background: color-mix(
-        in srgb,
-        var(--minimal-button-background) 84%,
-        var(--minimal-button-interaction-color) 16%
-      );
-    }
-
-    &.primary:hover:not(:disabled),
-    &.active:hover:not(:disabled) {
-      background: color-mix(in srgb, var(--minimal-button-background) 84%, #fff 16%);
-    }
-
-    &.primary:active:not(:disabled),
-    &.active:active:not(:disabled) {
-      background: color-mix(in srgb, var(--minimal-button-background) 72%, #fff 28%);
-    }
-
-    &:disabled {
-      border-color: #8a8a8a;
-      color: #737373;
-      cursor: not-allowed;
-    }
-  }
-
-  .minimal-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--size-8);
-
-    input + span {
-      width: 42px !important;
-      height: 22px !important;
-      box-sizing: border-box;
-      border: 1px solid #b8b8b8 !important;
-      border-radius: 999px !important;
-      background: transparent !important;
-      box-shadow: none !important;
-
-      &::before {
-        content: "" !important;
-        top: 2px !important;
-        left: 2px !important;
-        width: 18px !important;
-        height: 18px !important;
-        border: 0 !important;
-        border-radius: 50% !important;
-        background: var(--color-primary) !important;
-        box-shadow: none !important;
-        transform: none !important;
-        transition: left 120ms ease !important;
-      }
-
-      &::after {
-        display: none !important;
-      }
-    }
-
-    input:checked + span::before {
-      left: 22px !important;
-    }
-  }
-
-  .minimal-range {
-    width: 100%;
-    height: 12px;
-    box-sizing: border-box;
-    padding: 1px;
-    appearance: none;
-    border: 1px solid #b8b8b8;
-    border-radius: 999px;
-    background: transparent;
+  .standalone-code :global(pre.shiki.display) {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: #fff !important;
     box-shadow: none;
+  }
+
+  .standalone-code :global(pre.shiki.display::before),
+  .standalone-code :global(pre.shiki.display::after) {
+    display: none;
+  }
+
+  .standalone-code :global(code) {
+    display: block;
+    padding: var(--code-block-padding) 0;
+    overflow-x: auto;
+    background: transparent !important;
+    font-family: var(--font-code);
+    font-size: 10px;
+    line-height: 1.65;
+  }
+
+  .standalone-code :global(.line::before) {
+    content: attr(data-line);
+    display: inline-block;
+    width: 3ch;
+    margin-right: 16px;
+    padding: 0 12px;
+    border-right: 1px solid #ddd;
+    color: #000;
+    text-align: right;
+    user-select: none;
+  }
+
+  .controls-grid {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1px;
+    margin-top: 48px;
+  }
+
+  .control-cell {
+    display: flex;
+    min-width: 0;
+    min-height: 278px;
+    align-items: center;
+    justify-content: center;
+    padding: 32px;
+    outline: 1px solid var(--sheet-rule);
+    background: var(--sheet-paper);
+    box-sizing: border-box;
+  }
+
+  .control-stack {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .container-example {
+    grid-column: span 3;
+  }
+
+  .control-cell.container-example {
+    align-items: stretch;
+    padding: 0;
+    margin: 0;
+    outline: none;
+  }
+
+  .container-example :global(.design-container-sample) {
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    --material-content-padding: 0;
+  }
+
+  .container-example :global(.material-rim-overlay) {
+    display: none;
+  }
+
+  .container-example :global(.material-surface-inset-shadow) {
+    box-shadow:
+      inset 5px 6px 10px rgb(0 0 0 / 22%),
+      inset 1px 1px 2px rgb(0 0 0 / 18%),
+      inset -1px -1px 1px rgb(255 255 255 / 65%);
+  }
+
+
+  .selection-controls {
+    gap: 32px;
+    padding-inline: 16px;
+  }
+
+  .selection-group {
+    font-family: var(--font-label);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font-size: 12px;
+
+    label {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+    }
+  }
+
+  .design-sheet .range {
+    --slider-fill: calc(7.5px + (100% - 15px) * var(--slider-progress));
+    box-shadow: none;
+    width: 100%;
+    max-width: 200px;
+    height: 4px;
+    margin: 0;
+    appearance: none;
+    border-radius: 2px;
+    background: linear-gradient(to right, #e84f08 0 var(--slider-fill), #d8d8d8 var(--slider-fill) 100%);
+    cursor: pointer;
 
     &::-webkit-slider-thumb {
-      width: 8px;
-      height: 8px;
+      width: 15px;
+      height: 15px;
       appearance: none;
-      border: 0;
+      box-shadow: none;
       border-radius: 50%;
       background: var(--color-primary);
-      box-shadow: none;
+      transition: background-color 120ms ease, box-shadow 120ms ease;
     }
 
     &::-moz-range-thumb {
-      width: 8px;
-      height: 8px;
+      width: 15px;
+      height: 15px;
       border: 0;
+      box-shadow: none;
       border-radius: 50%;
       background: var(--color-primary);
+      transition: background-color 120ms ease, box-shadow 120ms ease;
+    }
+
+    &:hover::-webkit-slider-thumb {
+      background: #e84f08;
+    }
+
+    &:hover::-moz-range-thumb {
+      background: #e84f08;
+    }
+
+    &:active::-webkit-slider-thumb {
+      box-shadow: 0 0 0 7px rgb(0 0 0 / 10%);
+    }
+
+    &:active::-moz-range-thumb {
+      box-shadow: 0 0 0 7px rgb(0 0 0 / 10%);
+    }
+  }
+
+  .documentation-button,
+  .dropdown {
+    width: 100%;
+    max-width: 205px;
+    font-family: var(--font-label);
+    font-size: 13px;
+    text-align: center;
+  }
+
+  .documentation-button {
+    display: block;
+    max-width: 175px;
+    min-height: 42px;
+    padding: 12px 11px;
+    border: 1px solid #b8b8b8;
+    background: #000;
+    color: #fff;
+    text-decoration: none;
+    box-sizing: border-box;
+    box-shadow: inset 0 0 0 0 var(--sheet-paper);
+    transition: box-shadow 160ms ease, background-color 160ms ease;
+    cursor: pointer;
+  }
+
+  .documentation-button:hover:not(:disabled),
+  .documentation-button:focus-visible,
+  .documentation-button.is-active {
+    box-shadow: inset 0 0 0 2px var(--sheet-paper);
+  }
+
+  .documentation-button:active:not(:disabled) {
+    box-shadow: inset 0 0 0 4px var(--sheet-paper);
+  }
+
+  .documentation-button:disabled {
+    border-color: #b8b8b8;
+    background: #ddd;
+    color: #777;
+    cursor: not-allowed;
+  }
+
+  .design-sheet .specimen-switch {
+    transition: box-shadow 140ms ease;
+    position: relative;
+    display: block;
+    width: 38px;
+    height: 20px;
+    padding: 0;
+    border: 1px solid #000;
+    border-radius: 20px;
+    background: transparent;
+    box-shadow: none;
+    cursor: pointer;
+    overflow: hidden;
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: var(--color-primary);
+      clip-path: inset(0 100% 0 0);
+      transition: clip-path 180ms ease;
+    }
+
+    span {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #000;
+      transition: transform 180ms ease, background-color 180ms ease;
+    }
+
+    &.is-on::before {
+      clip-path: inset(0);
+    }
+    &.is-on span {
+      transform: translateX(18px);
+      background: #fff;
+    }
+  }
+
+  .design-sheet .specimen-switch:hover {
+    box-shadow: 0 0 0 3px rgb(0 0 0 / 5%);
+  }
+
+  .design-sheet .specimen-switch:active {
+    box-shadow: 0 0 0 5px rgb(0 0 0 / 9%);
+  }
+
+  .design-sheet .checkbox,
+  .design-sheet .radio {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 15.2px;
+    height: 15.2px;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .selection-group label input + .selection-indicator {
+    position: relative;
+    flex: 0 0 15.2px;
+    height: 15.2px;
+    overflow: hidden;
+    box-sizing: border-box;
+    border: 1px solid #000;
+    background: var(--sheet-paper);
+    box-shadow: none;
+    transition: box-shadow 140ms ease, background-color 140ms ease;
+    border-radius: 0;
+
+    &::before {
+      content: "";
+      position: absolute;
+      // Preserve the 1px outline while reducing the original 11px fill to 8.8px.
+      inset: 2.2px;
+      width: auto;
+      height: auto;
+      transform: translateX(-16px);
+      border-radius: 0;
+      box-shadow: none;
+      background: var(--color-primary);
+      transition: transform 180ms ease;
+    }
+
+    &::after {
+      content: none;
       box-shadow: none;
     }
-
-    &:disabled {
-      opacity: 0.42;
-      cursor: not-allowed;
-    }
   }
 
-  .minimal-choices {
-    label {
-      display: inline-grid;
-      grid-template-columns: 42px auto;
-      align-items: center;
-      gap: var(--size-8);
-    }
-
-    .minimal-checkbox-box,
-    .minimal-radio-ring {
-      display: inline-grid !important;
-      width: 18px !important;
-      height: 18px !important;
-      box-sizing: border-box;
-      justify-self: center;
-      place-items: center;
-      border: 1px solid #b8b8b8 !important;
-      background: transparent !important;
-      box-shadow: none !important;
-      position: relative;
-    }
-
-    .minimal-checkbox-box {
-      border-radius: 3px !important;
-    }
-
-    .minimal-radio-ring {
-      border-radius: 50% !important;
-    }
-
-    .minimal-checkbox-box::before,
-    .minimal-radio-ring::after {
-      display: none !important;
-    }
-
-    .minimal-checkbox-box::after,
-    .minimal-radio-ring::before {
-      content: "" !important;
-      position: static !important;
-      inset: auto !important;
-      display: block !important;
-      width: 14px !important;
-      height: 14px !important;
-      border: 0 !important;
-      border-radius: 2px !important;
-      background: var(--color-primary) !important;
-      box-shadow: none !important;
-      opacity: 0;
-      transform: none !important;
-    }
-
-    .minimal-radio-ring::before {
-      border-radius: 50% !important;
-    }
-
-    .minimal-checkbox input:checked + .minimal-checkbox-box::after,
-    .minimal-radio input:checked + .minimal-radio-ring::before {
-      opacity: 1;
-    }
-  }
-
-  .form-control-group {
-    .form-group:last-child {
-      margin-bottom: 0;
-    }
-
-    input[type="text"],
-    input[type="number"],
-    input[type="date"],
-    input[type="datetime-local"],
-    input[type="time"],
-    select {
-      width: 100%;
-      min-height: 38px;
-    }
-  }
-
-  :global(.css-showcase .dropdown-card select::picker(select)) {
-    padding-block: var(--size-8);
-    border: 1px solid rgb(0 0 0 / 24%);
-    border-radius: var(--ui-radius);
-    background: #fff;
-    box-shadow: 0 3px 10px rgb(36 38 39 / 5%);
-  }
-
-  .dropdown-card select {
-    padding-inline-start: var(--size-16);
-  }
-
-  :global(.css-showcase .dropdown-card #select-grouped::picker(select)) {
-    padding-block: var(--size-16);
-  }
-
-  .dropdown-card select option {
-    background: transparent;
-    color: var(--color-text);
-    font-family: "Geist", sans-serif;
-    font-size: 1rem;
-    font-weight: 400;
-    text-indent: 0;
-  }
-
-  .dropdown-card select option:hover,
-  .dropdown-card select option:focus-visible {
+  .selection-group label:hover input:not(:disabled) + .selection-indicator {
     background: #ececeb;
+    box-shadow: 0 0 0 3px rgb(0 0 0 / 5%);
   }
 
-  .dropdown-card select optgroup {
-    color: rgb(0 0 0 / 58%);
-    font-family: var(--font-label);
-    font-size: 0.9rem;
-    font-weight: 400;
-    text-indent: var(--size-8);
+  .selection-group label:active input:not(:disabled) + .selection-indicator {
+    box-shadow: 0 0 0 5px rgb(0 0 0 / 9%);
   }
 
-  .dropdown-card select optgroup + optgroup {
-    margin-top: var(--size-24);
+  .selection-group label .radio + .selection-indicator,
+  .selection-group label .radio + .selection-indicator::before {
+    border-radius: 50%;
   }
 
-  .dropdown-card .select-with-icons .material-symbols-rounded {
-    flex: 0 0 auto;
-    color: var(--color-primary);
-    font-family: "Material Symbols Rounded";
-    font-size: 1.15rem;
-    font-style: normal;
-    font-weight: 500;
-    line-height: 1;
+  :is(.checkbox, .radio):checked + .selection-indicator::before {
+    transform: translateX(0);
   }
 
-  .progress-card .control-stage {
-    display: flex;
-    min-height: 240px;
-    align-items: center;
+  :is(.checkbox, .radio):focus-visible + .selection-indicator {
+    outline: 2px solid #000;
+    outline-offset: 4px;
   }
-
-  .progress-stack {
-    display: flex;
-    width: 100%;
+  .dropdown-cell {
     flex-direction: column;
-    gap: clamp(34px, 8cqi, 48px);
+    justify-content: flex-start;
+    padding-top: 36px;
   }
-
-  .ascii-progress {
-    position: relative;
-    width: 100%;
-    min-width: 0;
+  .dropdown {
+    border: 1px solid #aaa;
+    interpolate-size: allow-keywords;
   }
-
-  .ascii-progress-native {
-    position: absolute;
-    width: 1px;
-    height: 1px;
+  .dropdown::details-content {
+    block-size: 0;
     overflow: hidden;
-    clip: rect(0 0 0 0);
-    clip-path: inset(50%);
-    white-space: nowrap;
+    transition:
+      block-size 180ms ease,
+      content-visibility 180ms allow-discrete;
   }
-
-  .ascii-progress-visual {
-    display: grid;
-    width: 100%;
-    min-width: 0;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 3px;
-    color: #000;
-    font-family: var(--font-code);
-    font-size: clamp(0.62rem, 2.6cqi, 0.92rem);
-    white-space: nowrap;
+  .dropdown[open]::details-content {
+    block-size: auto;
   }
-
-  .ascii-progress-cells {
-    display: grid;
-    width: 100%;
-    min-width: 0;
-    grid-template-columns: repeat(20, minmax(0, 1fr));
-    align-items: center;
-    text-align: center;
-  }
-
-  .ascii-progress-filled {
-    color: #000;
-  }
-
-  .ascii-progress-empty,
-  .ascii-progress-value {
-    color: #777;
-  }
-
-  .ascii-progress-value {
-    position: absolute;
-    z-index: 1;
-    top: 50%;
-    left: 50%;
-    margin: 0;
-    padding: 0 5px;
-    background: #ececeb;
-    color: #000;
-    font-family: var(--font-code);
-    font-size: 0.78rem;
-    line-height: 1;
-    transform: translate(-50%, -50%);
-  }
-
-  .ascii-loading-visual {
-    display: grid;
-    width: 100%;
-    min-width: 0;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 3px;
-    color: #000;
-    font-family: var(--font-code);
-    font-size: clamp(0.62rem, 2.6cqi, 0.92rem);
-    line-height: 1;
-    white-space: nowrap;
-  }
-
-  .ascii-loading-cells {
-    display: grid;
-    height: 1.5em;
-    grid-template-columns: repeat(20, minmax(0, 1fr));
-    align-items: center;
-    text-align: center;
-  }
-
-  .ascii-loading-cell {
-    display: inline-block;
-    line-height: 1;
-    transform: scaleY(0.18);
-    transform-origin: center;
-    animation: ascii-loading-wave 1.1s ease-in-out infinite;
-  }
-
-  .braille-progress-cells,
-  .braille-loading-cells {
-    grid-template-columns: repeat(40, minmax(0, 1fr));
-    gap: 0;
-    letter-spacing: -0.1em;
-  }
-
-  .braille-loading-cell {
-    display: inline-block;
-    line-height: 1;
-    text-align: center;
-  }
-
-  .braille-loading-cell::before {
-    content: "⠒";
-    animation: braille-loading-wave 1.1s steps(1, end) infinite;
-    animation-delay: inherit;
-  }
-
-  @keyframes ascii-loading-wave {
-    0%,
-    100% {
-      opacity: 0.38;
-      transform: scaleY(0.18);
-    }
-
-    50% {
-      opacity: 1;
-      transform: scaleY(1.35);
-    }
-  }
-
-  @keyframes braille-loading-wave {
-    0%,
-    100% {
-      content: "⠒";
-      opacity: 0.38;
-    }
-
-    20%,
-    80% {
-      content: "⠛";
-      opacity: 0.58;
-    }
-
-    38%,
-    62% {
-      content: "⠿";
-      opacity: 0.78;
-    }
-
-    50% {
-      content: "⣿";
-      opacity: 1;
-    }
-  }
-
-  .chip-board {
+  .dropdown summary {
     display: flex;
-    flex-wrap: wrap;
-    gap: var(--size-8);
-    align-content: flex-start;
-  }
-
-  .shared-stage {
-    align-items: flex-start;
-  }
-
-  .layout-section {
-    min-height: clamp(680px, 68vw, 940px);
-    padding: clamp(32px, 4vw, 64px);
-  }
-
-  .section-heading {
-    display: flex;
-    min-height: clamp(220px, 25vw, 360px);
-    align-items: flex-start;
-
-    h2 {
-      margin: 0;
-      color: #080808;
-      font-family: "Geist", sans-serif;
-      font-size: clamp(76px, 10vw, 148px);
-      font-weight: 500;
-      letter-spacing: -0.065em;
-      line-height: 0.9;
-    }
-  }
-
-  .layout-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.28fr);
-    gap: clamp(28px, 4vw, 64px);
-    align-items: stretch;
-  }
-
-  .layout-card {
-    min-width: 0;
-    min-height: clamp(340px, 32vw, 470px);
-
-    > h3 {
-      margin: 0 0 var(--size-20);
-      font-family: var(--font-label);
-      font-weight: 400;
-    }
-  }
-
-  .container-card {
-    display: flex;
-  }
-
-  .cards-slots-stage {
-    display: grid;
-    width: 100%;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: repeat(2, minmax(0, 1fr));
-    gap: var(--size-16);
-  }
-
-  :global(.specimen-slot) {
-    display: flex;
-    width: 100%;
-    min-height: 0;
-    align-items: flex-start !important;
-    justify-content: flex-start !important;
-  }
-
-  :global(.specimen-card) {
-    --material-content-direction: column;
-    --material-content-gap: 12px;
-    --material-content-padding: clamp(22px, 2.5vw, 34px);
-    align-items: flex-start !important;
-    justify-content: flex-start !important;
+    height: 36px;
+    align-items: center;
+    justify-content: center;
+    padding: 0 8px;
     box-sizing: border-box;
+    list-style: none;
+    cursor: pointer;
   }
-
-  .cards-slots-stage .slot-content {
+  .dropdown summary::-webkit-details-marker {
+    display: none;
+  }
+  .dropdown[open] summary {
+    box-shadow: inset 0 -1px #ddd;
+  }
+  .dropdown-options {
     display: flex;
+    flex-direction: column;
+    padding: 0;
+  }
+  .dropdown-options button {
+    display: flex;
+    height: 36px;
+    align-items: center;
+    justify-content: center;
+    padding: 0 8px;
+    box-sizing: border-box;
     width: 100%;
-    flex-direction: column;
-    justify-content: flex-start;
-    gap: var(--size-12);
-    box-sizing: border-box;
-    padding: clamp(22px, 2.5vw, 34px);
-  }
-
-  .cards-slots-stage :global(h3),
-  .compact-specimen h3 {
-    margin: 0;
-    padding-left: var(--ui-radius);
-    font-weight: 400;
-  }
-
-  .compact-specimen {
-    display: flex;
-    min-width: 0;
-    flex-direction: column;
-    justify-content: stretch;
-  }
-
-  .compact-card,
-  .compact-slot {
-    display: flex;
-    min-height: 100%;
-    flex-direction: column;
-    justify-content: flex-start;
-    gap: var(--size-12);
-    padding: clamp(22px, 2.5vw, 34px);
-    box-sizing: border-box;
-    border-radius: var(--size-16);
-  }
-
-  .compact-card {
     border: 0;
-    background: #ececeb;
-    box-shadow: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    text-decoration: none;
+    transition: background-color 120ms ease;
+  }
+  .dropdown-options button:hover,
+  .dropdown-options button[aria-pressed="true"] {
+    background: #e9e9e9;
   }
 
-  .compact-slot {
-    border: 0;
-    background: #ececeb;
+  :is(a, button, input, summary):focus-visible {
+    outline: 2px solid #000;
+    outline-offset: 4px;
   }
 
-  .table-card {
-    display: flex;
-    flex-direction: column;
-    padding: clamp(22px, 2.5vw, 34px);
-    border-radius: var(--size-16);
-    background: #ececeb;
-  }
-
-  .table-card .table-shell {
-    flex: 1;
-    border: 1px solid #e2e2e2;
-  }
-
-  .table-card table {
-    min-width: 430px;
-  }
-
-  .material-editor {
-    border: 1px solid #d7d7d7;
-    background: #f6f6f6;
-
-    > summary {
-      display: flex;
-      min-height: 68px;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--size-16);
-      padding: var(--size-16) clamp(20px, 3vw, 36px);
-      box-sizing: border-box;
-      cursor: pointer;
-      list-style: none;
-      font-family: var(--font-label);
-      font-size: 1.1rem;
-
-      &::-webkit-details-marker {
-        display: none;
-      }
-
-      &::after {
-        content: "+";
-        color: var(--color-primary);
-        font-family: var(--font-code);
-        font-size: 1.5rem;
-      }
-
-      small {
-        margin-left: auto;
-        color: var(--color-text-muted);
-        font-family: var(--font-code);
-        font-size: 0.75rem;
-        font-weight: 400;
-      }
+  @media (prefers-reduced-motion: reduce) {
+    .dropdown::details-content,
+    .dropdown-options button {
+      transition: none;
     }
-
-    &[open] > summary {
-      border-bottom: 1px solid #d7d7d7;
-
-      &::after {
-        content: "−";
-      }
+    .selection-group label input + .selection-indicator,
+    .selection-group label input + .selection-indicator::before {
+      transition: none;
     }
-  }
-
-  .material-panel-section {
-    padding: clamp(16px, 2vw, 28px);
-  }
-
-  .material-panel-section > :global(.material-control-panel) {
-    width: 100%;
-    margin: 0;
-    box-sizing: border-box;
-  }
-
-  @media (max-width: 1050px) {
-    .showcase-header {
-      grid-template-columns: 1fr;
+    .design-sheet .specimen-switch,
+    .design-sheet .specimen-switch::before,
+    .design-sheet .specimen-switch span {
+      transition: none;
     }
-
-    .hero-specimen {
-      min-height: 260px;
-      margin-top: 0;
+    .design-sheet .range::-webkit-slider-thumb {
+      transition: none;
     }
-
-    .foundation-section {
-      grid-template-columns: 1fr;
+    .design-sheet .range::-moz-range-thumb {
+      transition: none;
     }
-
-    .color-aside {
-      border-right: 0;
-      border-bottom: 1px solid #d7d7d7;
-    }
-
-    .color-grid {
-      min-height: 230px;
-      grid-template-columns: repeat(4, 1fr);
-      grid-template-rows: 1fr;
-    }
-
-    .elements-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .oversized-section-title {
-      grid-column: 1 / -1;
-      min-height: 320px;
-    }
-
-    .layout-grid {
-      grid-template-columns: 1fr;
-    }
-
-    .container-card {
-      grid-column: auto;
+    .documentation-button {
+      transition: none;
     }
   }
 
   @media (max-width: 850px) {
-    .type-grid {
+    .design-sheet {
+      margin: 16px auto;
+    }
+    .foundations {
       grid-template-columns: 1fr;
+    }
+    .type-specimen {
+      border-right: 0;
+      border-bottom: 1px solid var(--sheet-rule);
+    }
+    .type-specimen,
+    .code-specimens {
+      --padding-guide-inset: 32px;
+      padding: 32px var(--padding-guide-inset);
+    }
+    .controls-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .container-example {
+      grid-column: 1 / -1;
     }
   }
 
-  @media (max-width: 700px) {
-    .css-showcase {
-      padding: var(--size-12);
+  @media (max-width: 480px) {
+    .title-panel {
+      min-height: 260px;
+      padding: 24px 12px;
     }
-
-    .showcase-header {
-      min-height: 0;
+    .palette {
+      height: 72px;
+      margin-top: 32px;
     }
-
-    .showcase-hero-copy {
-      padding: var(--size-32) var(--size-24);
+    .swatch {
+      padding: 8px;
+      font-size: 10px;
     }
-
-    .showcase-title {
-      font-size: clamp(64px, 23vw, 96px);
+    .foundations {
+      margin-top: 48px;
     }
-
-    .hero-specimen {
-      min-height: 200px;
-      margin: 0 var(--size-12) var(--size-12);
+    .type-specimen,
+    .code-specimens {
+      --padding-guide-inset: 24px;
+      padding: 24px var(--padding-guide-inset);
     }
-
-    .type-grid,
-    .elements-grid {
-      grid-template-columns: 1fr;
+    .heading-stack .heading-one {
+      font-size: 44px;
     }
-
-    .sliders-card {
-      grid-column: auto;
+    .heading-stack h2 {
+      font-size: 32px;
     }
-
-    .foundation-main,
-    .color-aside {
-      padding: var(--size-24);
+    .control-cell {
+      min-height: 220px;
+      padding: 24px 16px;
     }
-
-    .color-grid {
-      min-height: 360px;
-      grid-template-columns: 1fr;
-      grid-template-rows: repeat(4, minmax(80px, 1fr));
+    .documentation-button,
+    .dropdown {
+      font-size: 11px;
     }
-
-    .oversized-section-title {
-      min-height: 250px;
-    }
-
-    .variant-stage {
-      grid-template-columns: 1fr;
-    }
-
-    .cards-slots-stage {
-      grid-template-columns: 1fr;
-      padding: var(--size-24);
-    }
-
-    .section-heading {
-      align-items: start;
-      flex-direction: column;
-      gap: var(--size-4);
-    }
-
-    .material-editor > summary small {
-      display: none;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .ascii-loading-cell {
-      animation: none;
-      opacity: 0.72;
-      transform: scaleY(0.5);
-    }
-
-    .braille-loading-cell::before {
-      content: "⠿";
-      animation: none;
-      opacity: 0.72;
-    }
-
-    .minimal-toggle input + span::before {
-      transition: none !important;
-    }
-
-    .minimal-button {
-      transition: none;
+    .dropdown-cell {
+      grid-column: 1 / -1;
+      padding: 32px;
     }
   }
 </style>

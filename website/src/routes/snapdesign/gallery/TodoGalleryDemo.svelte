@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { sessionPointerId } from "./session-pointer";
+  import { sessionPointerId } from "$lib/demos/session-pointer";
   import Toggle from "$lib/components/Toggle.svelte";
   import {
     Container,
@@ -19,11 +19,11 @@
   } from "@snap-engine/snapsort";
   import type { Engine } from "@snap-engine/core";
   import { getContext, onMount, untrack } from "svelte";
-  import GalleryVirtualPointer from "./GalleryVirtualPointer.svelte";
+  import GalleryVirtualPointer from "$lib/demos/GalleryVirtualPointer.svelte";
   import {
     VirtualPointerController,
     type VirtualPointerPoint,
-  } from "./virtual-pointer";
+  } from "$lib/demos/virtual-pointer";
 
   type Todo = {
     id: string;
@@ -187,14 +187,14 @@
 
     const controller = new AbortController();
     pendingStaticReset = controller;
-    galleryEngine.frameController.callbacks.pendingStaticReset = { callback: () => {
+    galleryEngine.frameController.callbacks[Symbol("frame update")] = { callback: () => {
         if (todoContainer?.dragSession != null) return;
         if (pendingStaticReset !== controller) return;
 
         pendingStaticReset = null;
         controller.abort();
         applyStaticTodoState(done);
-      }, ...{ signal: controller.signal } };
+      }, signal: controller.signal  };
   }
 
   function queryDemoElement(selector: string): HTMLElement {
@@ -362,7 +362,7 @@
 
     const controller = new AbortController();
     pendingAutomationRestart = controller;
-    galleryEngine.frameController.callbacks.pendingAutomationRestart = { callback: () => {
+    galleryEngine.frameController.callbacks[Symbol("frame update")] = { callback: () => {
         if (pendingAutomationRestart !== controller) return;
 
         pendingAutomationRestart = null;
@@ -376,7 +376,7 @@
         ) {
           startTodoAutomation();
         }
-      }, ...{ signal: controller.signal } };
+      }, signal: controller.signal  };
   }
 
   function startTodoAutomation() {

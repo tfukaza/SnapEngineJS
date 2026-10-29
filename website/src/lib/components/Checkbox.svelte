@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { HTMLInputAttributes } from "svelte/elements";
   import Slot from "./Slot.svelte";
-  import Square from "./Square.svelte";
   import {
     defaultToggleMaterialSettings,
     type MaterialSettings,
@@ -22,8 +21,8 @@
 
   let {
     checked = $bindable(false),
-    size = 22,
-    indicatorSize = 16,
+    size = 16,
+    indicatorSize = 11.2,
     accentColor = "var(--color-primary)",
     material = defaultToggleMaterialSettings,
     disabled = false,
@@ -37,22 +36,13 @@
     `snap-checkbox ${checked ? "checked" : ""} ${disabled ? "disabled" : ""} ${classValue} ${className}`.trim(),
   );
   const slotScale = $derived(Math.max(0, size) / 22);
-  const indicatorScale = $derived(Math.max(0, indicatorSize) / 16);
   const slotMaterial = $derived<MaterialSettings>({
     ...material,
-    shadowDistance: Math.min(material.shadowDistance, 3.5 * slotScale),
-    shadowBlur: Math.min(material.shadowBlur, 3 * slotScale),
+    shadowDistance: Math.min(material.shadowDistance, 4.5 * slotScale),
+    shadowBlur: Math.min(material.shadowBlur, 4 * slotScale),
     rimWidth: Math.min(material.rimWidth, 0.4 * slotScale),
     rimBlur: Math.min(material.rimBlur, 0.25 * slotScale),
   });
-  const indicatorMaterial = $derived<MaterialSettings>({
-    ...material,
-    shadowDistance: Math.min(material.shadowDistance, 3 * indicatorScale),
-    shadowBlur: Math.min(material.shadowBlur, 3.5 * indicatorScale),
-    rimWidth: Math.min(material.rimWidth, 0.55 * indicatorScale),
-    rimBlur: Math.min(material.rimBlur, 0.2 * indicatorScale),
-  });
-
   function handleChange(
     event: Event & { currentTarget: EventTarget & HTMLInputElement },
   ) {
@@ -64,6 +54,7 @@
   class={mergedClass}
   style:--checkbox-size={`${size}px`}
   style:--checkbox-accent-color={accentColor}
+  style:--checkbox-glyph-scale={indicatorSize / 14}
 >
   <Slot
     width={size}
@@ -73,28 +64,20 @@
     creviceOutline={false}
     className="checkbox-slot"
   >
-    <span aria-hidden="true"></span>
-  </Slot>
-
-  <div class="checkbox-indicator" aria-hidden="true">
-    <Square
-      size={indicatorSize}
-      radius={2 * indicatorScale}
-      material={indicatorMaterial}
-      creviceOutline={false}
-      className="checkbox-square"
-      style="
-        --material-color: var(--checkbox-accent-color);
-        --material-shadow-far-base: hsl(from var(--checkbox-accent-color) h s calc(l - 27) / 0.7);
-        --material-shadow-near-base: hsl(from var(--checkbox-accent-color) h s calc(l - 22) / 0.58);
-        --material-shadow-light-base: hsl(from var(--checkbox-accent-color) h s calc(l + 15) / 0.42);
-      "
-    />
-    <div class="checkbox-glyph">
-      <div class="checkbox-check checkbox-check-short"></div>
-      <div class="checkbox-check checkbox-check-long"></div>
+    <div class="checkbox-indicator" aria-hidden="true">
+      <div
+        class="checkbox-shape"
+        style:width={`${indicatorSize}px`}
+        style:height={`${indicatorSize}px`}
+        style:border-radius={`${Math.max(0, indicatorSize) / 8}px`}
+      >
+        <div class="checkbox-glyph">
+          <div class="checkbox-check checkbox-check-short"></div>
+          <div class="checkbox-check checkbox-check-long"></div>
+        </div>
+      </div>
     </div>
-  </div>
+  </Slot>
 
   <input
     {...inputProps}
@@ -112,7 +95,7 @@
     width: var(--checkbox-size);
     height: var(--checkbox-size);
     flex: none;
-    border-radius: 3px;
+    border-radius: calc(var(--checkbox-size) * 0.15);
     cursor: pointer;
   }
 
@@ -122,17 +105,13 @@
 
   .checkbox-indicator {
     position: absolute;
-    z-index: 2;
     inset: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    opacity: 0;
     pointer-events: none;
-    transform: scale(0.55);
-    transition:
-      opacity 140ms ease,
-      transform 140ms ease;
+    overflow: hidden;
+    border-radius: calc(var(--checkbox-size) * 0.1);
   }
 
   .checkbox-glyph {
@@ -142,7 +121,7 @@
     left: 50%;
     width: 11px;
     height: 9px;
-    transform: translate(-40%, -54%);
+    transform: translate(-40%, -54%) scale(var(--checkbox-glyph-scale));
   }
 
   .checkbox-check {
@@ -167,9 +146,16 @@
     rotate: -48deg;
   }
 
-  .checked .checkbox-indicator {
-    opacity: 1;
-    transform: scale(1);
+  .checkbox-shape {
+    position: relative;
+    flex: none;
+    background: var(--checkbox-accent-color);
+    transform: translateX(calc(-50% - var(--checkbox-size) / 2));
+    transition: transform 180ms ease;
+  }
+
+  .checked .checkbox-shape {
+    transform: translateX(0);
   }
 
   input {
@@ -194,7 +180,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .checkbox-indicator {
+    .checkbox-shape {
       transition: none;
     }
   }

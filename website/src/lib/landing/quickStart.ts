@@ -1,14 +1,14 @@
 import type { Framework } from "$lib/frameworks";
 
 /**
- * Landing-page quick start. Mirrors docs/snapsort/01_introduction/02_setup.mdx —
+ * Landing-page quick start. Mirrors docs/snapsort/01_learn/02_setup.mdx —
  * keep these in step when that page changes.
  */
 export const installCommands: Record<Framework, string> = {
-  svelte: "npm install @snap-engine/snapsort @snap-engine/snapzap",
+  svelte: "npm install @snap-engine/snapsort @snap-engine/core",
   react:
-    "npm install @snap-engine/snapsort @snap-engine/snapzap react react-dom",
-  vanilla: "npm install @snap-engine/snapsort",
+    "npm install @snap-engine/snapsort @snap-engine/core react react-dom",
+  vanilla: "npm install @snap-engine/snapsort @snap-engine/core",
 };
 
 export const sampleLanguages: Record<Framework, string> = {
@@ -41,14 +41,12 @@ const svelteSample = [
   "  function onItemMove(event: ItemMoveEvent) {",
   "    tasks = applySortChange(tasks, event);",
   "  }",
-  "  function onGhostMove(event: GhostChangeEvent) {",
+  "  function onGhostChange(event: GhostChangeEvent) {",
   "    tasks = applySortChange(tasks, event);",
   "  }",
   "  const callbacks = {",
   "    onItemMove,",
-  "    onGhostInsert: onGhostMove,",
-  "    onGhostMove,",
-  "    onGhostRemove: onGhostMove,",
+  "    onGhostChange,",
   "  } satisfies ContainerCallbacks;",
   "</" + "script>",
   "",
@@ -70,35 +68,41 @@ const svelteSample = [
 
 const reactSample = `import { useState } from "react";
 import { Engine } from "@snap-engine/core/react";
-import { Container, Item } from "@snap-engine/snapsort/react";
-import type { ItemMoveEvent } from "@snap-engine/snapsort";
+import { Container, Ghost, Item } from "@snap-engine/snapsort/react";
+import {
+  applySortChange,
+  createSortEntries,
+  createSortTree,
+  type GhostChangeEvent,
+  type ItemMoveEvent,
+} from "@snap-engine/snapsort";
 
-const initial = [
-  { id: "design", label: "Design" },
-  { id: "build", label: "Build" },
-  { id: "ship", label: "Ship" },
-];
+function createInitialTasks() {
+  return createSortTree(createSortEntries([
+    { id: "design", label: "Design" },
+    { id: "build", label: "Build" },
+    { id: "ship", label: "Ship" },
+  ], (task) => task.id));
+}
 
 export function QuickStart() {
-  const [tasks, setTasks] = useState(initial);
+  const [tasks, setTasks] = useState(createInitialTasks);
 
   function onItemMove(event: ItemMoveEvent) {
-    setTasks((current) => {
-      const task = current.find((entry) => entry.id === event.itemId);
-      if (!task) return current;
-
-      const next = current.filter((entry) => entry.id !== event.itemId);
-      next.splice(event.to.index, 0, task);
-      return next;
-    });
+    setTasks((current) => applySortChange(current, event));
   }
 
-  // Ghost previews need onGhostInsert / onGhostRemove — see the setup guide.
+  function onGhostChange(event: GhostChangeEvent) {
+    setTasks((current) => applySortChange(current, event));
+  }
+
   return (
     <Engine id="quick-start">
-      <Container itemId="quick-start-root" config={{ callbacks: { onItemMove } }}>
-        {tasks.map((task) => (
-          <Item key={task.id} itemId={task.id}>{task.label}</Item>
+      <Container itemId="quick-start-root" config={{ callbacks: { onItemMove, onGhostChange } }}>
+        {tasks.entries.map((entry) => entry.isGhost ? (
+          <Ghost key={entry.itemId} ghost={entry.ghost} />
+        ) : (
+          <Item key={entry.itemId} itemId={entry.itemId}>{entry.value.label}</Item>
         ))}
       </Container>
     </Engine>

@@ -165,9 +165,8 @@ export class VirtualPointerController {
     });
 
     if (!this.#lifetime.signal.aborted) {
-      engine.frameController.callbacks[Symbol("virtual-pointer")] = { callback: this.#advance, ...{
-        signal: this.#lifetime.signal,
-      } };
+      engine.frameController.callbacks[Symbol("frame update")] = { callback: this.#advance, signal: this.#lifetime.signal,
+       };
     }
   }
 

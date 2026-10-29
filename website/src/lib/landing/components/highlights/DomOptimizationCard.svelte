@@ -623,7 +623,7 @@
           to be batched together to reduce <i>layout thrashing</i>.
           This allows for higher framerates when multiple elements are
           being mutated on screen.</p>
-          <CardDocsLink href="/docs/snapengine/introduction/03_render" label="Render queue docs" />
+          <CardDocsLink href="/docs/snapengine/learn/03_render" label="Render queue docs" />
     </div>
 
     <div class="dom-optimization-column">

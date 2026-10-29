@@ -142,6 +142,14 @@
       0 0 10px rgb(255 93 15 / 62%);
   }
 
+  .snap-button :global(.material-surface-fill) {
+    transition: transform 120ms ease;
+  }
+
+  .snap-button:active:not(:disabled) :global(.material-surface-fill) {
+    transform: scale(0.97);
+  }
+
   .snap-button:disabled {
     cursor: not-allowed;
     pointer-events: none;
@@ -158,6 +166,9 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .snap-button :global(.material-surface-fill) {
+      transition: none;
+    }
     :global(.snap-button-surface) {
       transition: none;
     }

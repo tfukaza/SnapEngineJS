@@ -1,6 +1,5 @@
 <script lang="ts">
   import type { HTMLInputAttributes } from "svelte/elements";
-  import Circle from "./Circle.svelte";
   import Slot from "./Slot.svelte";
   import {
     defaultToggleMaterialSettings,
@@ -24,8 +23,8 @@
   let {
     group = $bindable(""),
     value,
-    size = 22,
-    indicatorSize = 13,
+    size = 16,
+    indicatorSize = 8.8,
     accentColor = "var(--color-primary)",
     material = defaultToggleMaterialSettings,
     disabled = false,
@@ -40,25 +39,13 @@
     `snap-radio ${checked ? "checked" : ""} ${disabled ? "disabled" : ""} ${classValue} ${className}`.trim(),
   );
   const slotScale = $derived(Math.max(0, size) / 22);
-  const indicatorScale = $derived(Math.max(0, indicatorSize) / 13);
   const slotMaterial = $derived<MaterialSettings>({
     ...material,
-    shadowDistance: Math.min(material.shadowDistance, 3.5 * slotScale),
-    shadowBlur: Math.min(material.shadowBlur, 3 * slotScale),
+    shadowDistance: Math.min(material.shadowDistance, 4.5 * slotScale),
+    shadowBlur: Math.min(material.shadowBlur, 4 * slotScale),
     rimWidth: Math.min(material.rimWidth, 0.4 * slotScale),
     rimBlur: Math.min(material.rimBlur, 0.25 * slotScale),
   });
-  const indicatorMaterial = $derived<MaterialSettings>({
-    ...material,
-    shadowDistance: Math.min(
-      material.shadowDistance,
-      3 * indicatorScale,
-    ),
-    shadowBlur: Math.min(material.shadowBlur, 3.5 * indicatorScale),
-    rimWidth: Math.min(material.rimWidth, 0.55 * indicatorScale),
-    rimBlur: Math.min(material.rimBlur, 0.2 * indicatorScale),
-  });
-
   function handleChange(
     event: Event & { currentTarget: EventTarget & HTMLInputElement },
   ) {
@@ -79,23 +66,14 @@
     creviceOutline={false}
     className="radio-slot"
   >
-    <span aria-hidden="true"></span>
+    <span class="radio-indicator" aria-hidden="true">
+      <span
+        class="radio-shape"
+        style:width={`${indicatorSize}px`}
+        style:height={`${indicatorSize}px`}
+      ></span>
+    </span>
   </Slot>
-
-  <span class="radio-indicator" aria-hidden="true">
-    <Circle
-      size={indicatorSize}
-      material={indicatorMaterial}
-      creviceOutline={false}
-      className="radio-circle"
-      style="
-        --circle-color: var(--radio-accent-color);
-        --circle-shadow-far: hsl(from var(--radio-accent-color) h s calc(l - 27) / 0.7);
-        --circle-shadow-near: hsl(from var(--radio-accent-color) h s calc(l - 22) / 0.58);
-        --circle-shadow-light: hsl(from var(--radio-accent-color) h s calc(l + 15) / 0.42);
-      "
-    />
-  </span>
 
   <input
     {...inputProps}
@@ -124,22 +102,25 @@
 
   .radio-indicator {
     position: absolute;
-    z-index: 2;
     inset: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    opacity: 0;
     pointer-events: none;
-    transform: scale(0.55);
-    transition:
-      opacity 140ms ease,
-      transform 140ms ease;
+    overflow: hidden;
+    border-radius: 50%;
   }
 
-  .checked .radio-indicator {
-    opacity: 1;
-    transform: scale(1);
+  .radio-shape {
+    flex: none;
+    border-radius: 50%;
+    background: var(--radio-accent-color);
+    transform: translateX(calc(-50% - var(--radio-size) / 2));
+    transition: transform 180ms ease;
+  }
+
+  .checked .radio-shape {
+    transform: translateX(0);
   }
 
   input {
@@ -164,7 +145,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .radio-indicator {
+    .radio-shape {
       transition: none;
     }
   }

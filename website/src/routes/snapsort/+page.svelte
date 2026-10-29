@@ -1,6 +1,5 @@
 <script lang="ts">
   import SeoHead from "$lib/components/SeoHead.svelte";
-  import GetStarted from "$lib/landing/components/GetStarted.svelte";
   import type { Engine as SnapEngine } from "@snap-engine/core";
   import CoreShowcase from "./components/CoreShowcase.svelte";
   import DebugLayoutOverlay from "./components/DebugLayoutOverlay.svelte";
@@ -10,25 +9,13 @@
     collectDebugRects,
     type DebugOverlayRect,
   } from "./components/debugLayout";
-  import type { PageData } from "./$types";
   import "./components/snapsort-page.scss";
 
-  let { data }: { data: PageData } = $props();
 
   let heroEngine: SnapEngine | null = $state(null);
   let examplesEngine: SnapEngine | null = $state(null);
   let debugLayout = $state(false);
   let debugRects: DebugOverlayRect[] = $state([]);
-
-  function configureInput(engine: SnapEngine | null) {
-    if (engine) {
-    }
-  }
-
-  $effect(() => {
-    configureInput(heroEngine);
-    configureInput(examplesEngine);
-  });
 
   $effect(() => {
     if (!debugLayout || typeof requestAnimationFrame === "undefined") {
@@ -53,6 +40,7 @@
     };
   });
 
+  /** Toggles the optional footer geometry inspector. */
   function toggleDebugLayout() {
     debugLayout = !debugLayout;
   }
@@ -68,11 +56,12 @@
 
 <SeoHead
   title="SnapSort | Unstyled drag-and-drop primitives"
-  description="Build sortable lists, nested containers, kanban boards, file trees, and custom drag interactions with focused primitives powered by SnapEngine Core."
+  description="Building blocks for smooth drag-and-drop interfaces. Try sortable lists, nested tabs, insertion mode, and multiple columns powered by SnapEngine."
   path="/snapsort"
   imageAlt="SnapSort drag and drop component preview"
 />
 <DebugLayoutOverlay {debugLayout} rects={debugRects} />
-<SnapSortHero {debugLayout} bind:engine={heroEngine} />
-<CoreShowcase {debugLayout} bind:engine={examplesEngine} />
-<GetStarted highlightedSamples={data.highlightedSamples} />
+<div class="snapsort-page">
+  <SnapSortHero {debugLayout} bind:engine={heroEngine} />
+  <CoreShowcase {debugLayout} bind:engine={examplesEngine} />
+</div>

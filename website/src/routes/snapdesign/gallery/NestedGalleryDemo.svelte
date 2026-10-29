@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { sessionPointerId } from "./session-pointer";
+  import { sessionPointerId } from "$lib/demos/session-pointer";
   import type { Engine } from "@snap-engine/core";
   import {
     createSortEntries,
@@ -21,11 +21,11 @@
     Item,
   } from "@snap-engine/snapsort/svelte";
   import { getContext, onMount, untrack } from "svelte";
-  import GalleryVirtualPointer from "./GalleryVirtualPointer.svelte";
+  import GalleryVirtualPointer from "$lib/demos/GalleryVirtualPointer.svelte";
   import {
     VirtualPointerController,
     type VirtualPointerPoint,
-  } from "./virtual-pointer";
+  } from "$lib/demos/virtual-pointer";
 
   type NestedEntry =
     | { kind: "item"; id: string; label: string }
@@ -211,14 +211,14 @@
 
     const controller = new AbortController();
     pendingStaticReset = controller;
-    galleryEngine.frameController.callbacks.pendingStaticReset = { callback: () => {
+    galleryEngine.frameController.callbacks[Symbol("frame update")] = { callback: () => {
         if (rootContainer?.dragSession != null) return;
         if (pendingStaticReset !== controller) return;
 
         pendingStaticReset = null;
         controller.abort();
         applyStaticNestedState();
-      }, ...{ signal: controller.signal } };
+      }, signal: controller.signal  };
   }
 
   function queryDemoElement(selector: string): HTMLElement {
@@ -471,7 +471,7 @@
 
     const controller = new AbortController();
     pendingAutomationRestart = controller;
-    galleryEngine.frameController.callbacks.pendingAutomationRestart = { callback: () => {
+    galleryEngine.frameController.callbacks[Symbol("frame update")] = { callback: () => {
         if (pendingAutomationRestart !== controller) return;
 
         pendingAutomationRestart = null;
@@ -486,7 +486,7 @@
         ) {
           startNestedAutomation();
         }
-      }, ...{ signal: controller.signal } };
+      }, signal: controller.signal  };
   }
 
   function startNestedAutomation() {

@@ -173,7 +173,7 @@
     className="kanban-board"
     config={{
       animation: KANBAN_ANIMATIONS,
-      mode: "progressive",
+      mode: "euclidean",
       direction: "row",
       callbacks,
     }}
@@ -188,7 +188,7 @@
           className="kanban-column"
           config={{
             animation: KANBAN_ANIMATIONS,
-            mode: "progressive",
+            mode: "euclidean",
             direction: "column",
           }}
           locked

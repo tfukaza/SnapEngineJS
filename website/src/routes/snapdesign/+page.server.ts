@@ -5,48 +5,47 @@ const standaloneExample = `import { Engine } from "@snap-engine/core";
 const host = document.querySelector<HTMLElement>("#demo");
 const engine = new Engine();
 
-if (host) engine.element = host;`;
+if (host) {
+  engine.element = host;
+  engine.hydrate();
+}`;
 
 const frameworkExamples = [
+  {
+    id: "svelte",
+    label: "Svelte",
+    language: "svelte",
+    code: `<script>
+  import { Engine } from "@snap-engine/core/svelte";
+</script>
+
+<Engine>
+  <div>Interactive content</div>
+</Engine>`,
+  },
+  {
+    id: "react",
+    label: "React",
+    language: "tsx",
+    code: `import { Engine } from "@snap-engine/core/react";
+
+export function EngineSurface() {
+  return (
+    <Engine>
+      <div>Interactive content</div>
+    </Engine>
+  );
+}`,
+  },
   {
     id: "vanilla",
     label: "Vanilla",
     language: "typescript",
     code: standaloneExample,
   },
-  {
-    id: "svelte",
-    label: "Svelte",
-    language: "svelte",
-    code: `<script lang="ts">
-  import { Engine } from "@snap-engine/core";
-
-  const engine = new Engine();
-</script>
-
-<div bind:this={engine.element}></div>`,
-  },
-  {
-    id: "react",
-    label: "React",
-    language: "tsx",
-    code: `import { useEffect, useRef } from "react";
-import { Engine } from "@snap-engine/core";
-
-export function EngineSurface() {
-  const host = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const engine = new Engine();
-    if (host.current) engine.element = host.current;
-    return () => engine.destroy();
-  }, []);
-
-  return <div ref={host} />;
-}`,
-  },
 ] as const;
 
+/** Prepares the design specimens' highlighted code on the server. */
 export async function load() {
   const [standalone, tabs] = await Promise.all([
     highlightDocsCode(standaloneExample, "typescript"),

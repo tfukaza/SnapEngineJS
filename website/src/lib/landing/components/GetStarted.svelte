@@ -74,12 +74,9 @@
   <div class="get-started-actions">
     <a
       class="button primary get-started-action"
-      href="/docs/snapsort/introduction"
+      href="/docs/snapsort/learn"
     >
       Read SnapSort docs
-    </a>
-    <a class="button get-started-action" href="/docs/snapsort/examples">
-      View examples
     </a>
   </div>
 </section>
