@@ -1,0 +1,42 @@
+---
+title: What is SnapSort?
+order: 0
+project: snapsort
+projectTitle: SnapSort
+section: learn
+sectionTitle: Learn
+sectionOrder: 1
+---
+
+SnapSort is an unstyled drag-and-drop library for the web, with bindings for
+Svelte and React and a framework-neutral JavaScript API. It handles placement,
+drag feedback, and optional animations. In Svelte and React, your application
+owns the collection state and the framework renders its Items and Ghosts.
+The Vanilla adapter handles DOM mutations for framework-free interfaces.
+
+> [!TIP]
+> Using a coding agent? Start with <a href="/docs/snapsort/llms.txt" data-sveltekit-reload>SnapSort's <code>llms.txt</code></a> for the complete documentation tree, or append `.md` to any documentation URL to get clean, framework-aware Markdown. For example, open <a href="/docs/snapsort/learn.md" data-sveltekit-reload>this page as Markdown</a>.
+
+> [!WARNING]
+> SnapSort is in early beta. Expect breaking API changes, incomplete features, and behavioral instability between releases. It is not yet recommended for production-critical interfaces.
+
+> [!WARNING]
+> Keyboard dragging is opt-in through `KeyboardDragController`. It supports
+> linear previous/next navigation, lift/drop, and cancellation. Applications
+> provide focusable Items or Handles, accessible names, and screen-reader
+> announcements. Spatial navigation and automatic scrolling are not built in.
+
+## Learn
+
+Start with [Quickstart](/docs/snapsort/learn/setup), then learn the
+[Core Components](/docs/snapsort/learn/core-components) and
+[Placement Modes](/docs/snapsort/learn/placement-modes). The
+[Drag Sessions](/docs/snapsort/learn/sessions) guides explain startup, ghosts,
+and cleanup. [Programmatic Moves](/docs/snapsort/learn/programmatic-moves)
+covers application-initiated changes.
+
+## Develop
+
+Use [Develop](/docs/snapsort/develop) for component contracts, shared drag
+session state, and reusable drop policies. Choose your framework in the sidebar
+to see its component API.

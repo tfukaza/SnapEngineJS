@@ -142,7 +142,7 @@ function rewriteDocTarget(
   const markdownPath = path.endsWith(".md") ? path : `${path}.md`;
   const search = new URLSearchParams(query);
   const explicitFrameworkPath =
-    /^\/docs\/(?:snapsort|snapline)\/reference\/(svelte|react|vanilla|core)(?:\/|$)/.test(
+    /^\/docs\/(?:snapsort\/develop|snapline\/reference)\/(svelte|react|vanilla|core)(?:\/|$)/.test(
       path,
     );
 

@@ -68,7 +68,7 @@ export const docProjects: readonly DocProject[] = [
     title: "SnapEngine Core",
     description:
       "Documentation for building draggable, animated, collision-aware web experiences with SnapEngine.",
-    href: "/docs/snapengine/introduction",
+    href: "/docs/snapengine/learn",
     frameworks: [],
   },
   {
@@ -76,7 +76,7 @@ export const docProjects: readonly DocProject[] = [
     title: "SnapSort",
     description:
       "Documentation for installing, configuring, and building drag-and-drop interfaces with SnapSort.",
-    href: "/docs/snapsort/introduction",
+    href: "/docs/snapsort/learn",
     frameworks: ["svelte", "react", "vanilla"],
   },
   {
@@ -85,6 +85,14 @@ export const docProjects: readonly DocProject[] = [
     description:
       "Documentation for building node graphs, connections, selection, groups, and placement workflows with SnapLine.",
     href: "/docs/snapline/introduction",
+    frameworks: ["svelte", "react", "vanilla"],
+  },
+  {
+    slug: "snapzap",
+    title: "SnapZap",
+    description:
+      "Camera controls, zoom, pan, and background components for SnapEngine.",
+    href: "/docs/snapzap/introduction",
     frameworks: ["svelte", "react", "vanilla"],
   },
 ];
@@ -128,12 +136,6 @@ export const projectDescriptions = Object.fromEntries(
   docProjects.map((project) => [project.slug, project.description]),
 );
 
-const legacyDocRedirects: Record<string, string> = {
-  "snapsort/reference/svelte": "snapsort/reference/svelte/container",
-  "snapsort/reference/svelte-api": "snapsort/reference/svelte/container",
-  "snapsort/reference/react-api": "snapsort/reference/react",
-};
-
 function docPathParts(path: string): string[] | null {
   const match = path.match(/docs\/(.*)\.(md|mdx)$/);
   if (!match) return null;
@@ -172,14 +174,14 @@ const allEntries = Object.entries(metadataModules)
     const section = metadata.section ?? derivedSection;
     const frameworkFromPath =
       findDocProject(project)?.frameworks.length &&
-      section === "reference" &&
+      (section === "reference" || section === "develop") &&
       ["svelte", "react", "vanilla", "core"].includes(sourceParts[2])
         ? sourceParts[2]
         : null;
     const framework = metadata.framework ?? frameworkFromPath;
     const frameworkKey =
       metadata.frameworkKey ??
-      (framework ? sourceParts[3] ?? "overview" : null);
+      (framework ? (sourceParts[3] ?? "overview") : null);
 
     return {
       kind: "page",
@@ -214,22 +216,20 @@ const allEntries = Object.entries(metadataModules)
   );
 
 const navigationGroups = Object.values(navigationGroupModules)
-  .map(
-    (manifest): DocNavigationGroup => ({
-      kind: "group",
-      slug: manifest.slug,
-      title: manifest.title,
-      order: manifest.order,
-      project: manifest.project,
-      projectTitle:
-        projectTitles[manifest.project] ?? formatTitle(manifest.project),
-      section: manifest.section,
-      sectionTitle: formatTitle(manifest.section),
-      sectionOrder: manifest.sectionOrder,
-      parent: manifest.parent ?? null,
-      redirect: manifest.redirect,
-    }),
-  )
+  .map((manifest): DocNavigationGroup => ({
+    kind: "group",
+    slug: manifest.slug,
+    title: manifest.title,
+    order: manifest.order,
+    project: manifest.project,
+    projectTitle:
+      projectTitles[manifest.project] ?? formatTitle(manifest.project),
+    section: manifest.section,
+    sectionTitle: formatTitle(manifest.section),
+    sectionOrder: manifest.sectionOrder,
+    parent: manifest.parent ?? null,
+    redirect: manifest.redirect,
+  }))
   .sort(
     (a, b) =>
       a.project.localeCompare(b.project) ||
@@ -257,7 +257,7 @@ const navigationGroupsBySlug = new Map<string, DocNavigationGroup>(
 );
 
 export function findDocRedirect(slug: string): string | undefined {
-  return navigationGroupsBySlug.get(slug)?.redirect ?? legacyDocRedirects[slug];
+  return navigationGroupsBySlug.get(slug)?.redirect;
 }
 
 function validateParentRelationships(

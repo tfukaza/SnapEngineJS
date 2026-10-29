@@ -7,34 +7,35 @@ framework: react
 frameworkKey: connector
 ---
 
-`Connector` must render inside a `Node` (it throws otherwise). It owns (or
-adopts) a core `ConnectorMirror` registered against the parent node. The
-forwarded ref is a `ConnectorRef` whose `object()` returns the mirror.
+`Connector` renders inside a `Node` or `Group` and creates its own
+`ConnectorState`. The owning node is provided internally through context.
+Discover active connectors through `graph.query`; output refs and external
+object inputs are not part of the component API.
 
 | Prop | Meaning |
 | --- | --- |
-| `id` | Stable domain identity; minted when omitted — supply it for persistence |
+| `id` | Required stable domain identity, unique across this graph |
 | `name` | **Required.** The connector's key within its parent node |
 | `rules` | `Partial<ConnectorRules>` admission rules (see below) |
 | `metadata` | `SnapLineMetadata` attached to the connector |
-| `callbacks` | `ConnectorCallbacks` (new-line payload resolver plus pointer, candidate, and connection events) |
+| `callbacks` | `ConnectorCallbacks` (pointer, candidate, and connection events) |
 | `surfaceStrategies` | Custom target hit-test and anchor strategies |
 | `children` | Render function receiving `{ ref }`; attach the callback ref to one custom HTML or SVG input root |
 | `colliderRadius` | Target snapping radius override |
 | `edgePan` | Pan the camera when dragging a line near the viewport edge (default `true`) |
-| `connectorObject` | Adopt an existing `ConnectorMirror` |
 | `className`, `style` | Presentation for the port element |
 | `data` | Extra `data-*` attributes for the port element |
 
-`name` and `connectorObject` are construction-time identities; every other
-prop updates across renders.
+`id` and `name` are construction-time identities. Remount with a new key to
+change an ID. Rules, metadata, callbacks, surface strategies, snapping radius,
+and edge-pan policy update on the existing object.
 
 Without `children`, `Connector` renders its default port `div`. A custom root
 can be an SVG stroke:
 
 ```tsx
 <svg viewBox="0 0 160 80">
-  <Connector name="surface">
+  <Connector id="surface-port" name="surface">
     {({ ref }) => (
       <path
         ref={ref}
@@ -68,50 +69,27 @@ the default center candidate inside that broad-phase circle.
 An omitted `rules` prop therefore yields an unlimited-outgoing,
 single-incoming connector that rejects extra incoming lines.
 
-> [!WARNING]
-> Topology methods on `ConnectorMirror` such as `createLine`, `deleteLine`,
-> and `deleteAllLines` are `@internal`. Change
-> topology by updating your canonical `LineRecord`s through `ControlledGraph`.
+## Graph ownership
 
-## Spawning a node from an empty-space drop
+Connectors belong to their Node's explicit graph root. They only consider
+candidate connectors in that graph. Persistent IDs remain opaque; applications
+may name them freely without encoding a node ID into the string.
 
-`onDragEnd` reports **why** a drag ended through `outcome`:
+Topology methods on ConnectorState are internal. Application code changes
+its own keyed Line declarations. Graph-level `canConnect` sees the complete
+connection and displaced records before mutation; render handlers reflect the
+accepted operation synchronously. Set application payload when handling
+`onLineInsert`, rather than through a separate seed resolver.
 
-| `outcome` | Meaning |
-| --- | --- |
-| `"connected"` | Settled onto an admitting target |
-| `"refused"` | Dropped over a target that declined (capacity, predicate, roles) |
-| `"empty-space"` | No connector was resolved under the pointer |
-| `"cancelled"` | Pointer cancel or teardown |
+## Empty-space drops and application creation
 
-`"empty-space"` is the hook for "drag a line out and drop it on the canvas to
-make a new node". SnapLine deliberately has no node-change request channel:
-your framework decides when a node exists, so you mount the node **and** add
-the line record yourself.
+`callbacks.onDragEnd` receives an event whose `outcome` distinguishes `connected`, `refused`, `empty-space`, and
+`cancelled`. For an empty-space drop, application code may create a node and a
+completed line in one `graph.commit`. Give both records stable IDs and render
+all required connectors in that same commit. SnapLine does not own a node
+factory or parse connector identities.
 
-```ts
-onDragEnd: ({ outcome, position, connector }) => {
-  if (outcome !== "empty-space") return;
-  const nodeId = mint();
-  nodes = [...nodes, { id: nodeId, x: position.x, y: position.y }];
-  graph.setCanonicalGraph({ lines: [
-    ...lines,
-    {
-      id: mint(),
-      fromConnectorId: connector.connectorId,
-      toConnectorId: `${nodeId}:input`,
-    },
-  ] });
-};
-```
-
-The record names a connector that has not mounted yet. That is fine: it stays
-**latent**, and connector registration schedules the pass that converges it,
-so the line appears the moment the node does. Note the dragged preview is
-discarded at drop like any unaccepted gesture — the new line appears with the
-node rather than continuing the stroke.
-
-A role-ineligible connector (`maxIncoming: 0`) is filtered out during
-candidate resolution, so dropping on one reports `"empty-space"`, not
-`"refused"`. A refusal is a connector that resolves as a candidate and then
-declines at drop, which is what `isValidConnection`'s `phase` distinguishes.
+Missing endpoints do not remain latent after the completed commit. If a Line
+is still declared without its endpoint, `onLineRemove` requests its removal.
+Failed reconnect drops also request removal; cancellation restores the original
+connection without changing application topology.

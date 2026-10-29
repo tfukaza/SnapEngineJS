@@ -16,18 +16,30 @@ payload and size, calculates an anchored world position, validates previews,
 and reports commit or cancellation. It deliberately does not create nodes.
 
 ```ts
-const placement = new PlacementController<NodeTemplate>({
-  // pointerPositionFromScreen comes from @snap-engine/core.
-  screenToWorld: (screen) =>
-    pointerPositionFromScreen(engine.camera, screen.x, screen.y),
+import { pointerPositionFromScreen } from "@snap-engine/core";
+import { PlacementController } from "@snap-engine/snapline";
+
+const placement = new PlacementController<NodeTemplate>(graph, {
+  screenToWorld: (screen) => engine.camera
+    ? pointerPositionFromScreen(engine.camera, screen.x, screen.y)
+    : null,
   callbacks: {
     canPlace: ({ position }) => isInsideWorkspace(position),
     onCommit: ({ payload, position }) => addNode(payload, position),
   },
 });
 
+placement.hydrate();
 placement.begin(template, { width: 180, height: 96 });
+
+// Application input handlers feed placement.update(screen), then commit/cancel.
+// On removal: placement.destroy(false).
 ```
+
+The example assumes an active `graph`, an application `NodeTemplate` type,
+and application validation/creation functions. The controller itself installs
+no input listeners or node factory. Keep viewport bounds current when fonts or
+external layout move the canvas.
 
 Svelte and React `Placement` adapters feed pointer and Escape events into the
 controller and render an optional preview. Connector and node drags claim their

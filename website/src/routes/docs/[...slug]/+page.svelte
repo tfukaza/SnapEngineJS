@@ -4,17 +4,19 @@
 	import { page } from "$app/stores";
 	import { onMount } from "svelte";
 	import ArticleOutline from "$lib/components/docs/ArticleOutline.svelte";
-	import FrameworkSelect from "$lib/components/FrameworkSelect.svelte";
+	import { goto } from "$app/navigation";
 	import SeoHead from "$lib/components/SeoHead.svelte";
 	import {
 		docNavigationNodeContains,
 		entries,
+		docProjects,
 		findDocProject,
 		getDocNavigation,
 		getProjectEntries,
 		type DocNavigationNode
 	} from "$lib/docsCatalog";
 	import {
+		frameworkLabels,
 		initializeFrameworkPreference,
 		isFramework,
 		selectedFramework,
@@ -25,9 +27,9 @@
 
 	const allEntries = entries();
 	let collapsedDocGroups = $state<string[]>([]);
+	let mobileTreeOpen = $state(false);
 
 	const currentSlug = $derived($page.params.slug || "");
-	const isDocsHome = $derived(currentSlug.length === 0);
 	const currentProject = $derived(currentSlug.split("/")[0] ?? "");
 	const currentProjectConfig = $derived(findDocProject(currentProject));
 	const currentProjectTitle = $derived(currentProjectConfig?.title ?? "SnapEngine");
@@ -36,11 +38,9 @@
 		currentProjectConfig?.description ?? "SnapEngine documentation."
 	);
 	const docTitle = $derived(
-		isDocsHome
-			? (data.metadata?.title ?? 'SnapEngine Documentation')
-			: data.metadata?.title
-				? `${data.metadata.title} | ${currentProjectTitle} Docs`
-				: `${currentProjectTitle} Docs`
+		data.metadata?.title
+			? `${data.metadata.title} | ${currentProjectTitle} Docs`
+			: `${currentProjectTitle} Docs`
 	);
 	const visibleDocNavigation = $derived(
 		getDocNavigation(currentProject, $selectedFramework)
@@ -59,7 +59,7 @@
 	);
 	const articleHeadings = $derived(data.metadata?.headings ?? []);
 	const breadcrumbs = $derived.by(() => {
-		if (isDocsHome || !data.docEntry) {
+		if (!data.docEntry) {
 			return [{ name: "Docs", href: null, current: true }];
 		}
 
@@ -90,16 +90,19 @@
 		];
 	});
 
+	/** Returns the stable disclosure target for a navigation group. */
 	function docGroupChildrenId(slug: string): string {
 		return `desktop-doc-group-${slug.replaceAll("/", "-")}`;
 	}
 
+	/** Toggles a branch without changing the selected documentation page. */
 	function toggleDocGroup(slug: string) {
 		collapsedDocGroups = !collapsedDocGroups.includes(slug)
 			? [...collapsedDocGroups, slug]
 			: collapsedDocGroups.filter((entry) => entry !== slug);
 	}
 
+	/** Opens the equivalent framework page when one exists, preserving the preference otherwise. */
 	function handleFrameworkChange(framework: Framework) {
 		const currentEntry = allEntries.find((entry) => entry.slug === currentSlug);
 		const equivalentEntry = currentEntry?.frameworkKey
@@ -131,7 +134,7 @@
 </script>
 
 {#snippet desktopDocTree(nodes: DocNavigationNode[], depth: number, listId: string | undefined, listHidden: boolean)}
-	<ul id={listId} class:nested={depth > 0} hidden={listHidden}>
+	<ul id={listId} class="doc-tree" class:nested={depth > 0} hidden={listHidden}>
 		{#each nodes as node (node.entry.slug)}
 			<li>
 				{#if node.entry.kind === "group"}
@@ -186,366 +189,442 @@
 	description={docDescription}
 	path={`/docs/${currentSlug}`}
 	imageAlt={`${currentProjectTitle} documentation preview`}
-	noIndex={currentProject === 'snapline'}
+	noIndex={currentProject === 'snapline' || currentProject === 'snapzap' || data.docEntry?.hidden}
 />
 
-<div
-	class="doc-layout"
-	class:docs-home={isDocsHome}
-	class:has-article-outline={articleHeadings.length > 0}
->
-	{#if !isDocsHome}
-		<aside class="doc-sidebar">
-			<p class="doc-sidebar-project">{currentProjectTitle}</p>
-			{#if showFrameworkSelect}
-				<FrameworkSelect
-					id="desktop-doc-framework"
-					value={$selectedFramework}
-					onFrameworkChange={handleFrameworkChange}
-				/>
-			{/if}
-			<nav aria-label="Documentation">
+<div class="doc-layout">
+	<aside class="doc-sidebar">
+		<div class="doc-sidebar-inner">
+			<div class="doc-selectors">
+				<select
+					aria-label="Documentation library"
+					value={currentProject}
+					onchange={(event) => {
+						const project = findDocProject(event.currentTarget.value);
+						mobileTreeOpen = false;
+						goto(project?.href ?? "/docs");
+					}}
+				>
+					<option value="">Documentation</option>
+					{#each docProjects as project}
+						<option value={project.slug}>{project.slug === "snapengine" ? "SnapEngine" : project.title}</option>
+					{/each}
+				</select>
+				{#if showFrameworkSelect}
+					<select
+						aria-label="Documentation framework"
+						value={$selectedFramework}
+						onchange={(event) => handleFrameworkChange(event.currentTarget.value as Framework)}
+					>
+						{#each currentProjectConfig?.frameworks ?? [] as framework}
+							<option value={framework}>{frameworkLabels[framework]}</option>
+						{/each}
+					</select>
+				{/if}
+			</div>
+			<button class="mobile-tree-toggle" aria-expanded={mobileTreeOpen} aria-controls="doc-page-tree" onclick={() => mobileTreeOpen = !mobileTreeOpen}>
+				Browse pages <span aria-hidden="true">{mobileTreeOpen ? "−" : "+"}</span>
+			</button>
+			<nav id="doc-page-tree" class:mobile-open={mobileTreeOpen} aria-label="Documentation">
 				{#each visibleDocNavigation?.sections ?? [] as section}
 					<div class="sidebar-section">
-						{#if section.name}
-							<p class="section-title">{section.title}</p>
-						{/if}
+						{#if section.name}<p class="section-title">{section.title}</p>{/if}
 						{@render desktopDocTree(section.nodes, 0, undefined, false)}
 					</div>
 				{/each}
 			</nav>
-		</aside>
-	{/if}
-	<div class="doc-content">
-		<nav class="doc-breadcrumb" aria-label="Breadcrumb">
-			{#each breadcrumbs as crumb, i}
-				{#if i > 0} <span class="breadcrumb-sep" aria-hidden="true">/</span> {/if}
-				{#if crumb.href}
-					<a href={crumb.href}>{crumb.name}</a>
-				{:else}
-					<span aria-current={crumb.current ? "page" : undefined}>{crumb.name}</span>
-				{/if}
-			{/each}
-		</nav>
-		<div class="doc-header">
-			{#if data.metadata}
-				{#if data.metadata.title}
-					<h1>{data.metadata.title}</h1>
-				{/if}
-			{/if}
-			<ArticleOutline headings={articleHeadings} variant="inline" />
 		</div>
-		<article class="doc-article" data-framework={$selectedFramework}>
-			<data.component />
-		</article>
+	</aside>
+	<div class="doc-content">
+		{#if data.metadata?.title}
+			<h1 class="doc-title">{data.metadata.title}</h1>
+		{/if}
+		<div class="doc-frame">
+			<div class="doc-header">
+				<nav class="doc-breadcrumb" aria-label="Breadcrumb">
+					{#each breadcrumbs as crumb, i}
+						{#if i > 0} <span class="breadcrumb-sep" aria-hidden="true">›</span> {/if}
+						{#if crumb.href}
+							<a href={crumb.href}>{crumb.name}</a>
+						{:else}
+							<span aria-current={crumb.current ? "page" : undefined}>{crumb.name}</span>
+						{/if}
+					{/each}
+				</nav>
+				<ArticleOutline headings={articleHeadings} variant="inline" />
+			</div>
+			<article class="doc-article" data-framework={$selectedFramework}>
+				<data.component />
+			</article>
 
-		<nav class="doc-pagination" aria-label="Documentation pages">
-			{#if prevEntry}
-				<a href={prevEntry.slug ? `/docs/${prevEntry.slug}` : '/docs'} class="pagination-link prev">
-					<span class="pagination-label">Previous</span>
-					<span class="pagination-title">{prevEntry.title}</span>
-				</a>
-			{:else}
-				<div class="pagination-placeholder"></div>
-			{/if}
-			{#if nextEntry}
-				<a href={nextEntry.slug ? `/docs/${nextEntry.slug}` : '/docs'} class="pagination-link next">
-					<span class="pagination-label">Next</span>
-					<span class="pagination-title">{nextEntry.title}</span>
-				</a>
-			{:else}
-				<div class="pagination-placeholder"></div>
-			{/if}
-		</nav>
+			<nav class="doc-pagination" aria-label="Documentation pages">
+				{#if prevEntry}
+					<a href={prevEntry.slug ? `/docs/${prevEntry.slug}` : '/docs'} class="pagination-link prev">
+						<span class="pagination-label">Previous</span>
+						<span class="pagination-title">{prevEntry.title}</span>
+					</a>
+				{/if}
+				{#if nextEntry}
+					<a href={nextEntry.slug ? `/docs/${nextEntry.slug}` : '/docs'} class="pagination-link next">
+						<span class="pagination-label">Next</span>
+						<span class="pagination-title">{nextEntry.title}</span>
+					</a>
+				{/if}
+			</nav>
+		</div>
 	</div>
-	<ArticleOutline headings={articleHeadings} variant="rail" />
+	<aside class="doc-outline-rail" aria-label="Article navigation">
+		<ArticleOutline headings={articleHeadings} variant="rail" />
+	</aside>
 </div>
 
 <style lang="scss">
-
 .doc-layout {
-	--doc-page-gutter: clamp(var(--size-16), 2vw, var(--size-32));
+	--doc-rule: #999;
+	--doc-guide: #cecece;
+	--doc-reading-width: 750px;
+	--doc-wide-width: calc(var(--doc-reading-width) + 200px);
 	display: grid;
-	grid-template-columns: minmax(210px, 250px) minmax(0, 1fr);
-	gap: clamp(var(--size-24), 3vw, var(--size-48));
-	width: 100%;
-	margin: clamp(var(--size-48), 6vw, var(--size-96)) 0;
-	padding-inline: var(--doc-page-gutter);
-	align-items: start;
-	box-sizing: border-box;
+	grid-template-columns: 260px minmax(0, 1fr) 190px;
+	align-items: stretch;
+	min-height: calc(100vh - 88px);
+	background: #f6f6f6;
+	color: #161616;
 }
-
-.doc-layout.docs-home {
-	grid-template-columns: minmax(0, 1fr);
-}
-
-@media (min-width: 1200px) {
-	.doc-layout.has-article-outline:not(.docs-home) {
-		grid-template-columns: minmax(200px, 220px) minmax(0, 1fr) minmax(170px, 190px);
-		gap: clamp(var(--size-16), 1.5vw, var(--size-24));
-	}
-
-	.doc-layout.docs-home.has-article-outline {
-		grid-template-columns: minmax(0, 1fr) minmax(170px, 190px);
-		gap: clamp(var(--size-16), 1.5vw, var(--size-24));
-	}
-}
-
 .doc-sidebar {
-	position: sticky;
-	top: var(--size-32);
+	--doc-navigation-size: 13px;
+	border-right: 0.5px solid var(--doc-guide);
 	min-width: 0;
-	max-height: calc(100vh - var(--size-64));
-	overflow-y: auto;
-	padding: var(--size-24);
-	scrollbar-width: thin;
-	box-sizing: border-box;
-
-	.sidebar-section {
-		margin-bottom: var(--size-24);
-
-		&:last-child {
-			margin-bottom: 0;
-		}
+	font-family: var(--font-label);
+	font-size: var(--doc-navigation-size);
+	line-height: 1.45;
+	nav {
+		padding: 24px 22px 48px;
 	}
-
+	.sidebar-section + .sidebar-section {
+		margin-top: 20px;
+	}
 	ul {
 		list-style: none;
-		padding: 0;
 		margin: 0;
-
-		&.nested {
-			padding-left: var(--size-12);
-		}
+		padding: 0;
 	}
-
+	ul[hidden] {
+		display: none;
+	}
+	.doc-tree {
+		--tree-junction: calc(8px + var(--doc-navigation-size) * 1.45 / 2);
+		padding-left: 24px;
+	}
+	.doc-tree.nested {
+		padding-left: 20px;
+	}
 	li {
-		margin-bottom: var(--size-2);
+		position: relative;
 	}
-
-	a,
-	.doc-navigation-group {
+	.doc-tree > li::before,
+	.doc-tree > li::after {
+		content: "";
+		position: absolute;
+		left: -20px;
+		pointer-events: none;
+	}
+	.doc-tree > li::before {
+		top: 0;
+		bottom: 0;
+		border-left: 1px solid #111;
+	}
+	.doc-tree > li:last-child::before {
+		bottom: auto;
+		height: var(--tree-junction);
+	}
+	.doc-tree > li::after {
+		top: var(--tree-junction);
+		width: 14px;
+		border-top: 1px solid #111;
+	}
+	a, .doc-navigation-group {
 		display: block;
-		padding: var(--size-8) 0;
-		border-radius: calc(var(--ui-radius) - 2px);
-		color: var(--color-text);
-		font-weight: 400;
+		padding: 8px 0;
+		color: #333;
+		font: inherit;
+		text-align: left;
+		font-family: var(--font-label);
+		font-size: var(--doc-navigation-size);
 		text-decoration: none;
-		font-size: 0.9rem;
-		line-height: 1.3;
-		text-wrap: balance;
-		transition:
-			color 0.15s ease,
-			text-shadow 0.15s ease;
-
-		&:hover,
-		&:focus-visible {
-			color: var(--color-action);
-			text-decoration: none;
-		}
-
-		&.ancestor {
-			color: var(--color-background-dark);
-			font-weight: 500;
-		}
+		background: none;
+		border: 0;
+		border-radius: 0;
+		box-shadow: none;
+		line-height: 1.45;
+		overflow-wrap: anywhere;
 	}
-
+	a:hover, .doc-navigation-group:hover {
+		color: #000;
+		text-decoration: underline;
+		text-underline-offset: 4px;
+	}
 	a.active {
-		color: var(--color-action);
-		font-weight: 600;
+		color: #000;
+		text-decoration: underline;
+		text-underline-offset: 4px;
 	}
-
 	.doc-navigation-group {
 		display: flex;
-		align-items: center;
+		align-items: flex-start;
 		justify-content: space-between;
-		gap: var(--size-8);
+		gap: 8px;
 		width: 100%;
-		border: 0;
-		background: transparent;
-		font-family: inherit;
-		text-align: left;
 		cursor: pointer;
 	}
-
 	.doc-navigation-chevron {
-		flex: 0 0 auto;
-		transition: transform 0.15s ease;
+		flex-shrink: 0;
+		margin-top: calc((1.45em - 12px) / 2);
 	}
-
 	.doc-navigation-group[aria-expanded="false"] .doc-navigation-chevron {
 		transform: rotate(-90deg);
 	}
 }
-
-.doc-sidebar-project {
-	margin: 0 0 var(--size-20);
-	color: var(--color-background-dark);
-	font-family: "Geist Pixel Circle", sans-serif;
-	font-size: 1.35rem;
-	font-weight: 500;
-	line-height: 1;
+.doc-sidebar-inner {
+	position: sticky;
+	top: 0;
+	max-height: 100vh;
+	overflow-y: auto;
+	scrollbar-width: thin;
 }
-
+.doc-selectors select {
+	appearance: auto;
+	display: block;
+	width: 100%;
+	height: 48px;
+	min-height: 48px;
+	margin: 0;
+	padding: 12px 30px 12px 22px;
+	border: 0;
+	border-bottom: 1px solid var(--doc-rule);
+	border-radius: 0;
+	box-shadow: none;
+	background-color: transparent;
+	color: #111;
+	font-family: var(--font-label);
+	font-size: 16px;
+	cursor: pointer;
+	&:focus {
+		box-shadow: none;
+		border-color: var(--doc-rule);
+	}
+}
 .section-title {
-	margin: 0 0 var(--size-12);
-	color: var(--color-background-dark);
-	font-family: "Super Pixel", monospace;
-	font-size: 1rem;
-	font-weight: 300;
-	letter-spacing: 0;
-	line-height: 1;
+	margin: 0 0 6px;
+	color: #111;
+	font: inherit;
 }
-
 .doc-content {
 	min-width: 0;
-	width: 100%;
+	padding: clamp(80px, 10vw, 190px) clamp(28px, 4vw, 80px) 80px;
 }
-
-.doc-breadcrumb,
-.doc-header,
-.doc-pagination {
-	width: min(100%, var(--doc-reading-width, 700px));
+.doc-title, .doc-breadcrumb {
+	width: min(100%, var(--doc-reading-width));
 	margin-inline: auto;
 	box-sizing: border-box;
 }
-
-.doc-header {
-	margin-bottom: clamp(var(--size-48), 6vw, var(--size-80));
-
-	h1 {
-		margin: 0;
-		font-family: "Geist Pixel Circle", sans-serif;
-		font-size: clamp(2.25rem, 4.5vw, 4rem);
-		font-weight: 500;
-		line-height: 0.9;
-		text-wrap: balance;
+.doc-title {
+	position: relative;
+	z-index: 2;
+	margin-block: 0;
+	text-box-trim: trim-end;
+	text-box-edge: cap alphabetic;
+	font-family: "Geist", sans-serif;
+	font-size: clamp(48px, 5vw, 72px);
+	font-weight: 500;
+	color: #080808;
+	letter-spacing: -0.065em;
+	line-height: 1.05;
+	overflow-wrap: anywhere;
+}
+.doc-frame {
+	width: min(100%, var(--doc-wide-width));
+	margin-inline: auto;
+	position: relative;
+	isolation: isolate;
+	border-block: 1px solid var(--doc-rule);
+	&::before, &::after {
+		content: "";
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		z-index: -1;
+		box-sizing: border-box;
+		border-inline: 0.5px solid var(--doc-guide);
+		pointer-events: none;
+	}
+	&::before {
+		inset-inline: 0;
+		z-index: 1;
+	}
+	&::after {
+		width: min(100%, var(--doc-reading-width));
+		left: 50%;
+		transform: translateX(-50%);
 	}
 }
-
+.doc-header {
+	padding-bottom: 36px;
+	border-bottom: 1px solid var(--doc-rule);
+}
 .doc-breadcrumb {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 0.25rem;
-	margin-bottom: var(--size-16);
-	color: var(--color-background-dark);
-	font-family: "Super Pixel", monospace;
-	font-size: 0.84rem;
-	font-weight: 300;
-	line-height: 1.25;
-
+	gap: 6px;
+	padding: 12px 10px 0;
+	color: #333;
+	font-family: var(--font-label);
+	font-size: 12px;
+	line-height: 1.6;
 	a {
 		color: inherit;
-		font-family: inherit;
-		font-size: inherit;
-		font-weight: inherit;
+		font: inherit;
 		text-decoration: none;
-
-		&:hover {
-			color: var(--color-action);
-			text-decoration: none;
-		}
+	}
+	a:hover {
+		text-decoration: underline;
 	}
 }
-
 .breadcrumb-sep {
-	margin: 0 0.35em;
-	color: color-mix(in srgb, var(--color-background-dark) 55%, transparent);
+	color: #777;
 }
-
+.doc-outline-rail {
+	border-left: 0.5px solid var(--doc-guide);
+	min-width: 0;
+	padding: 40px 22px;
+}
 .doc-pagination {
 	display: flex;
-	justify-content: space-between;
-	gap: var(--size-16);
-	margin-top: var(--size-80);
-	padding-top: var(--size-32);
-	border-top: 1px solid color-mix(in srgb, var(--color-background-dark) 22%, transparent);
+	width: 100%;
+	gap: 0;
+	margin: 5rem 0 0;
+	padding: 0;
+	border-top: 1px solid var(--doc-rule);
 }
-
-.pagination-placeholder {
-	flex: 1;
-}
-
 .pagination-link {
 	display: flex;
-	flex-direction: column;
 	flex: 1;
-	padding: var(--size-20);
-	border-radius: var(--ui-radius);
+	min-width: 0;
+	min-height: 64px;
+	flex-direction: column;
+	justify-content: center;
+	gap: 6px;
+	padding: 12px 16px;
+	box-sizing: border-box;
+	border: 0;
+	border-radius: 0;
+	background: #000;
+	color: #fff;
+	font-family: var(--font-label);
 	text-decoration: none;
-
-	&:hover,
-	&:focus-visible {
-		background: transparent;
-
-		.pagination-label,
-		.pagination-title {
-			color: var(--color-action);
-		}
-	}
-
-	&.prev {
-		align-items: flex-start;
-	}
-
-	&.next {
-		align-items: flex-end;
-		text-align: right;
-	}
+	overflow-wrap: anywhere;
+	box-shadow: inset 0 0 0 0 #f6f6f6;
+	transition: box-shadow 160ms ease;
 }
-
+.pagination-link.next {
+	text-align: right;
+	align-items: flex-end;
+}
 .pagination-label {
-	color: var(--color-background-dark);
-	font-family: "Super Pixel", monospace;
-	font-size: 0.82rem;
-	font-weight: 300;
-	line-height: 1;
-	margin-bottom: var(--size-8);
-	transition:
-		color 0.15s ease,
-		text-shadow 0.15s ease;
+	font-family: var(--font-label);
+	font-size: 11px;
+	color: inherit;
 }
-
 .pagination-title {
-	color: var(--color-text);
-	font-family: "Geist", sans-serif;
-	font-size: 1rem;
-	font-weight: 500;
-	line-height: 1.3;
-	transition:
-		color 0.15s ease,
-		text-shadow 0.15s ease;
+	font-family: var(--font-label);
+	font-size: 13px;
+	color: inherit;
+	line-height: 1.45;
 }
-
-// Responsive styles
+.pagination-link:hover,
+.pagination-link:focus-visible {
+	color: #fff;
+	box-shadow: inset 0 0 0 2px #f6f6f6;
+}
+.pagination-link:active {
+	box-shadow: inset 0 0 0 4px #f6f6f6;
+}
+.doc-layout .pagination-link:focus-visible {
+	outline: 2px solid #000;
+	outline-offset: 3px;
+}
+.pagination-link + .pagination-link {
+	border-left: 1px solid var(--doc-rule);
+}
+.mobile-tree-toggle {
+	display: none;
+}
+.doc-layout :is(a, button, select):focus-visible {
+	outline: 2px solid #111;
+	outline-offset: -2px;
+}
+@media (max-width: 1199px) {
+	.doc-layout {
+		grid-template-columns: 240px minmax(0, 1fr);
+	}
+	.doc-outline-rail {
+		display: none;
+	}
+}
 @media (max-width: 768px) {
 	.doc-layout {
 		display: block;
-		margin: 1.5rem auto;
-		width: clamp(100px, 92%, 720px);
-		padding-inline: 0;
 	}
-
-	// The project documentation links move into the global mobile menu.
+	.doc-sidebar-inner {
+		position: static;
+		max-height: none;
+	}
 	.doc-sidebar {
+		border-right: 0;
+		border-bottom: 1px solid var(--doc-rule);
+	}
+	.doc-selectors {
+		display: flex;
+	}
+	.doc-selectors select {
+		flex: 1;
+		min-width: 0;
+	}
+	.doc-selectors select + select {
+		border-left: 0.5px solid var(--doc-guide);
+	}
+	.mobile-tree-toggle {
+		display: flex;
+		justify-content: space-between;
+		width: 100%;
+		padding: 14px 22px;
+		border: 0;
+		border-radius: 0;
+		background: transparent;
+		box-shadow: none;
+		color: #111;
+		font-family: var(--font-label);
+		font-size: 13px;
+		cursor: pointer;
+	}
+	.doc-sidebar nav {
 		display: none;
+		padding-block: 12px 28px;
 	}
-
-	.doc-header {
-		margin-bottom: 2rem;
+	.doc-sidebar nav.mobile-open {
+		display: block;
 	}
-
-	.doc-pagination {
-		flex-direction: column;
+	.doc-content {
+		padding: 56px 22px;
 	}
-
-	.pagination-link {
-		&.prev, &.next {
-			align-items: flex-start;
-			text-align: left;
-		}
+	.doc-title {
+		font-size: clamp(40px, 10vw, 64px);
 	}
 }
-
+@media (prefers-reduced-motion: reduce) {
+	.pagination-link {
+		transition: none;
+	}
+}
 </style>

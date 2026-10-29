@@ -8,16 +8,22 @@ frameworkKey: select
 ---
 
 `RectSelectController` implements background rectangle selection. Construct
-it with `new RectSelectController(engine, parent, { callbacks })`.
+it with `new RectSelectController(engine, graph, { callbacks })`.
 
 `SelectCallbacks` receives selection start and change events; a
 `SelectChangeEvent` carries the selected nodes for the in-progress marquee.
 
 Bind a marquee element with `bindGeometryWriter(callback)`: the callback
-receives a `SelectRect` (a core geometry `Rect` plus `visible`) and writes
-element geometry directly, returning a cleanup function. Destroy the
-controller with `destroy(false)` when tearing down.
+receives a `SelectionGeometrySnapshot` (a core geometry `Rect` plus `visible`)
+and writes retained element geometry directly. `bindGeometryWriter` primes
+that writer and returns its cleanup function. Activate with `hydrate()` after
+the graph; release the writer and destroy the controller with `destroy(false)`
+when tearing down.
 
-Read the settled selection with `query(engine).selection()`. Per-node
-selection behavior (replace, toggle, append) is decided by each node's
-`resolveSelectionMode` callback.
+Read the settled selection with `graph.selection`. Per-node
+click behavior (`"replace"`, `"add"`, `"toggle"`) is decided by each node's
+`resolveSelectionMode`. Rectangle selection uses the selector's own
+`callbacks.resolveSelectionMode`; `callbacks.canStart` controls admission.
+When the graph has a DOM root, a gesture must originate within that root.
+Use `graph.subscribeSelection(listener)` for an immediately primed graph-wide
+selection observation, independent of those callbacks.

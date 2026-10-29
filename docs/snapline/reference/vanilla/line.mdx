@@ -7,113 +7,57 @@ framework: vanilla
 frameworkKey: line
 ---
 
-`LineMirror` carries a line's connection state and geometry. Lines are
-created by gestures and by the reconciler for canonical records — never
-construct or delete them imperatively.
-
-`lineId` is the stable domain identity, minted at creation or supplied by the
-reconciler for canonical records. It is never the engine-internal
-`BaseObject.id`.
-
-## Phases
-
-`LineMirrorPhase` is the explicit line lifetime:
-
-| Phase | Meaning |
-| --- | --- |
-| `"source-start"` | Gesture claimed a source; no geometry yet |
-| `"preview-free"` | Following the pointer with no candidate target |
-| `"preview-target"` | Snapped to a candidate target |
-| `"drop"` | Pointer released; admission is being decided |
-| `"staged"` | Completed locally, awaiting the canonical owner's decision (controlled mode) |
-| `"connected"` | Settled |
-
-Preview phases are the same mirror, not a second entity. Subscribe with
-`onStateChange` to receive `LineStateSnapshot`s (`phase`, `target`,
-`candidate`, `payload`).
-
-## Rendering
-
-`bindGeometryWriter(callback)` registers a retained-mode writer that receives
-`LineGeometrySnapshot`s (`start`, `end`, `delta`) on movement and returns a
-cleanup function; `geometrySnapshot()` reads the current geometry once.
-`payload` carries the canonical record's opaque payload for presentation
-decisions.
-
-Enumerate settled lines with `query(engine).lines()` (gesture previews are not
-part of the settled graph); look one up with `query(engine).line(id)`.
-
-## Where a line's DOM lives
-
-**SnapLine never holds it.** A `LineRecord` is pure data, and
-`LineMirror.writeTransform()` is overridden to call the bound geometry writer
-instead of touching an element — so the framework component closes over its
-own refs and core only ever hands it numbers. A `LineMirror` extends
-`ElementObject` deliberately (it needs `transformMode`, `schedule`,
-transform-graph membership, and the polymorphic `writeTransform()` that the
-connector's line writes call) but never binds an `element`.
-
-## Watching a line move from outside
-
-`bindGeometryWriter` is **single-owner**: it is the thing that paints the
-line, and binding a second writer replaces the first. To *watch* geometry —
-say, to keep a label glued to a line — use `onGeometryInvalidated`, which is
-multicast and passive.
-
-It fires **synchronously the moment core decides the geometry will change**,
-during input dispatch, before any frame task is queued. It hands over no
-geometry on purpose: you schedule your own task at whatever stage suits you
-and read `geometrySnapshot()` there.
+Declare each application connection through its active or inert graph root.
+The application owns its DOM and uses the binding to paint retained targets.
 
 ```ts
-const stop = line.onGeometryInvalidated(() =>
-  line.schedule(place, { stage: "WRITE_3", queueId: "label" }),
-);
-
-function place() {
-  const g = line.geometrySnapshot();
-  el.style.transform =
-    `translate(${g.start.x + g.delta.x / 2}px, ${g.start.y + g.delta.y / 2}px)`;
-}
+const declaration = graph.declareLine({
+  id: "connection",
+  fromConnectorId: "output",
+  toConnectorId: "input",
+  payload: { color: "blue" },
+});
+let releaseWriter: (() => void) | undefined;
+const stop = declaration.subscribe(line => {
+  releaseWriter?.();
+  if (!line) {
+    releaseWriter = undefined;
+    svg.style.visibility = "hidden";
+    return;
+  }
+  releaseWriter = line.bindGeometryWriter(geometry => {
+    svg.style.visibility = line.geometryReady ? "visible" : "hidden";
+    if (!line.geometryReady) return;
+    svg.style.transform = `translate(${geometry.start.x}px, ${geometry.start.y}px)`;
+    path.setAttribute("d", `M0 0 L${geometry.delta.x} ${geometry.delta.y}`);
+  });
+});
 ```
 
-There is no priming call — nothing has been invalidated when you subscribe —
-so read `geometrySnapshot()` directly for the initial position. It returns an
-unsubscribe function. A throwing observer retires its owning Engine and skips
-remaining observers and painting; other Engines continue running.
+The example assumes application-created `svg` and `path` elements. Anchor
+absolute targets at left/top zero in the Engine world plane. Writer callbacks
+only mutate retained properties. Vanilla applications explicitly create/remove
+DOM themselves; framework adapters never do structural DOM mutation.
 
-### Choosing a stage
+The binding exposes `update(record)`, `subscribe(callback)`, readonly `state`,
+and idempotent `destroy()`. Subscription primes current runtime state; it can be
+null before endpoints and ownership finish activating. Keep the declaration ID
+stable during updates. A gesture-created incomplete line is claimed by that
+same ID, rather than replaced when connected.
 
-The frame runs `READ_1 → collisions → WRITE_1 → READ_2 → WRITE_2 → animations
-→ READ_3 → WRITE_3`. A line paints at **WRITE_2**, and resolves its anchors
-inside that same task.
+For removal, stop observation, release the writer, destroy the declaration,
+and remove the application's DOM. Updates originating from application data do
+not echo through structural callbacks.
 
-| Your stage | What `geometrySnapshot()` returns |
-| --- | --- |
-| `WRITE_1`, `READ_2` | The **previous** frame's anchors |
-| `WRITE_2` | Undefined ordering against the line's own write — avoid |
-| `READ_3`, `WRITE_3` | This frame's anchors |
+Runtime `LineState` supplies protected geometry snapshots, a single geometry
+writer, and independent geometry-update observation. Generic graph queries use
+runtime IDs; declaration endpoints use opaque connector domain IDs.
 
-Because `schedule()` coalesces on `(objectId, queueId)`, reusing a stable
-`queueId` collapses many invalidations in one frame into a single task.
+A null target denotes an incomplete line while drawing. Complete connections,
+reconnections, and displacements flow through named graph render handlers.
+Missing endpoints after a complete commit request removal; teardown is silent.
 
-This channel covers node drags, resizes, camera edge-pan, multi-select carry,
-and group carry, because every one of them routes through the same line-write
-scheduling. `NodeMirror` has the same `onGeometryInvalidated` if you need to
-follow a node rather than a line; read its `geometrySnapshot()` (authored
-position and size) rather than `hitBox`, which is DOM truth and can lag by a
-frame mid-gesture.
-
-**Caveat:** the snapshot is `start`, `end`, and `delta` in world space. The
-default renderer's cubic Bezier is computed in the adapter, not in core, and
-for that curve the midpoint of the chord happens to be the midpoint of the
-curve — so `start + delta / 2` is exact today. A custom renderer can change
-the path, and an observer cannot know.
-
-## Semantic state
-
-`line.onStateChange(callback)` is a separate, multicast channel carrying
-`{ phase, target, candidate, payload }`. It fires on semantic changes only —
-never on movement — so a renderer can restyle a free preview differently from
-a settled line without re-rendering every frame. It primes immediately with
-the current state and returns an unsubscribe.
+Saved geometry is matched to exact line/endpoint IDs for SSR presentation only.
+It does not establish topology or override live anchors. Application records
+contain no runtime references. See [NodeGraph](/docs/snapline/reference/vanilla/node-graph)
+for callback, commit, checkpoint, and restore contracts.

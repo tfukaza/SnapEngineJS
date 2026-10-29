@@ -17,15 +17,16 @@ Only the Vanilla adapter supplies structural DOM mutation callbacks.
 `onItemMove`, `onItemInsert`, `onItemRemove`, and `onItemSwap` are distinct
 developer-owned data primitives. Metadata remains application data.
 
-One optional application-owned `RenderTree` represents an independent sortable
+One optional application-owned `SortTree` represents an independent sortable
 root. Its nodes retain stable Container refs and immutable `entries` sequences
-containing ordinary entries and ghosts. `reduceRenderTree` handles moves, swaps,
+containing ordinary entries and ghosts. `applySortChange` handles moves, swaps,
 removals, and explicit ghost insert/move/remove events across nested containers.
 `ItemInsertEvent` cannot supply the application's value and is not reducible;
 application commands create entries and update their own state directly.
 
-Ghosts are engine-created transient representation. Root callbacks publish their
-insert/move/remove transitions. Ordinary Item mount/unmount follows application
+Ghosts are engine-created transient representation. Root `onGhostChange`
+requests publish their insert/move/remove transitions through an explicit
+`operation` field. Ordinary Item mount/unmount follows application
 state without echoing an additional data mutation callback. Root adapters own
 the synchronous commit boundary; descendants configure local policy, geometry,
 and hover behavior.
@@ -46,7 +47,13 @@ Pointer and direct input share lifecycle, policy, visual, and mutation behavior.
 Direct input selects exact logical candidates; derived presentation coordinates
 do not select candidates. See the [direct-drag contract](./direct-drag-accessibility.md).
 
-Consumer callbacks are synchronous representation commands. An error escaping
+Consumer callbacks are synchronous representation commands. Returning normally
+completes the application's part of the adapter commit; the adapter finishes
+framework reconciliation before core reads layout. Applications compose custom
+logic in these callbacks or update their data without using the optional
+`applySortChange` helper. There is no separate completion acknowledgment.
+
+An error escaping
 runtime work retires the owning Engine and skips its remaining queued mutations.
 The Engine abort signal clears session ownership and transient references without
 firing application lifecycle callbacks. Cleanup continues across failed resource
@@ -56,10 +63,20 @@ a fresh Engine and a fresh application-owned tree.
 ## Insertion targeting and presentation
 
 Insertion candidates are zero-thickness gaps between retained Items. Ranking
-uses pointer-to-gap-center Euclidean distance. Exact ties compare the virtual
-dragged Item's leading cross-axis edge with adjacent frozen Item rectangles,
-preserving the original grab offset; remaining ties use stable traversal order.
-Nested inside/outside selection follows real layout geometry, not painted indent.
+first uses absolute cursor-to-gap distance on the destination's main axis.
+Exact ties compare cross-axis alignment with adjacent frozen Item rectangles;
+remaining ties, including neighborless candidates, retain stable traversal order.
+Root `insertionTargeting` selects pointer or virtual-item reference and one of
+nine physical box anchors. Defaults are `pointer` and `top-left`; item reference
+preserves the original grab offset. Only the anchor's cross-axis component
+participates, so column lists treat left/top-left/bottom-left identically.
+Root settings are read at each resolution; nested settings do not override them.
+Direct input selects explicit destinations and does not use this ranking.
+
+Destination policy runs before geometry. A callback that favors one container
+can therefore prevent the insertion tie-breaker from comparing nesting depths.
+Rejection-only policies preserve geometric inside/outside selection. The
+former default is explicit `{ reference: "item", anchor: "top-left" }`.
 
 Non-swap placement hover considers direct children and the nested destination
 Container itself. Hitboxes and callbacks resolve through each Item's actual
@@ -72,7 +89,7 @@ line's trailing edge.
 
 `InsertionMarkerState` carries the canonical world-space gap, frozen neighbors,
 current-placement flag, ghost identity, and slot location. Presentation changes
-emit `onGhostMove` even when container/index remain unchanged.
+emit `onGhostChange` even when container/index remain unchanged.
 `onDropTargetChange` reports semantic destination changes.
 
 `insertionMarkerRect` requires finite, nonnegative thickness and inset options;

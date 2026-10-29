@@ -27,9 +27,10 @@ export type ProjectSwitcherEntry = ProjectNavigationEntry & {
 };
 
 const docsHrefs: Readonly<Record<string, string>> = {
-  snapengine: "/docs/snapengine/introduction",
-  snapsort: "/docs/snapsort/introduction",
+  snapengine: "/docs/snapengine/learn",
+  snapsort: "/docs/snapsort/learn",
   snapline: "/docs/snapline/introduction",
+  snapzap: "/docs/snapzap/introduction",
 };
 
 const topNavigationByProject: Readonly<
@@ -40,7 +41,6 @@ const topNavigationByProject: Readonly<
       label: "Docs",
       href: docsHrefs.snapengine,
       activePathPrefixes: ["/docs/snapengine"],
-      activeExactPaths: ["/docs"],
     },
     {
       label: "About",
@@ -53,12 +53,6 @@ const topNavigationByProject: Readonly<
       label: "Docs",
       href: docsHrefs.snapsort,
       activePathPrefixes: ["/docs/snapsort"],
-      excludedPathPrefixes: ["/docs/snapsort/examples"],
-    },
-    {
-      label: "Examples",
-      href: "/docs/snapsort/examples",
-      activePathPrefixes: ["/docs/snapsort/examples"],
     },
   ],
   snapline: [
@@ -66,6 +60,13 @@ const topNavigationByProject: Readonly<
       label: "Docs",
       href: docsHrefs.snapline,
       activePathPrefixes: ["/docs/snapline"],
+    },
+  ],
+  snapzap: [
+    {
+      label: "Docs",
+      href: docsHrefs.snapzap,
+      activePathPrefixes: ["/docs/snapzap"],
     },
   ],
   snapdesign: [

@@ -134,8 +134,8 @@ geometry updates use runtime writes; unrelated framework renders must preserve
 user interaction. Fonts, CSS layout, connector anchors and collision dimensions
 become authoritative only after browser measurement.
 
-ControlledGraph renders optional saved line geometry from the application
-snapshot. Saved endpoints must match the canonical record. Live geometry adopts
+Application-keyed Lines under NodeGraph render optional saved line geometry.
+Saved endpoints must match the declared connection. Live geometry adopts
 the existing SVG when available. Lines without saved positions can render only
 after client measurement; nodes and other content remain server-rendered.
 

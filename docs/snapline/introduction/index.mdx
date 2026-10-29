@@ -18,8 +18,10 @@ changes will not be hidden behind legacy compatibility aliases.
 SnapLine owns gestures, collision geometry, transforms, and line positioning.
 Your application owns node records, port types, validation, persistence,
 undo/redo, labels, and styling. Svelte and React remain responsible for
-structural DOM; SnapLine only writes transforms and state attributes on
-elements those frameworks rendered.
+structural DOM; SnapLine writes transforms, dimensions, SVG geometry, and state
+attributes on elements those frameworks rendered. An explicit `NodeGraph` root
+scopes nodes, connectors, lines, selection, and tools. Collections use stable
+application IDs as framework keys.
 
 ## Package entry points
 
@@ -30,6 +32,7 @@ The core and both bindings ship from one npm package.
 | `@snap-engine/snapline` | Framework-neutral core objects and policies |
 | `@snap-engine/snapline/svelte` | Svelte 5 adapters |
 | `@snap-engine/snapline/react` | React 18/19 adapters |
+| `@snap-engine/snapline/styles.css` | Optional skin, explicitly imported by the app |
 
 Start with [installation and setup](/docs/snapline/introduction/01_setup), then
 read [core concepts](/docs/snapline/guides/01_core_concepts).

@@ -21,6 +21,7 @@
   let inlineOpen = $state(false);
   let inlineSummary = $state<HTMLElement>();
 
+  /** Closes the compact outline after navigation and returns focus to its disclosure. */
   function handleOutlineLinkClick() {
     if (variant !== "inline") return;
 
@@ -159,8 +160,9 @@
     a {
       display: block;
       padding: var(--size-8) 0;
-      color: var(--color-text-subtle);
-      font-size: 0.87rem;
+      color: #333;
+      font-family: var(--font-label);
+      font-size: 12px;
       font-weight: 400;
       line-height: 1.35;
       text-decoration: none;
@@ -170,11 +172,12 @@
       &:hover,
       &:focus-visible,
       &[aria-current="location"] {
-        color: var(--color-action);
+        color: #000;
       }
 
       &[aria-current="location"] {
-        font-weight: 600;
+        text-decoration: underline;
+        text-underline-offset: 4px;
       }
     }
   }
@@ -194,13 +197,12 @@
     display: none;
     max-height: calc(100vh - var(--size-64));
     overflow-y: auto;
-    padding: var(--size-8) 0 var(--size-24) var(--size-20);
-    border-left: 1px solid
-      color-mix(in srgb, var(--color-background-dark) 18%, transparent);
+    padding: 0 0 24px;
     scrollbar-width: thin;
 
     .outline-title {
-      margin: 0 0 var(--size-12);
+      margin: 0 0 16px;
+      font-size: 12px;
     }
   }
 
@@ -212,7 +214,7 @@
     margin: var(--size-24) auto 0;
     border: 1px solid
       color-mix(in srgb, var(--color-background-dark) 18%, transparent);
-    border-radius: var(--ui-radius);
+    border-radius: 0;
     background: var(--color-background);
 
     summary {

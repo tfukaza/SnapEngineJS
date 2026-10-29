@@ -11,8 +11,11 @@ sectionOrder: 2
 
 <SnapLineDemo mode="selection" />
 
-`Select` starts a rubber-band gesture on unclaimed background space. Selection
-is reflected in `query(engine).selection()` and on each node through
+`Select` starts a rubber-band gesture on unclaimed background space inside
+its NodeGraph DOM root. Keep the background element and selector inside that
+graph. Under a Camera, put Select in the same transformed layer as the nodes.
+Selection
+is reflected in `graph.selection` and on each node through
 `data-selected`.
 
 SnapLine does not assign meanings to Shift, Control, or any other key. Use
@@ -20,8 +23,10 @@ SnapLine does not assign meanings to Shift, Control, or any other key. Use
 application's input policy into `"replace"`, `"add"`, or `"toggle"`:
 
 ```ts
+import type { SelectionMode } from "@snap-engine/snapline";
+
 const callbacks = {
-  resolveSelectionMode: ({ originalEvent }) =>
+  resolveSelectionMode: ({ originalEvent }: { originalEvent: PointerEvent }): SelectionMode =>
     originalEvent.shiftKey ? "toggle" : "replace",
 };
 ```
@@ -36,11 +41,8 @@ appearance:
 
 ```svelte framework=svelte
 <Node
-  x={node.x}
-  y={node.y}
-  width={node.width}
-  height={node.height}
-  onGeometryCommit={(event) => saveGeometry(event)}
+  id={node.id}
+  initialGeometry={{ x: node.x, y: node.y, width: node.width, height: node.height }}
 >
   <ResizeRegion handle="e" class="resize-e" />
   <ResizeRegion handle="se" class="resize-se" />
@@ -50,11 +52,8 @@ appearance:
 
 ```tsx framework=react
 <Node
-  x={node.x}
-  y={node.y}
-  width={node.width}
-  height={node.height}
-  onGeometryCommit={saveGeometry}
+  id={node.id}
+  initialGeometry={{ x: node.x, y: node.y, width: node.width, height: node.height }}
 >
   <ResizeRegion handle="e" className="resize-e" />
   <ResizeRegion handle="se" className="resize-se" />
@@ -68,12 +67,14 @@ no layout or cursor defaults. A region may contain its own visible control, and
 multiple regions may use the same handle direction.
 
 SnapLine owns live and settled geometry — position and size are visual cues
-that never wait for an application render; changed props still resynchronize
-the object deliberately. Persist final values from the batched
+that never wait for an application render. Initial geometry is one-shot;
+restore later geometry explicitly. Persist final values from the graph-level
 `onGeometryCommit` event: a group or multi-select drag reports every moved
 node in one event (`{ nodes: [{ node, x, y, width, height }] }`), a resize
-reports a single entry.
+reports a single entry. Each entry uses world `x`/`y` and unscaled local
+`width`/`height`; it is not a transformed world-bounds rectangle. Persist
+`node.nodeId` and numeric values rather than serializing the runtime `node`.
 
 Register a specific header or handle with `registerDragHandle()` (Vanilla),
-`useNodeHandle()` (React), or the component’s exposed node object (Svelte) when
+`useNodeHandle()` (React), or a queried NodeState (Svelte) when
 the entire node should not begin a move.

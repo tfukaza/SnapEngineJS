@@ -7,14 +7,21 @@ framework: svelte
 frameworkKey: group
 ---
 
-`Group` accepts `x`, `y`, `width`, `height`, minimum dimensions, resize handle
-configuration, `metadata`, `callbacks`, `groupCallbacks`, `canContain`, and
-`edgePan`.
+`Group` creates and owns a `GroupState`, a specialized `NodeState`. Its header
+is the drag surface. `title` supplies fallback header text; `headerContent`
+provides framework content. Geometry, minimum size, metadata, edge-pan, and node
+callbacks follow `Node`. Both `id` and `initialGeometry` are required; put
+position and dimensions in that geometry object. Group identity is construction-only.
 
-Use `title` for a text header or `headerContent` for a custom snippet. The
-header is the move surface; the group body remains pointer-transparent so
-member nodes receive input.
+Use `groupCallbacks.onMembershipChange` for direct membership deltas and
+`canContain` for containment policy. Put persistence in
+`graph.callbacks.onGeometryCommit`. `ResizeRegion` children opt into resizing.
 
-`onMembershipChange` and `onGeometryCommit` are convenience
-callbacks composed with their callback-object equivalents. `getNodeObject()`
-returns the core group.
+Discover groups through `graph.query.all(GroupState)` and individual runtime
+IDs through `graph.query.get(GroupState, runtimeId)`. There are no object input
+props or component output refs. Unmounting destroys the component's state.
+
+Ordinary nodes use center containment; nested groups require full-bounds
+containment. Each node has one direct parent group. Moving a group carries its
+deduplicated descendant subtree without changing selection. `members`,
+`descendants`, and `parentGroup` expose these relationships on the live state.

@@ -7,42 +7,74 @@ framework: vanilla
 frameworkKey: node
 ---
 
-`NodeMirror` owns a node's position, selection, resize behavior, and
-connectors. Construct it with `new NodeMirror(engine, parent, config)`, assign
-its committed element, then call `hydrate()` and `remeasureDomGeometry()`.
-The Engine and parent must already be active.
+`new NodeState(engine, graph, { id, initialGeometry })` constructs an inert node.
+Assign its committed element, activate it after the graph with `hydrate()`, and
+call `scheduleGeometryWrite()` to queue its initial transform and optional
+authored dimensions, followed by measurement. Detach its element before
+`destroy(false)` when application records are removed.
+The application removes the DOM separately.
 
-`NodeConfig` accepts `id` (stable domain identity — minted when omitted;
-supply it for persistence), `minWidth`, `minHeight`, `metadata`, `callbacks`,
-and `edgePan`.
+Framework `Node` components own one `NodeState` within an explicit graph. Supply a stable `id`,
+use it as the framework collection key, and preserve the component while its
+application record remains. A remount creates a new runtime identity.
 
-`NodeCallbacks` covers drag (`canStartDrag`, `resolveDragPosition`,
-`onDragStart`, `onDrag`), selection (`resolveSelectionMode`,
-`onSelectionChange`), resize (`onSizeChange`), lines
-(`resolveNewLine`, `onLinesChanged`), and the batched `onGeometryCommit` used
-for persistence. `resolveNewLine` seeds serializable payload onto a newly
-dragged line; a connector-level callback may override it.
-
-Geometry payloads use the shared types from `@snap-engine/core/geometry`:
-`resolveDragPosition` returns a `Point`, `NodeGeometry` and `NodeResizeEvent`
-extend `Rect`, and `node.geometrySnapshot()` returns a `Rect`.
-
-## Resize regions
-
-Create a `ResizeRegionMirror(engine, node, handle)` for each application DOM
-region, then assign its `element`. It is a normal `ElementObject` child of the
-node. The DOM owns hover, cursor, placement, thickness, border interaction,
-and visuals; SnapLine owns only the resize gesture and geometry.
-
-| Export | Value |
+| Input | Meaning |
 | --- | --- |
-| `RESIZE_HANDLES` | The eight handles `"n" \| "ne" \| "e" \| "se" \| "s" \| "sw" \| "w" \| "nw"` |
+| `id` | Required persistent node identity, unique within its graph |
+| `initialGeometry` | One-shot world `x`/`y` and optional unscaled `width`/`height` |
+| `minWidth`, `minHeight` | Configured resize floor (default zero for ordinary nodes) |
+| `lockPosition` | Vanilla NodeConfig position lock (default false) |
+| `metadata` | Application-owned metadata |
+| `callbacks` | Node input, selection, resize, and line notifications |
+| `edgePan` | Camera edge-pan during dragging |
 
-## Data attributes
+After activation, initial geometry does not control live geometry. SnapLine
+updates transforms and resize dimensions directly in Engine write stages.
+Framework rerenders must not overwrite those properties. Application collections
+change for structural operations, not for every pointer movement.
 
-Selection state is written to the element as `data-selected="true" | "false"`
-and `data-snapline-state="focus" | "idle"` — style either without extra
-callbacks. Adapters additionally stamp `data-snapline-type="node"`.
+Use graph-level `callbacks.onGeometryCommit` for persistence/history after a
+completed node or group movement. Use the root's geometry capture/restore
+primitives for in-place restoration.
 
-Enumerate nodes with `query(engine).nodes()`; look one
-up by domain id with `query(engine).node(id)`.
+`graph.query.all(NodeState)` discovers active nodes including groups.
+`graph.query.get(NodeState, runtimeId)` uses generated runtime identity;
+`node.nodeId` is the persistent application identity.
+
+`authoredGeometrySnapshot` distinguishes world position from unscaled size;
+`worldBoundsSnapshot` reports measured world-space collision bounds. Geometry
+snapshots do not read DOM. Call `scheduleGeometryUpdate()` when descendant
+content changes connector positions without resizing the node.
+
+Nodes and connectors do not render outgoing lines. Declare Lines explicitly as
+ordinary graph children. Keep SnapLine and SnapSort bound to different elements;
+positioning an entire node through external layout is a separate future feature.
+
+Use `initialGeometry` for fixed inline dimensions. Presentation styles should
+not own the managed transform, position, or inline width/height. For omitted,
+content-driven axes, use content or stylesheet classes; restoring such an axis
+removes the engine's inline size so those layout rules apply again.
+
+## Input policy and runtime geometry
+
+`NodeCallbacks` exposes `canStartDrag`, `resolveDragPosition`,
+`resolveSelectionMode`, `onSelectionChange`, `onDragStart`, `onDrag`,
+`onSizeChange`, and `onLinesChanged`. `onLinesChanged` observes outgoing runtime
+lines, including incomplete gestures; it is not an application-record mutation
+request. Graph render handlers own that request, while `onGeometryCommit`
+observes completed movement/resize.
+
+For a programmatic move of an ordinary engine-positioned node, assign world
+position and schedule the retained transform and incident lines:
+
+```ts
+node.worldTransform = { x: 240, y: 160 };
+node.scheduleTransformAndLines();
+```
+
+Use `graph.restoreGeometry(snapshot)` to replay committed checkpoints.
+`scheduleGeometryUpdate()` is the explicit invalidation for content/layout
+changes requiring fresh node/connector measurement. Geometry update observers
+report invalidation without priming. On lines and tools, `bindGeometryWriter`
+owns one painter and primes it immediately. Consumers must not replace another
+renderer's writer.

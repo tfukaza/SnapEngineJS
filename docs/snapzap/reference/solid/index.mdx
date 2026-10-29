@@ -1,0 +1,23 @@
+---
+title: SolidJS components
+---
+
+# SolidJS components
+
+Import `Camera`, `Background`, `CameraProps`, and `BackgroundProps` from `@snap-engine/snapzap/solid`. Render them beneath `Engine` from `@snap-engine/core/solid`.
+
+`Camera` owns one `CameraControl` and renders a world layer. It accepts `cameraConfig`, `panLock`, `zoomLock`, grouped `wheel`, `pointer`, and `edgePan` options, and the existing flat camera interaction options (`pointerPanLock`, `wheelZoomModifier`, `wheelPan`, `zoomSensitivity`, `wheelPanSensitivity`, `panButton`). Options remain reactive. Startup origin is construction-only; later bounds and capability changes are applied to the existing camera.
+
+`Background` renders the standard dotted camera-following background. Both components accept native Solid div attributes and CSS object `style`. Neither accepts external runtime objects or runtime refs. Use `useSnapEngine()` and `engine.query.get(CameraControl)` to access the active controller.
+
+```tsx
+const [locked, setLocked] = createSignal(false);
+<Engine>
+  <Background style={{ 'background-color': '#fafafa' }} />
+  <Camera panLock={locked()} cameraConfig={{ initialOrigin: 'top-left' }}>
+    <World />
+  </Camera>
+</Engine>
+```
+
+Server rendering produces ordinary markup. Camera startup geometry survives hydration; browser activation and cleanup follow the enclosing Solid owner.

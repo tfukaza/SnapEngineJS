@@ -1,0 +1,130 @@
+---
+title: Collision
+order: 8
+project: snapengine
+projectTitle: SnapEngine Core
+section: develop
+sectionTitle: Develop
+sectionOrder: 2
+---
+
+## Imports
+
+```ts
+import { ElementObject } from "@snap-engine/core";
+import {
+  CollisionEngine,
+  RectCollider,
+  CircleCollider,
+  PointCollider,
+} from "@snap-engine/core/collision";
+```
+
+## Setup
+
+```ts
+const engine = new Engine();
+engine.assignDom(document.getElementById("engine-container")!);
+engine.hydrate();
+engine.setCollisionEngine(new CollisionEngine());
+```
+
+## Basic Usage
+
+```ts
+const player = new ElementObject(engine);
+player.element = document.getElementById("player");
+
+const obstacle = new ElementObject(engine);
+obstacle.element = document.getElementById("obstacle");
+
+const playerCollider = new CircleCollider(engine, player, 0, 0, 25);
+player.addCollider(playerCollider);
+
+const obstacleCollider = new RectCollider(engine, obstacle, 0, 0, 100, 50);
+obstacle.addCollider(obstacleCollider);
+player.hydrate();
+obstacle.hydrate();
+
+playerCollider.event.collider.contactStarted = (self, other) => {
+  console.log("Collision started", self, other);
+};
+
+playerCollider.event.collider.contactEnded = (self, other) => {
+  console.log("Collision ended", self, other);
+};
+
+const hits = engine.collisionEngine.queryPoint(pointerWorldPosition);
+for (const collider of hits) {
+  console.log("Point hit", collider.parent);
+}
+```
+
+## Collider Constructors
+
+```ts
+const rect = new RectCollider(engine, object, -50, -25, 100, 50);
+object.addCollider(rect);
+
+const circle = new CircleCollider(engine, object, 0, 0, 30);
+object.addCollider(circle);
+
+const point = new PointCollider(engine, object, 0, 0);
+object.addCollider(point);
+```
+
+## Collision Events
+
+```ts
+collider.event.collider.contactStarted = (self, other) => {
+  console.log("started", other.parent);
+};
+
+collider.event.collider.contactDetected = (self, other) => {
+  console.log("still colliding");
+};
+
+collider.event.collider.contactEnded = (self, other) => {
+  console.log("ended");
+};
+```
+
+| Event | Description |
+|-------|-------------|
+| `contactStarted` | Called once when two colliders first touch. |
+| `contactDetected` | Called every frame while two colliders overlap. |
+| `contactEnded` | Called once when two colliders stop touching. |
+
+## World Bounds
+
+`collider.worldBoundsSnapshot` returns a `ColliderBounds`: a
+[`Bounds`](/docs/snapengine/develop/geometry) plus `center` and `radius`.
+For every shape, `x`/`y` are the top-left corner and `width`/`height` span
+the bounds, so a circle's bounds are its enclosing square. `center` is the
+rectangle center or the circle/point position.
+
+```ts
+import { rectsIntersect } from "@snap-engine/core/geometry";
+
+const a = colliderA.worldBoundsSnapshot;
+const b = colliderB.worldBoundsSnapshot;
+rectsIntersect(a, b);
+```
+
+## Public API
+
+| API | Description |
+|-----|-------------|
+| `new CollisionEngine()` | Creates a collision manager. |
+| `collisionEngine.addObject(collider)` | Registers a collider. Usually called through `object.addCollider()`. |
+| `collisionEngine.removeObject(id)` | Removes a collider by symbol id. |
+| `collisionEngine.detectCollisions()` | Runs collision detection. |
+| `collisionEngine.queryPoint({ x, y })` | Synchronously returns all current point hits in collider registration order. |
+| `collisionEngine.isIntersecting(a, b)` | Checks two colliders directly. |
+| `new RectCollider(engine, parent, localX, localY, width, height)` | Creates a rectangular collider. |
+| `new CircleCollider(engine, parent, localX, localY, radius)` | Creates a circular collider. |
+| `new PointCollider(engine, parent, localX, localY)` | Creates a point collider. |
+| `collider.worldBoundsSnapshot` | Returns the cached world `ColliderBounds`. |
+| `collider.isCollidingWith(other)` | Checks whether two colliders are currently touching. |
+| `collider.currentCollisions` | Current collision set. |
+| `collider.destroy()` | Removes the collider from its parent and collision engine. |

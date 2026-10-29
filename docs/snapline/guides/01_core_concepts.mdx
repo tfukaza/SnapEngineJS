@@ -5,47 +5,54 @@ sectionTitle: Guides
 sectionOrder: 2
 ---
 
-<script>
-  import SnapLineDemo from "$lib/components/docs/SnapLineDemo.svelte";
-</script>
-
-<SnapLineDemo mode="connections" />
-
 ## Object model
 
-- One SnapEngine supplies input dispatch, scheduling, collision data, and the
-  camera coordinate transform.
-- A `NodeMirror` owns connector objects and mirrors one node record of your
-  graph document.
-- A `ConnectorMirror` describes direction, capacity, metadata, and
-  connection policy.
-- A `LineMirror` joins two connectors and keeps its SVG path attached while
-  either node moves.
+`NodeGraph` owns a scoped GraphController. Nodes and Connectors register their
+runtime state through component lifetime; each Line explicitly declares one
+connection. The application owns its data and renders keyed collections.
 
-Connector `rules` are symmetric limits: `maxIncoming`/`maxOutgoing` accept a
-count, `0` (disables that direction), or the explicit `"unlimited"`. A
-source-only output is `{ maxIncoming: 0 }`; a single-input port is
-`{ maxOutgoing: 0, maxIncoming: 1 }`. Omitted rules default to
-`maxOutgoing: "unlimited"`, `maxIncoming: 1`, `reconnect: true`,
-`allowParallel: false`, and `onFull: "reject"`. `onFull` decides what happens
-when a proposal would exceed `maxIncoming`: `"reject"` refuses it, while
-`"replace-oldest"` evicts the oldest incoming lines to make room — useful for
-single-input ports that should adopt the newest connection. Topology is
-always controlled — lines exist because your document's `LineRecord`s say so,
-and gestures propose changes through `ControlledGraph`'s
-`onLineChangeRequest`; imperative topology methods like `deleteLine` are
-`@internal` and not part of the public API.
+A domain ID persists across records, mounts, and saved documents. Runtime IDs
+identify a particular activated object. Graph-scoped queries use runtime IDs;
+connection declarations use stable connector domain IDs. Different graphs can
+reuse domain IDs without sharing selection or connections.
 
-## Coordinates
+## Coordinates and queues
 
-Persist node positions in world space. Browser pointer positions begin in
-screen space, pass through camera space, and then become world positions.
-Placement callbacks report all three useful representations instead of making
-applications repeat that conversion.
+Node initial geometry uses Engine world positions and optional unscaled local
+sizes. SnapLine owns live transforms, resizing, connector measurements, and line
+painting. Reads and writes use SnapEngine stages. Application collections are
+not updated for every pointer movement.
 
-## Rendering ownership
+The framework owns structural DOM. It creates, removes, and reorders elements
+from keyed collections. The engine writes properties on retained elements.
+Stable keys preserve identity across insertions and reordering; retaining
+unchanged record references avoids unnecessary record churn too.
 
-Core objects never insert, remove, or reparent framework-rendered elements.
-Adapters render collections and dimensions; core updates transforms, SVG
-geometry, and `data-selected`. This rule keeps React and Svelte reconciliation
-authoritative.
+## Connection lifecycle
+
+A new line is inserted with a null target. It keeps its line ID, runtime state,
+and retained component while following the pointer and when connection completes.
+Root render handlers update application collections synchronously. Policies
+reject before mutation. Replacement carries all displaced lines in one accepted
+connection event, so the application applies it atomically.
+
+Applications may edit collections directly without callback echoes. When an
+endpoint disappears but a Line remains declared after the completed commit,
+the graph requests removal. Whole graph teardown is silent.
+
+## Discovery and application logic
+
+`useNodeGraph()` returns the enclosing root in framework code. `graph.query`
+provides typed scoped runtime discovery; `engine.query` can still inspect the
+whole Engine. Both query subscriptions and graph selection subscriptions
+prime immediately and return independent disposers. No runtime states are stored in application records or passed
+through component refs. Compose application behavior into the named render
+handlers and geometry-commit callback.
+
+Font completion and other descendant layout changes can move a connector
+without changing a fixed-size node's bounds. Request geometry invalidation at
+that application boundary; a node ResizeObserver alone cannot detect every
+internal layout change. Call `node.scheduleGeometryUpdate()` or
+`connector.scheduleGeometryUpdate()` to coalesce safe measurement and line writes.
+If external page layout moves the canvas itself, update the Core camera viewport
+bounds in an Engine read stage before converting new screen coordinates.

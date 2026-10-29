@@ -7,38 +7,32 @@ framework: svelte
 frameworkKey: overview
 ---
 
-Wrap components in `Engine` from `@snap-engine/snapzap/svelte`.
+Use Core's Engine and SnapLine's explicit NodeGraph root. Within that root,
+render keyed application collections and graph tools as ordinary children.
 
-| Component   | Important props                                                                                        |
-| ----------- | ------------------------------------------------------------------------------------------------------ |
-| [`Node`](/docs/snapline/reference/svelte/node)      | `id`, `nodeObject`, `x`, `y`, `width`, `height`, resize configuration, callbacks, `onGeometryCommit`, `onSizeChange`, `edgePan`, `metadata`, `className`, `elementProps` |
-| [`Connector`](/docs/snapline/reference/svelte/connector) | `id`, `name`, `rules`, custom-root snippet, `surfaceStrategies`, `colliderRadius`, metadata, callbacks |
-| [`Line`](/docs/snapline/reference/svelte/line)      | `line`, SVG presentation                                                                               |
-| [`Select`](/docs/snapline/reference/svelte/select)    | `callbacks`, `className`                                                                               |
-| [`Group`](/docs/snapline/reference/svelte/group)     | Node geometry plus `title`, `headerContent`, `canContain`, membership callbacks                        |
-| [`Placement`](/docs/snapline/reference/svelte/placement) | `controller`, cancellation options, `preview` snippet                                                  |
-| [`ControlledGraph`](/docs/snapline/reference/svelte/controlled-graph) | `initialGraph`, `initialLineGeometry`, `lineComponent`, `resolveLineComponent`, `onLineChangeRequest`, `onDiagnosticsChanged`                  |
+| Component | Important inputs |
+| --- | --- |
+| [NodeGraph](/docs/snapline/reference/svelte/node-graph) | Named synchronous callbacks and ordinary children |
+| [Node](/docs/snapline/reference/svelte/node) | Required id, one-shot initialGeometry, metadata, input callbacks |
+| [Connector](/docs/snapline/reference/svelte/connector) | Required id/name, rules, custom native root, surface strategies |
+| [Line](/docs/snapline/reference/svelte/line) | Required id/source, nullable target, payload, optional saved geometry |
+| [ResizeRegion](/docs/snapline/guides/02_selection_resize) | Required handle direction and application-styled native hit area |
+| [Select](/docs/snapline/reference/svelte/select) | Selection policy and presentation |
+| [Group](/docs/snapline/reference/svelte/group) | Node geometry, header, containment and membership policy |
+| [Placement](/docs/snapline/reference/svelte/placement) | Application config, cancellation options, preview rendering |
+| [Minimap](/docs/snapline/reference/svelte/minimap) | Explicit padding, theme, host dimensions |
+| [GraphCamera](/docs/snapline/reference/svelte/camera-controls) | Scoped camera command owner; toolbar presentation is separate |
 
-`getNodeObject()` exposes the underlying object from `Node` and `Group`;
-`Connector.object()` exposes its connector; `Select.getSelectObject()`
-exposes its `RectSelectController`. Supplied objects are not destroyed
-when the component unmounts.
+Use useNodeGraph() for the enclosing root and graph.query for scoped typed
+runtime discovery. useSnapEngine() and engine.query remain available for
+Engine-wide integration. Components own their runtime lifetime; application
+records contain no live state references.
 
-Give `Connector` a child snippet to use a custom HTML or SVG input root. Apply
-the supplied action to one element; an SVG path with
-`pointer-events="stroke"` can make a whole node border draggable without a
-headless input route. `LineRecord.payload` stays opaque to the adapter and is
-available to graph-level graph-level custom `lineComponent` renderers through `LineRenderEntry`.
-Custom renderers register `line.bindGeometryWriter(...)` on mount and mutate
-retained SVG, Canvas, or graphics refs directly.
+React collection keys and Svelte keyed each blocks use persistent domain IDs,
+including dynamic connectors. Do not generate keys while rendering. Preserve
+unchanged records and renderer component types; the engine updates retained
+geometry properties rather than rebuilding framework collections per frame.
 
-Connector callbacks, metadata, policy, surface strategies, collider radius,
-and edge-pan behavior are reactive. `name` and `connectorObject` are
-construction-time identities.
-
-Changed geometry props resynchronize the object deliberately. During a live
-pointer gesture core writes retained element geometry directly; the batched
-`onGeometryCommit` reports final values for application persistence.
-
-Runtime object refs are null before browser attachment. `ControlledGraph` wraps
-the graph content and owns its line layer; optional saved geometry seeds SSR.
+Custom connectors use native HTML/SVG roots. Custom line wrappers declare a
+Line primitive and may provide retained geometry writers. Presentation remains
+[application-owned](/docs/snapline/reference/styling).

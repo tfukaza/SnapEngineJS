@@ -37,7 +37,6 @@ export const GET: RequestHandler = () => {
     `- [Home](${absoluteUrl("/")}): product family overview and shared-engine explanation.`,
     `- [About](${absoluteUrl("/about")}): why SnapEngine exists.`,
     `- [SnapSort](${absoluteUrl("/snapsort")}): drag-and-drop primitives powered by SnapEngine Core.`,
-    `- [SnapSort examples](${absoluteUrl("/docs/snapsort/examples")}): focused recipes and complete interactive interfaces.`,
   );
 
   return new Response(`${lines.join("\n")}\n`, {

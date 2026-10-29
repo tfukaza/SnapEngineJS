@@ -1,0 +1,258 @@
+---
+title: Input System
+order: 7
+project: snapengine
+projectTitle: SnapEngine Core
+section: develop
+sectionTitle: Develop
+sectionOrder: 2
+---
+
+## Basic input and optional gestures
+
+Core tracks native mouse, touch, and pen pointers, keyboard input, and wheel
+input. Drag, pinch, and swipe recognition is opt-in:
+
+```ts
+import { drag, pinch, swipe } from "@snap-engine/core/gestures";
+
+// Install after engine hydration, before the assets that acquire these gestures.
+const releaseGestures = engine.input.use(
+  drag(),
+  pinch(),
+  swipe({ fingers: [1, 3] }),
+);
+
+// Dispose this registration when its owner no longer needs recognition.
+releaseGestures();
+```
+
+Identical registrations share one recognizer. Each disposer releases only its
+registration; the last disposer cancels active derived gestures once without
+ending raw pointer streams. Conflicting configurations throw before installing
+anything. Assigning a callback does not install recognition. A recognizer added
+while input is held waits for a fresh contact group.
+
+SnapSort and SnapLine acquire drag automatically.
+Assets use `engine.input.acquire(...)`, which shares an existing application's
+configuration or installs the supplied defaults. Install custom settings with
+`use(...)` before assets acquire their defaults; a later conflicting `use(...)`
+throws. Asset teardown releases only the asset's registration.
+
+`drag({ threshold: 3, maxSimultaneousDrags: Infinity })` controls screen-pixel
+activation distance and concurrency. A limit of zero also means unlimited;
+exceeding a finite limit cancels the oldest active pointer.
+
+## Object-Level Events
+
+```ts
+import { ElementObject } from "@snap-engine/core";
+
+const object = new ElementObject(engine);
+object.element = myElement;
+object.hydrate();
+
+object.event.input.pointerDown = (props) => {
+  console.log(props.position.x, props.position.y);
+};
+
+object.event.input.pointerMove = (props) => {
+  console.log(props.position.camera.x, props.position.camera.y);
+};
+
+object.event.input.pointerUp = (props) => {
+  console.log(props.position.screen.x, props.position.screen.y);
+  console.log(props.canceled);
+};
+
+object.event.input.mouseWheel = (props) => {
+  console.log(props.delta);
+};
+```
+
+## Keyboard Events
+
+```ts
+object.event.input.keyDown = ({ event, focusedObject }) => {
+  console.log(event.key);
+  console.log(focusedObject);
+};
+```
+
+`focusedObject` is the nearest registered `ElementObject` in the focused
+element's composed event path. Input aliases resolve to their owning object, so
+a focused handle can deliver its Item directly. The same originating object is
+provided when the event bubbles through engine-object parents. It is `null` for
+a key event inside the engine that has no registered object owner.
+
+Call `event.preventDefault()` when an application handles a key whose browser
+behavior should be suppressed.
+
+## Global Events
+
+`object.event.input` handles targeted input. Both `object.event.global` and
+`engine.event.global` observe input across their engine:
+
+```ts
+engine.event.global.pointerDown = handlePointerDown;
+engine.event.global.drag = handleDrag;
+```
+
+An engine callback runs before the object-owned global subscriptions. Reassigning
+a callback replaces it; assigning `null` removes it. Callbacks stay scoped to
+one engine. `engine.input` owns input operations and configuration.
+
+
+```ts
+object.event.global.pointerMove = (props) => {
+  console.log(props.position.x, props.position.y);
+};
+
+object.event.global.mouseWheel = (props) => {
+  console.log(props.delta);
+};
+```
+
+Every `position` is a `PointerPosition`: `x`/`y` are world coordinates,
+`camera` is the point relative to the camera container, and `screen` is the
+viewport (client) point. A drag `delta` has the same shape.
+
+## Drag Gestures
+
+```ts
+object.event.input.dragStart = (props) => {
+  console.log(props.start.x, props.start.y);
+};
+
+object.event.input.drag = (props) => {
+  console.log(props.position.x, props.position.y);
+  console.log(props.delta.x, props.delta.y);
+};
+
+object.event.input.dragEnd = (props) => {
+  console.log(props.end.x, props.end.y);
+  console.log(props.event.target, props.canceled);
+};
+```
+
+### Gesture handoff
+
+Only active derived gestures expose handoff: `dragStart`, `drag`,
+`pinchStart`, and `pinch`. The destination may be a connected
+`ElementObject` or its engine object ID.
+
+```ts
+handle.event.input.dragStart = (props) => {
+  props.handoffTo(draggable);
+};
+```
+
+Drag handoff transfers native pointer capture and changes targeted delivery
+for later drag events. It does not emit cancellation to the previous owner and
+does not turn global subscriptions into owner callbacks. Invalid, destroyed,
+cross-engine, headless, or disconnected destinations throw synchronously.
+Pinch handoff moves only `pinch`/`pinchEnd` delivery; each finger's native
+capture and pointer/drag delivery remain with its origin.
+
+Drag acquires native capture at its movement threshold; pinch acquires it when
+the second touch arrives. Three-finger swipe tracking also captures its contacts.
+A single `pointerDown` leaves nested controls' normal click targeting intact.
+Capture is shared across recognition scopes, so cancelling a global gesture does
+not release capture still required by an object gesture.
+
+Constructed `PointerEvent` objects are always untrusted and cannot create a
+browser-owned active pointer. If native `setPointerCapture()` rejects such an
+event with `NotFoundError`, SnapEngine retains logical capture internally so
+the synthetic pointer stream continues to route to its gesture owner until
+`pointerup` or `pointercancel`. This fallback does not make the event trusted.
+Trusted pointer events and every other capture failure keep the normal native
+capture and error-reporting behavior.
+
+`handoffTo` is intentionally absent from `pointerDown`, `pointerMove`,
+`pointerUp`, `dragEnd`, and `pinchEnd`.
+
+## Pinch Gestures
+
+```ts
+object.event.input.pinchStart = (props) => {
+  console.log(props.start.distance);
+  console.log(props.start.pointerPositions);
+};
+
+object.event.input.pinch = (props) => {
+  const scale = props.current.distance / props.start.distance;
+  console.log(scale);
+};
+
+object.event.input.pinchEnd = (props) => {
+  console.log(props.end.pointerPositions);
+  console.log(props.canceled);
+};
+```
+
+## Multi-touch grouping and swipe
+
+Object gestures require all contacts to start at the same resolved input object.
+They can bubble through that object's parents. Global recognition independently
+groups unclaimed touches across starting objects in the same engine.
+
+A second touch cancels single-touch drag recognition and starts pinch when
+installed. A third cancels pinch and starts three-finger swipe tracking when
+installed. Higher contact counts suppress lower-count gestures even when the
+corresponding recognizer is absent. These transitions cancel only derived
+gestures; raw pointers continue. After the first release, lower-count gestures do
+not restart until every contact in the group has lifted.
+
+```ts
+engine.event.global.swipe = ({ fingers, direction, start, end, duration }) => {
+  // direction: "left", "right", "up", or "down".
+  // start/end are centroid PointerPositions; duration is milliseconds.
+  if (fingers === 3) switchWorkspace(direction);
+};
+```
+
+`swipe({ fingers: [1, 3], minDistance: 50, maxDuration: 500, joinWindow: 150 })`
+recognizes successful releases. Every contact must travel at least `minDistance`
+CSS screen pixels in the same dominant-axis direction, and every contact must
+join within `joinWindow` milliseconds of the first. Total duration, including
+all releases, must not exceed `maxDuration`. Boundaries are inclusive. All fingers
+must release successfully before swipe fires; cancellation or an extra fourth
+contact invalidates the group. Single-finger swipe can fire after `dragEnd`.
+Mouse and pen can drag but never form pinch or swipe gestures.
+
+## Targeted bubbling and global fan-out
+
+Targeted handlers run on a snapshot of the original owner-to-parent path,
+leaf first. A handler failure is isolated, so later ancestors and global
+listeners still run. There is no propagation-stop API.
+
+Global listeners run after targeted delivery. Claiming a pointer suppresses
+non-terminal global raw delivery and excludes that contact from global
+recognition. Claiming during an active global gesture cancels it immediately;
+releasing the claim does not restart that group. Raw terminal events still fan
+out so already-engaged listeners can clean up. Targeted recognition continues.
+
+## Event Position
+
+| Property             | Description                                   |
+| -------------------- | --------------------------------------------- |
+| `screen.x`, `screen.y` | Browser viewport coordinates.                 |
+| `camera.x`, `camera.y` | Coordinates relative to the engine container. |
+| `x`, `y`             | World coordinates after camera conversion.    |
+
+## Event Names
+
+| Event         | Scope             |
+| ------------- | ----------------- |
+| `keyDown`     | Object and global |
+| `pointerDown` | Object and global |
+| `pointerMove` | Object and global |
+| `pointerUp`   | Object and global |
+| `mouseWheel`  | Object and global |
+| `dragStart`   | Object and global |
+| `drag`        | Object and global |
+| `dragEnd`     | Object and global |
+| `pinchStart`  | Object and global |
+| `pinch`       | Object and global |
+| `pinchEnd`    | Object and global |
+| `swipe`       | Object and global |

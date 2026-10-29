@@ -7,38 +7,73 @@ framework: svelte
 frameworkKey: node
 ---
 
-`Node` renders a draggable node element and owns (or adopts) a core
-`NodeMirror`.
+`Node` owns one `NodeState` within an explicit graph. Supply a stable `id`,
+use it as the framework collection key, and preserve the component while its
+application record remains. A remount creates a new runtime identity. `id` is construction-only; remount
+with a new key to change it.
 
-| Prop | Meaning |
+| Input | Meaning |
 | --- | --- |
-| `id` | Stable domain identity; minted when omitted — supply it for persistence |
-| `nodeObject` | Adopt an existing `NodeMirror` instead of creating one |
-| `x`, `y`, `width`, `height` | World geometry; changed props resynchronize the object |
-| `minWidth`, `minHeight` | Resize floor |
-| `metadata` | `SnapLineMetadata` attached to the node |
-| `callbacks` | `NodeCallbacks` object (drag, selection, resize, lines, and `resolveNewLine` payload seeding) |
-| `onGeometryCommit` | Convenience callback; batched final geometry for persistence |
-| `onSizeChange` | Convenience callback for resize events |
-| `edgePan` | Pan the camera when dragging near the viewport edge (default `true`) |
-| `className` | Class for the outer node element |
-| `elementProps` | Framework-native attributes and events for the outer node element |
-| `children` | Node content; `Connector` children register against this node |
+| `id` | Required persistent node identity, unique within its graph |
+| `initialGeometry` | Required one-shot world `x`/`y` and optional unscaled `width`/`height` |
+| `minWidth`, `minHeight` | Configured resize floor (default zero for ordinary nodes) |
+| `metadata` | Application-owned metadata |
+| `callbacks` | Node input, selection, resize, and line notifications |
+| `edgePan` | Camera edge-pan during dragging |
+| `className`, `elementProps` | Host class plus native attributes/events; presentation CSS goes in `elementProps.style` |
 
-`getNodeObject()` returns the underlying `NodeMirror`. A supplied `nodeObject`
-is not destroyed on unmount.
+After activation, initial geometry does not control live geometry. SnapLine
+updates transforms and resize dimensions directly in Engine write stages.
+Framework rerenders must not overwrite those properties. Application collections
+change for structural operations, not for every pointer movement.
 
-Resizing is opt-in by composition: render a `ResizeRegion` descendant for
-each direction you support. The region is the real DOM hit area; position,
-dimensions, cursor, visuals, and native hover events are application-owned.
+Use graph-level `callbacks.onGeometryCommit` for persistence/history after a
+completed node or group movement. Use the root's geometry capture/restore
+primitives for in-place restoration.
 
-Convenience callbacks compose with their `callbacks`-object equivalents rather
-than replacing them. During a live pointer gesture, core writes retained
-element geometry directly; the batched `onGeometryCommit` reports final
-values for application persistence.
+`graph.query.all(NodeState)` discovers active nodes including groups.
+`graph.query.get(NodeState, runtimeId)` uses generated runtime identity;
+`node.nodeId` is the persistent application identity.
 
-The rendered element carries `data-snapline-type="node"` and
-`data-selected` / `data-snapline-state="focus" | "idle"` for styling.
+`authoredGeometrySnapshot` distinguishes world position from unscaled size;
+`worldBoundsSnapshot` reports measured world-space collision bounds. Geometry
+snapshots do not read DOM. Call `scheduleGeometryUpdate()` when descendant
+content changes connector positions without resizing the node.
 
-Line rendering belongs to the surrounding `ControlledGraph`. Node geometry is
-seeded in server HTML; its runtime ref is null until client attachment.
+Nodes and connectors do not render outgoing lines. Declare Lines explicitly as
+ordinary graph children. Keep SnapLine and SnapSort bound to different elements;
+positioning an entire node through external layout is a separate future feature.
+
+Font completion and other descendant layout changes can move a connector
+without changing a fixed-size node's bounds. Request geometry invalidation at
+that application boundary; a node ResizeObserver alone cannot detect every
+internal layout change. The request coalesces safe measurement and line writes.
+
+Use `initialGeometry` for fixed inline dimensions. Presentation styles should
+not own the managed transform, position, or inline width/height. For omitted,
+content-driven axes, use content or stylesheet classes; restoring such an axis
+removes the engine's inline size so those layout rules apply again.
+
+## Input policy and runtime geometry
+
+`NodeCallbacks` exposes `canStartDrag`, `resolveDragPosition`,
+`resolveSelectionMode`, `onSelectionChange`, `onDragStart`, `onDrag`,
+`onSizeChange`, and `onLinesChanged`. `onLinesChanged` observes outgoing runtime
+lines, including incomplete gestures; it is not an application-record mutation
+request. Graph render handlers own that request, while `onGeometryCommit`
+observes completed movement/resize.
+
+For a programmatic move of an ordinary engine-positioned node, assign world
+position and schedule the retained transform and incident lines:
+
+```ts
+node.worldTransform = { x: 240, y: 160 };
+node.scheduleTransformAndLines();
+```
+
+Use `graph.restoreGeometry(snapshot)` to replay committed checkpoints.
+`scheduleGeometryUpdate()` is the explicit invalidation for content/layout
+changes requiring fresh node/connector measurement. Geometry update observers
+report invalidation without priming. On lines and tools, `bindGeometryWriter`
+owns one painter and primes it immediately. Consumers must not replace another
+renderer's writer.

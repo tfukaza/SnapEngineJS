@@ -1,0 +1,50 @@
+---
+title: Minimap
+order: 9
+framework: svelte
+frameworkKey: minimap
+---
+
+Render `Minimap` inside its `NodeGraph`, as an untransformed sibling of
+SnapZap's `Camera`. It observes nodes in that graph only. The graph's nodes
+remain inside the camera layer; the overlay canvas stays outside it.
+
+```svelte
+<script lang="ts">
+  import { Engine } from "@snap-engine/core/svelte";
+  import { Camera } from "@snap-engine/snapzap/svelte";
+  import { Minimap, Node, NodeGraph } from "@snap-engine/snapline/svelte";
+  import type { MinimapTheme } from "@snap-engine/snapline";
+
+  const theme: MinimapTheme = {
+    background: "#fff", nodeFill: "#2563eb", groupStroke: "#16a34a",
+    viewportStroke: "#dc2626", strokeWidth: 2,
+  };
+</script>
+
+<Engine style="width:800px;height:550px">
+  <NodeGraph>
+    <Camera cameraConfig={{ initialOrigin: "top-left" }}>
+      <Node
+        id="example"
+        initialGeometry={{ x: 100, y: 100, width: 180, height: 80 }}
+        elementProps={{ style: "background:#eee;padding:12px;box-sizing:border-box" }}
+      >Example</Node>
+    </Camera>
+    <Minimap padding={10} {theme}
+      style="position:absolute;right:12px;bottom:12px;width:220px;height:140px" />
+  </NodeGraph>
+</Engine>
+```
+
+`padding` and `theme` are required. `id`, `className`, and `style` describe the
+canvas host. Discover the active controller through
+`graph.query.get(MinimapController)` in a descendant component using
+`useNodeGraph()`. Multiple controllers require a generated runtime ID.
+
+The component owns host measurement, device-pixel-ratio updates, and cleanup.
+Server rendering produces inert canvas markup; geometry painting does not
+trigger framework renders. The canvas is decorative and does not intercept input.
+
+See the [minimap contract](/docs/snapline/reference/vanilla/minimap) for stable
+node-bound fitting, gesture freezing, custom painters, and empty-state behavior.

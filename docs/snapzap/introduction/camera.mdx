@@ -1,0 +1,204 @@
+---
+title: Camera
+order: 1
+project: snapzap
+projectTitle: SnapZap
+section: introduction
+sectionTitle: Introduction
+sectionOrder: 1
+---
+
+SnapZap's `CameraControl` adds zoom and pan interactions to an engine. It owns
+wheel, pointer, and pinch behavior, including locks and input sensitivity.
+The underlying [Core camera](/docs/snapengine/develop/camera) owns view state,
+bounds, and coordinate conversions.
+
+## Installation
+
+Install Core and SnapZap together:
+
+```sh
+bun add @snap-engine/core @snap-engine/snapzap
+```
+
+Use the root package for Vanilla, or the `/svelte` and `/react` subpaths for
+framework components. Engine components and `useSnapEngine` come from Core's
+matching framework subpath.
+
+## Setup
+
+The engine container is the viewport. The Camera layer inside it contains the
+world content that moves and scales. Give the viewport a size, position it
+relatively, and hide overflow.
+
+```svelte framework=svelte
+<script>
+  import { Engine } from "@snap-engine/core/svelte";
+  import { Camera, Background } from "@snap-engine/snapzap/svelte";
+</script>
+
+<Engine style="position: relative; height: 400px; overflow: hidden;">
+  <Camera
+    cameraConfig={{ initialOrigin: "center", zoomBounds: { min: 0.2, max: 4 } }}
+    wheel={{ action: "pan" }}
+    pointer={{ panButton: "middle" }}
+  >
+    <Background />
+    <div>World content</div>
+  </Camera>
+</Engine>
+```
+
+```tsx framework=react
+import { Engine } from "@snap-engine/core/react";
+import { Camera, Background } from "@snap-engine/snapzap/react";
+
+export function Canvas() {
+  return (
+    <Engine style={{ position: "relative", height: 400, overflow: "hidden" }}>
+      <Camera
+        cameraConfig={{ initialOrigin: "center", zoomBounds: { min: 0.2, max: 4 } }}
+        wheel={{ action: "pan" }}
+        pointer={{ panButton: "middle" }}
+      >
+        <Background />
+        <div>World content</div>
+      </Camera>
+    </Engine>
+  );
+}
+```
+
+```html framework=vanilla
+<div id="viewport" style="position: relative; height: 400px; overflow: hidden;">
+  <div id="world">World content</div>
+</div>
+```
+
+```ts framework=vanilla
+import { Engine } from "@snap-engine/core";
+import { CameraControl } from "@snap-engine/snapzap";
+
+const engine = new Engine();
+engine.assignDom(document.getElementById("viewport")!);
+engine.hydrate();
+
+const control = new CameraControl(engine, {
+  camera: { initialOrigin: "center", zoomBounds: { min: 0.2, max: 4 } },
+  wheel: { action: "pan" },
+  pointer: { panButton: "middle" },
+});
+control.assignDom(document.getElementById("world")!);
+control.hydrate();
+```
+
+Only one controller can be active per engine. Constructors are inert; Vanilla
+consumers assign the element and hydrate after the engine is ready. The
+controller acquires pinch recognition automatically.
+
+Framework Camera and Background components own their runtime objects and
+manage activation and cleanup. They render content during SSR. A centered
+`initialOrigin` is reflected in server HTML and consumed once a nonzero
+viewport is measured; later resizes do not reset it. Use `ssr={false}` on Engine
+for a client-only subtree.
+
+## Input options
+
+Camera components accept these options as props. Vanilla passes them to the
+`CameraControl` constructor or replaces `control.config`.
+
+| Option | Behavior |
+|--------|----------|
+| `zoomLock` | Disables wheel, pinch, and `zoomBy` zoom changes. Defaults to `false`. |
+| `panLock` | Disables pointer, wheel, edge-pan, and pinch translation. Zoom can still compensate position to keep its anchor fixed. Defaults to `false`. |
+| `wheel.action` | `"zoom"` (default) or `"pan"`. In pan mode, unmodified scrolling pans; Ctrl/Meta scrolling zooms. |
+| `wheel.zoomModifier` | `"none"` (default) or `"ctrlOrMeta"`. Required modifiers leave unmodified wheel zoom available for ordinary page scrolling. |
+| `wheel.zoomSensitivity` | Wheel zoom multiplier. Defaults to `1`. |
+| `wheel.panSensitivity` | Wheel pan multiplier in screen pixels. Defaults to `1`. |
+| `wheel.pinchZoomGain` | Extra zoom multiplier for trackpad pinch reported as Ctrl-wheel. Defaults to `10`. |
+| `pointer.panButton` | `"left"` (default), `"middle"`, or `"both"`. |
+| `pointer.panLock` | `true` disables single-pointer pan; `"touch"` disables it only for touch pointers. Pinch remains available. |
+
+Camera state options such as `initialOrigin`, `zoomBounds`, `panBounds`,
+`contentBounds`, `enablePan`, and `enableZoom` go in `cameraConfig` for framework
+components or `config.camera` for Vanilla. Camera capabilities and bounds also
+constrain controller gestures.
+
+```ts framework=vanilla
+control.config = {
+  ...control.config,
+  zoomLock: true,
+  pointer: { panButton: "middle", panLock: "touch" },
+};
+control.setCameraConfig({ zoomBounds: { min: 0.5, max: 3 } });
+```
+
+## Programmatic controls
+
+```ts
+control.view = { center: { x: 100, y: 200 }, zoom: 2 };
+const view = control.view;
+
+control.zoomBy(0.1);
+control.zoomBy(-0.1);
+control.zoomBy(0.1, 200, 150);
+
+control.setCameraPosition(0, 0);
+control.setCameraCenterPosition(100, 100);
+const center = control.getCameraCenterPosition();
+```
+
+`view` uses a world-space center and absolute zoom; its getter is `null` before
+first activation. Assignment honors both locks and Core bounds. `zoomBy` uses
+an additive zoom increment and an optional camera-space anchor, defaulting to
+the viewport center. Position methods use world coordinates and explicitly
+reposition the view even when the controller's pan lock is set.
+
+Use controller methods for a painted camera layer. Camera state and its DOM
+transform commit together: requests during a read stage wait for a write stage.
+`subscribeConfig(listener)` observes effective controller configuration changes
+and returns an unsubscribe function. Replace `config` rather than mutating
+nested options in place.
+
+## Finding the controller
+
+Framework components do not expose runtime refs or accept externally created
+controllers. Obtain the engine with `useSnapEngine()` inside an Engine descendant,
+then query the controller once Camera has activated:
+
+```ts
+import { CameraControl } from "@snap-engine/snapzap";
+
+const control = engine.query.get(CameraControl);
+if (control) {
+  control.view = { center: { x: 0, y: 0 }, zoom: 1 };
+}
+```
+
+For lifecycle observation, `engine.query.subscribe(CameraControl, listener)`
+reports active controller membership. Graph-aware fit and smooth camera commands
+belong to [SnapLine camera controls](/docs/snapline/reference/vanilla/camera-controls).
+
+## Edge panning
+
+Drag systems can request edge panning while a pointer approaches the viewport
+boundary. Enable it with the `edgePan` prop or controller option:
+
+```ts
+const edgePan = { enabled: true, edgeDistance: 48, maxSpeed: 600 };
+```
+
+`edgeDistance` uses screen pixels; `maxSpeed` uses screen pixels per second.
+Drag owners call `startEdgePan(pointerId, position, onFrame)`,
+`updateEdgePan(pointerId, position)`, and `stopEdgePan(pointerId)` with a Core
+`PointerPosition`. The frame callback receives the pointer converted through
+the updated camera, keeping dragged content anchored while the pointer is still.
+Panning stops when the controller deactivates.
+
+## Cleanup
+
+Vanilla consumers call `control.dehydrate()` to release input, stop gestures and
+edge panning, and restore the previous engine camera. The controller can later
+be hydrated again. Call `control.destroy(false)` to dispose it permanently while
+retaining its DOM, then `engine.destroy()` when disposing the engine. Framework
+components perform their own cleanup when unmounted.

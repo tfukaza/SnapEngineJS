@@ -1,0 +1,156 @@
+---
+title: NodeGraph API
+order: 8
+sectionTitle: Reference
+sectionOrder: 3
+framework: svelte
+frameworkKey: node-graph
+---
+
+`NodeGraph` establishes an explicit graph scope under Core's `Engine`. Render
+nodes, connectors, lines, and tools as ordinary children; the root accepts a
+`callbacks` dictionary and native div attributes. It does not accept a graph
+document, a lines collection, or a renderer factory.
+
+## Composition and identity
+
+Supply persistent `id` values on Node, Group, Connector, and Line. IDs are
+construction-only. Nodes and Groups share one ID namespace; Connectors share
+another across all nodes, and Lines have a third. IDs must be unique within
+each namespace in this graph. They are opaque strings, not encoded paths.
+
+Render application collections with persistent keys: React uses
+`key={record.id}` on the outermost returned component; Svelte uses
+`{#each records as record (record.id)}`. A component's `id` is required
+separately from React's key. Connector collections need stable keys too.
+Preserve unaffected record references and renderer component types; never use
+array indexes or IDs generated during rendering. Pointer movement updates
+retained geometry without rebuilding application collections.
+
+Use `useNodeGraph()` from `@snap-engine/snapline/svelte` in a component
+rendered below the root. It returns the enclosing `GraphController`. A component
+that returns NodeGraph cannot consume that same provider before rendering its
+children. Framework components own runtime activation and teardown; do not pass
+runtime object inputs or component output refs.
+
+See [setup](/docs/snapline/introduction/01_setup) for a complete first graph.
+
+## Callbacks and acknowledgment
+
+`NodeGraphCallbacks` separates policy from structural rendering:
+
+| Callback | Input and result |
+| --- | --- |
+| `createLineId` | `NewLineEvent` with `connector` and `node`; return a stable nonempty line ID, once per new gesture after the drag threshold |
+| `canConnect` | `GraphConnectionProposal`; return `false` to reject before mutation, rechecked at final drop |
+| `onLineInsert` | `LineInsertEvent`; synchronously declare a record with `lineId`, `fromConnectorId`, and a null target |
+| `onLineConnect` | `LineConnectEvent`; synchronously apply `nextEndpoints` to that ID and remove all `displacedLines` |
+| `onLineRemove` | `LineRemoveEvent`; synchronously remove every record in `lines` |
+| `onGeometryCommit` | `GeometryChangeEvent` with `nodes`; observe one completed move/resize operation, including all carried/selected nodes |
+| `onDiagnosticsChanged` | Readonly `ReconciliationError[]`; observe derived reconciliation diagnostics |
+
+Only the three render handlers run inside an adapter structural commit. They
+return `void` and acknowledge the request by changing declarations before that
+commit returns. Promises, missing required handlers, and unchanged declarations
+are contract errors. Reject through policy before mutation; a render callback
+cannot veto an accepted operation. New-line gestures require `createLineId`
+and all three render handlers. Reconnection requires connect/remove handlers.
+
+`LineConnectEvent` carries `graph`, `line`, `lineId`, nullable
+`previousEndpoints`, `nextEndpoints`, and readonly `displacedLines` records.
+`GraphConnectionProposal` adds `source`, `target`, and `phase` (`"candidate"`
+or `"drop"`). Both endpoint objects and `line` are runtime references for
+immediate application logic, not data to serialize.
+
+`LineInsertEvent` carries `graph`, `line`, `lineId`, `fromConnectorId`, and
+`source`. `LineRemoveEvent` carries `graph`, `lines`, and `reason`: `"cancel"`,
+`"failed-drop"`, or `"endpoint-removed"`. A removal batch may contain several
+records. Set application payloads during insertion.
+
+`applyLineConnect(lines, event)` and `applyLineRemove(lines, event)` are optional
+immutable helpers. They preserve custom fields, unaffected record references,
+and the original array on a no-op. Insertion stays explicit because the
+application creates the record and its payload. Compose other application
+logic into these handlers; keep React state updater functions pure.
+
+## Line lifecycle
+
+A new incomplete line and its accepted connection retain the same ID, runtime
+LineState, keyed component, and DOM. A replacement produces one connect event
+with all displacements; it does not emit a second removal event for those lines.
+
+A failed pointer release removes either a new incomplete line or the existing
+reconnecting line. Escape/cancellation restores an existing connection without
+a topology callback, or removes a new incomplete declaration.
+
+After a completed commit, a remaining Line whose non-null endpoint disappeared
+requests removal through `onLineRemove`. Same-commit endpoint remounts survive.
+Removing the Line itself or tearing down the whole graph emits no removal
+request. Ordinary application edits reconcile without echoing render callbacks.
+
+## Runtime discovery and observation
+
+The root is a `GraphController` with the following public integration surface:
+
+| Member | Contract |
+| --- | --- |
+| `query.all(Type)` | Readonly active objects in this graph, including subclasses |
+| `query.get(Type, runtimeId?)` | One active object; omit the ID only when the type is unambiguous |
+| `query.subscribe(Type, listener)` | Immediately primes a readonly object list, then reports membership changes; returns a disposer |
+| `selection` | Readonly active selected nodes |
+| `subscribeSelection(listener)` | Immediately primes current selection and observes later membership changes; returns a disposer |
+| `connectedLines` | Committed connected LineStates, excluding new incomplete lines |
+| `diagnostics` | Reconciliation errors for duplicate IDs, capacity, or rejected connections |
+| `callbacks` | Callback dictionary; assigning a new dictionary replaces it |
+| `commit(change)` | Apply related collection/declaration changes synchronously through the adapter |
+| `captureGeometry()` | Copied committed representation checkpoint |
+| `restoreGeometry(snapshot)` | Restore node geometry in place through a commit |
+
+Queries use generated runtime IDs. Persistent `node.nodeId`,
+`connector.connectorId`, and `line.lineId` are separate application identities.
+Different graphs may reuse domain IDs. An ambiguous `get(Type)` throws during
+development and returns null in production; `query.diagnostics` reports that
+query ambiguity separately from the graph's reconciliation diagnostics.
+
+`engine.query` remains available for Engine-wide discovery, including
+`engine.query.get(GraphController, runtimeId)`.
+
+## Geometry checkpoints and history
+
+`graph.captureGeometry()` returns `GraphGeometrySnapshot`:
+
+- `nodes`: `{ nodeId, geometry: { x, y, width?, height? } }` entries, including groups.
+- `lines`: valid `SavedLineGeometry` entries with `lineId`, endpoint IDs, and
+  world-space `start`/`end` anchors.
+
+During a gesture it captures committed geometry, excluding incomplete lines,
+pointer previews, and runtime references. Application records, payloads,
+selection, camera state, and history stacks are separate application data.
+Copy/serialize your own records according to their schema alongside this snapshot.
+
+```ts
+graph.commit(() => {
+  replaceApplicationDocument(saved.document);
+  graph.restoreGeometry(saved.geometry);
+});
+```
+
+Here `replaceApplicationDocument` is application code that restores the keyed
+node/connector/line collections synchronously. Keep the root, keys, and renderer
+types stable to retain surviving runtime objects and DOM. Each node ID in the
+checkpoint must resolve after the complete commit. Positions must be finite;
+optional dimensions must be finite and nonnegative. Omitting a dimension releases
+the engine's inline size to content or stylesheet sizing.
+
+Restore cancels active geometry gestures, applies node entries in place, and
+recomputes live anchors and group membership without echoing render or
+geometry-commit callbacks. Saved `lines` are SSR presentation seeds, not replayed
+topology or authoritative live geometry. Pass matching entries to a framework
+Line's `initialGeometry` when rendering a saved document on the server.
+
+Structural commits finish synchronously; measurement and retained property
+painting remain scheduled in Engine stages. A completed commit does not mean
+pixels have already been painted.
+
+Graph roots share their Engine's world coordinates, camera, and failure
+boundary. They do not create independent viewports or failure isolation.

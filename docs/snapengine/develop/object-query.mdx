@@ -1,0 +1,48 @@
+---
+title: Object Queries
+order: 4
+project: snapengine
+projectTitle: SnapEngine Core
+section: develop
+sectionTitle: Develop
+sectionOrder: 2
+---
+
+`engine.query` discovers active runtime objects across Core and asset packages.
+Obtain the engine from `useSnapEngine()` in Svelte or React, or retain the Engine
+you constructed for vanilla usage. Queries never cross engine boundaries.
+
+```ts
+const nodes = engine.query.all(NodeState);
+const node = engine.query.get(NodeState, runtimeId);
+const stop = engine.query.subscribe(NodeState, nodes => {
+  // Current membership immediately, then completed activation/removal changes.
+});
+```
+
+Type matching includes subclasses. `get(Type)` returns the unique active
+instance or null; ambiguity throws in development and returns null with a
+`query.diagnostics` entry in production. Use an existing generated runtime ID
+when disambiguating. Developers do not need to name every object.
+
+Every CoreObject has a readonly generated `id`. It remains stable across
+explicit deactivation/reactivation, but component remounting creates a new
+object and ID. Optional node/connector/line domain IDs identify persistent
+application records instead. A domain ID is not a runtime lookup ID.
+
+Construction and SSR do not publish membership. Objects appear only after
+their complete ownership chain activates successfully and disappear before
+teardown callbacks. Collection results are frozen membership snapshots; their
+objects remain live. Membership subscriptions coalesce after lifecycle changes,
+do not fire for geometry, and return an idempotent unsubscribe function.
+
+Custom CoreObject/BaseObject subclasses inherit identity, lifecycle registration,
+and discovery. Do not construct a second public registry. Framework components
+own their objects and use context internally for parent relationships. Application
+code can query siblings and descendants without passing object references
+through intermediate component props.
+
+Use object-specific snapshot subscriptions for semantic updates and retained
+geometry writers for drawing. Snapshot containers and engine-owned geometry are
+readonly and protected; application payloads and explicit live references retain
+identity. Snapshots are not automatically serializable application documents.

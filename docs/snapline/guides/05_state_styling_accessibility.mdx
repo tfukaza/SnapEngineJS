@@ -7,47 +7,52 @@ sectionOrder: 2
 
 ## Persist application state
 
-Store stable IDs, world positions, dimensions, node-specific parameters, and
-connections in your own document. Recreate core objects from that document and
-write changes back from commit callbacks. High-frequency drag callbacks are for
-preview UI; commit callbacks are the persistence boundary.
+Save application node and line records separately from
+`graph.captureGeometry()`. Exclude incomplete lines whose target is null.
+Geometry checkpoints contain committed node positions and authored dimensions,
+plus valid saved line anchors, without runtime objects or application payloads.
+During a gesture, capture returns the last committed geometry.
 
-SnapLine metadata is intentionally untyped application data. Use it for port
-roles, node IDs, group roles, or validation hints, not as a replacement for the
-canonical document.
+Application-owned history groups accepted connection replacement, failed-drop
+deletion, or multi-node movement as one action. Insertion and cancellation of an
+incomplete line do not create history entries. React state updater functions
+must stay pure; history writes belong outside them.
+
+`GraphGeometrySnapshot` has `nodes` entries (`nodeId`, `geometry`) and `lines`
+entries (saved endpoint IDs/anchors). Node geometry uses world `x`/`y` and
+optional unscaled `width`/`height`. Store persistent IDs, not callback event
+objects: events may include runtime NodeState or LineState references.
+
+Restore collection data and geometry in a `graph.commit`. Keep persistent IDs,
+keys, and renderer types unchanged so surviving components and runtime objects
+remain mounted. SnapLine does not provide an undo stack or serialize arbitrary
+application records.
+
+Restore validates and applies node geometry after the collections reconcile.
+Saved line anchors seed initial stock Line SVG through `initialGeometry` during
+SSR; they do not establish connections or replace live anchor measurement.
+See the [NodeGraph reference](/docs/snapline/reference/svelte/node-graph) for
+the callback, snapshot, and restoration contracts.
 
 ## Style the hooks
 
-Adapters expose stable attributes including:
-
-- `data-snapline-type="node|connector|connector-line|group|selection|placement-preview"`
-- `data-snapline-part="group-header|resize-region"`
-- `data-handle="n|ne|e|se|s|sw|w|nw"`
-- `data-selected="true|false"`
-- `data-snapline-state="focus|idle"` (written alongside `data-selected`)
-- `data-line-id` (the line's stable `lineId`, on the rendered line element)
-- `data-allowed="true|false"` (on the placement preview wrapper)
-
-SnapLine supplies only structural positioning and pointer requirements. Node
-cards, connector shapes, line strokes, selection fills, focus rings, and group
-headers belong to the application.
+The optional `@snap-engine/snapline/styles.css` skin supplies example appearance.
+Without it, provide node, port, line, group, and selection styling. Runtime
+transforms, dimensions, visibility, and pointer routing remain engine mechanics;
+colors, fonts, borders, shadows, and presentation layering belong to the app.
+Native HTML/SVG controls can provide custom connector surfaces and custom retained
+line rendering.
 
 ## Accessibility status
 
-Version `0.3` is pointer-first. Provide semantic buttons for palette actions,
-text labels for ports, keyboard-accessible property editing, a non-canvas way
-to create/delete connections, visible focus, and announcements for graph
-changes. Full keyboard movement, connection, grouping, and placement are not
-yet library-provided. Key bindings also remain application-owned: use the
-engine queries and component APIs from the application's keyboard handler
-instead of expecting SnapLine to bind Delete, Shift, or platform modifiers.
+Give controls appropriate native semantics, labels, and keyboard access. Graph
+selection and node dragging do not automatically provide a complete keyboard
+connection editor or screen-reader announcement system. Applications own those
+workflows and may operate through explicit data and geometry primitives.
 
 ## Troubleshooting
 
-- A line that starts in the wrong place usually means a Vanilla integration did
-  not call `remeasureDomGeometry()` after the connector DOM committed.
-- A node that moves twice is usually being moved both from application pointer
-  handlers and SnapLine.
-- Group membership updates only at settle points by design.
-- Keep framework arrays keyed by stable document IDs; never structurally move
-  their DOM from a core callback.
+Missing graph scope, missing stable IDs, absent render handlers, asynchronous
+render handlers, or declarations that do not acknowledge an operation are
+contract errors. Reject connections through policy before mutation. A missing
+endpoint after a completed commit triggers an explicit line removal request.

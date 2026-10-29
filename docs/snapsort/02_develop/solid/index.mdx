@@ -1,0 +1,48 @@
+---
+title: SolidJS components
+---
+
+# SolidJS components
+
+Import `Container`, `Item`, `Ghost`, and `Handle`, plus their `*Props` types, from `@snap-engine/snapsort/solid`. Wrap the tree in Core's Solid `Engine`.
+
+| Component | Domain props |
+| --- | --- |
+| `Container` | Required immutable `itemId`; reactive `config`, `locked` (default true), `selected`, `metadata`; optional construction-only `containerObject`; runtime callback `ref`. |
+| `Item` | Required immutable `itemId`; reactive `selected`, `metadata`; optional construction-only `item`; runtime callback `ref`. |
+| `Ghost` | Required `ghost`, optional `insertionMarker` options; native element ref. |
+| `Handle` | Native div attributes and element ref; registers an input alias for the enclosing Item. |
+
+Components accept native Solid div attributes, `class`, children, and CSS object styles. `ContainerObjectContext` and `ItemObjectContext` expose enclosing objects. Adopted items must match the Engine, identity, and parent. Adopted nested containers must use the surrounding root adapter; root container adoption is unsupported. Adopted objects remain application-owned.
+
+## State-owned collections
+
+Keep ordinary entry identities stable and apply mutation callbacks synchronously. The adapter batches state changes and completes DOM attachment before Core continues.
+
+```tsx
+import { createStore, reconcile, unwrap } from 'solid-js/store';
+const [tree, setTree] = createStore(
+  createSortTree(createSortEntries(records, record => record.id)),
+);
+const apply = (event: SortChange) =>
+  setTree(reconcile(applySortChange(unwrap(tree), event), { key: 'itemId' }));
+
+<Container itemId="root" config={{ callbacks: {
+  onItemMove: apply, onItemRemove: apply,
+  onItemSwap: apply, onGhostChange: apply,
+} }}>
+  <For each={tree.entries}>{entry => entry.isGhost
+    ? <Ghost ghost={entry.ghost} />
+    : <Item itemId={entry.itemId}>
+        <Handle tabIndex={0}>{entry.value.label}</Handle>
+      </Item>
+  }</For>
+</Container>
+```
+
+`swap` requires `onItemSwap`. Applications render ghosts explicitly. Never call structural DOM APIs for items or ghosts. Install the framework-neutral `KeyboardDragController` when the root Container is available, and destroy it with `onCleanup`.
+
+Use Solid store reconciliation keyed by `itemId` for immutable sort snapshots.
+It preserves parent Container and Ghost component identities as records change;
+`<For>` itself keys by object identity. Scalars can use ordinary signals.
+Class-based runtime objects inside snapshots remain unproxied by Solid stores.

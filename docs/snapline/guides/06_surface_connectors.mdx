@@ -13,7 +13,7 @@ admission, and decide where a line attaches.
 Use an SVG path with native stroke hit testing when a box, circle, or other
 shape should act as its own port:
 
-```svelte
+```svelte framework=svelte
 <svg viewBox="0 0 160 80">
   <Connector
     id="node-1:surface"
@@ -48,7 +48,7 @@ incoming lines and parallel edges, while `onFull: "replace-oldest"` suits a
 single-input port that should adopt the newest connection instead of
 rejecting it.
 
-The snippet action binds that path to the logical `ConnectorMirror`. SnapEngine
+The snippet action binds that path to the logical `ConnectorState`. SnapEngine
 then uses ordinary DOM event targeting and pointer capture for the source
 gesture; there is no separate headless input route. Make a transparent stroke
 wide enough for the desired hit area, or bind any other HTML/SVG element whose
@@ -56,10 +56,12 @@ native pointer area matches the interaction.
 
 React's equivalent is a render function:
 
-```tsx
+```tsx framework=react
 <svg viewBox="0 0 160 80">
   <Connector
+    id="node-1:surface"
     name="surface"
+    rules={{ maxOutgoing: "unlimited", maxIncoming: "unlimited", reconnect: false, allowParallel: true }}
     colliderRadius={100}
     surfaceStrategies={surfaceStrategies}
   >
@@ -80,7 +82,9 @@ React's equivalent is a render function:
 The Svelte and React adapters apply connector prop changes to the existing
 core object. Vanilla integrations can update the same runtime options with
 `connector.updateConfig(...)` and bind an HTML or SVG root with
-`connector.bindElement(...)`; `name` remains construction-only.
+`connector.bindElement(...)`; `id` and `name` remain construction-only.
+Mount these examples under a Node or Group inside NodeGraph. Connector IDs are
+unique across that graph, and collections of connectors require stable keys.
 
 Use the connector's `onPointerDown` callback for selection or other UI that
 must happen as soon as the surface claims the pointer. It receives the
@@ -130,33 +134,18 @@ Source targeting, target snapping, and line attachment are separate:
 This separation allows a pointer to activate a wide border band while the
 visible line remains attached to the exact rim of a circle or rectangle.
 
-## Your document stays authoritative
+## Application-owned declarations
 
-Topology is always controlled: your graph document is the single source of
-truth for which lines exist. Mount `ControlledGraph` with your `LineRecord`s
-and apply each gesture's atomic proposal:
+Render one keyed Line for every application connection inside NodeGraph.
+Root callbacks explicitly insert incomplete lines, commit accepted connections,
+and remove records. Render handlers do not return an acceptance decision.
+Connection policy runs before mutation and sees displaced lines atomically.
 
-```svelte
-<ControlledGraph initialGraph={{ lines: doc.lines }}
-  onLineChangeRequest={(request) => (doc.lines = applyLineChange(doc.lines, request))}
->
-  <!-- Render your graph nodes here. -->
-</ControlledGraph>
-```
+Assign application payloads during `onLineInsert`. The mounted Line passes
+that payload to its runtime state before subsequent connection policy checks.
+There is no separate new-line payload resolver. Render updates preserve the
+line's ID and key; pointer motion updates retained geometry directly.
 
-The handler returns the list that should now be canonical; the bridge adopts
-it directly.
-
-A gesture-created line carries a SnapLine-minted stable id in
-`request.add[0].id`; keeping that id in the record you store settles the
-dragged line in place — no flicker, same mirror. Records carry an optional
-`payload` available on `LineRenderEntry` for custom renderers, and
-admission rules can inspect the proposed line through
-`rules.isValidConnection({ line, source, target, phase })` on either
-endpoint.
-
-Restoring a saved graph is just pushing its records — hydration never calls
-your request handler, so a reload cannot create duplicate application edges.
-Node and connector `metadata` remain available for small integration hints;
-treat metadata and payloads as opaque links, not as a second copy of the
-application graph.
+An empty-space drop may lead the application to create nodes and lines in one
+`graph.commit`. All referenced connectors must exist by the end of that commit;
+otherwise the graph requests removal of the unresolved line.

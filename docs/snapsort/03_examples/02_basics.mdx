@@ -4,9 +4,10 @@ order: 0
 parent: snapsort/examples
 project: snapsort
 projectTitle: SnapSort
-section: guides
-sectionTitle: Guides
-sectionOrder: 2
+section: examples
+sectionTitle: Examples
+sectionOrder: 3
+hidden: true
 ---
 
 <script>
@@ -26,19 +27,19 @@ collection loop or inspect its children. Each sortable Item needs a stable
 `itemId`, and each Svelte loop needs the corresponding stable key.
 
 This first preview disables pointer interaction so the component structure is
-easy to inspect. Its source still includes the complete `RenderTree` callbacks.
+easy to inspect. Its source still includes the complete `SortTree` callbacks.
 
 <ContainerIntroExample kind="basic" />
 
-See the complete [`Container` API](/docs/snapsort/reference/svelte/container).
+See the complete [`Container` API](/docs/snapsort/develop/svelte/container).
 
 ## Sortable Container
 
-Store a `RenderTree` in `$state.raw`. In `onItemMove`, pass the event and the
-current tree to `reduceRenderTree`; the immutable helper returns the next
+Store a `SortTree` in `$state.raw`. In `onItemMove`, pass the event and the
+current tree to `applySortChange`; the immutable helper returns the next
 application-owned keyed sequence, and Svelte renders it synchronously.
 
-`RenderTree` contains engine-owned identity objects. `$state.raw` keeps those
+`SortTree` contains engine-owned identity objects. `$state.raw` keeps those
 identities intact; publish the reducer's returned root instead of mutating
 nested entries in place. Add and delete controls originating in the
 application edit this sequence directly rather than waiting for a SnapSort
@@ -64,7 +65,7 @@ operation. When its keyed `Item` mounts or unmounts, the wrapper synchronizes
 the core registration; that reconciliation does not emit `onItemInsert` or
 `onItemRemove`. Those callbacks report core-originated commands instead.
 
-See the complete [`Item` API](/docs/snapsort/reference/svelte/item).
+See the complete [`Item` API](/docs/snapsort/develop/svelte/item).
 
 ## Items and Nested Containers
 

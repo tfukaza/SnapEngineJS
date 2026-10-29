@@ -1,0 +1,27 @@
+---
+title: SolidJS components
+---
+
+# SolidJS components
+
+Import components and their `*Props` types from `@snap-engine/snapline/solid`. Compose `Engine` from Core, `Camera` from SnapZap, then `NodeGraph`. `useNodeGraph()` returns the enclosing graph; runtime objects are discoverable through graph or Engine queries.
+
+| Component | Contract |
+| --- | --- |
+| `NodeGraph` | Graph scope with reactive `callbacks` and native div attributes. Solid owns declared descendants. |
+| `Node` | Immutable `id`, `initialGeometry`, optional minimum dimensions, metadata, callbacks and edge-pan policy. `elementProps` forwards native outer-element attributes. |
+| `Group` | Node geometry plus `title`, `headerContent`, `groupCallbacks`, and `canContain`. Header is a drag surface. |
+| `Connector` | Immutable graph-wide `id`, `name`, reactive rules, callbacks, metadata, edge-pan, surface strategies and collider radius. Optional render-function children receive `{ ref }` for a custom HTML/SVG surface. |
+| `Line` | Immutable `id`, reactive endpoint IDs and payload, optional saved `initialGeometry`. Supports path styling, arrow visibility, data attributes, and retained custom children with a required `geometryWriter`. |
+| `ResizeRegion` | Immutable `handle`; native div attributes and children. Must be beneath Node or Group. |
+| `Select` | Retained selection rectangle with `callbacks`, `id`, `class`, and style. |
+| `Placement<T>` | Reactive `config`, optional snapshot render function, and `cancelOnOutside`, `cancelOnSecondaryButton`, `cancelOnEscape` (default true). |
+| `GraphCamera` | Reactive `config` and optional `cameraId`; owns commands for a discovered CameraControl. |
+| `CameraControls` | Optional controller ID, actions, label, and button-content render function. Native buttons expose readiness and disabled state. |
+| `Minimap` | Required `padding` and `theme`; decorative canvas with optional ID, class, and style. |
+
+`useNodeHandle()` returns a native callback ref for a descendant node drag surface. `CameraControlAction` and `CameraControlButton` types are also exported.
+
+Use Solid `class` and CSS object styles. Identity and initial geometry describe construction; live geometry belongs to the engine. Replace callback props reactively to update policy without replacing runtime instances. Use `graph.captureGeometry()` and the graph's existing geometry APIs according to the shared NodeGraph contract.
+
+Render nodes and lines through `<For>` over stable records. Update application topology synchronously from graph callbacks. For custom lines, attach refs to retained elements and use `geometryWriter` to paint geometry; do not rebuild child DOM on every frame. Saved line geometry is visible before activation and reused through SSR hydration.

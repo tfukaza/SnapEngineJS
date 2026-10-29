@@ -1,0 +1,49 @@
+---
+title: Engine and Objects
+order: 1
+project: snapengine
+projectTitle: SnapEngine Core
+section: learn
+sectionTitle: Learn
+sectionOrder: 1
+---
+
+<script>
+  import EngineCoordinatesDiagram from "$lib/components/docs/EngineCoordinatesDiagram.svelte";
+</script>
+
+A web page or an app can contain one or more instances of an _Engine_.
+Every engine is assigned a DOM element referred to as the engine's _container_,
+within which all UI and interactions are managed.
+Once an engine is created, it mostly operates in isolation from other
+engine instances, save for some operations that require global coordination.
+
+Another important property of an engine is that each maintains its own
+_coordinate space_. The top left of the
+engine's associated DOM element is considered to be
+_world coordinates_`0, 0`, with both axis
+increasing to the bottom right.
+
+<EngineCoordinatesDiagram />
+
+## Objects
+
+The most basic type of objects in SnapEngine is `BaseObject`.
+BaseObjects are invisible objects that do not directly interact with
+the page. They are often used to manage internal state for other objects.
+The camera object, which we will see later, is a good example of this.
+We never see the camera itself, because its main job is to control the
+position and scaling of other objects.
+
+Every object maintains `worldTransform` properties, which described its position
+and size. These transforms use world
+coordinates, so when an object is at `0, 0`, it is at the top left of the engine,
+not the screen. Objects also maintain parent and child relationships. When an object is a child
+of another object, it can specify its position and scale relative to its parent,
+or _local coordinates_. If you have prior experience
+in game development, these concepts should feel familiar.
+
+ElementObjects build on BaseObjects by assigning DOM elements to objects and
+providing helpers to read and write DOM properties. In most cases,
+these helpers will be invoked in the _task queue_,
+which we will cover next.

@@ -11,6 +11,10 @@ sectionOrder: 2
 
 <SnapLineDemo mode="groups" />
 
+Render Group and Node records with stable keys inside one NodeGraph. Put
+`id` and `initialGeometry` on every Group, just as on Node. Geometric membership
+does not require rendering member Nodes inside the Group component.
+
 Group membership is evaluated at settle points: initial measurement, node
 drops, group moves, resize commits, and group removal.
 
@@ -26,12 +30,12 @@ deduplicated recursive subtree, and `getParentGroup(node)` returns the settled
 direct parent.
 
 Use `canContain` to reject application-specific node types. For overlapping
-policies, configure one resolver per engine:
+policies, configure one resolver per graph:
 
 ```ts
-import { setGroupMembershipResolver } from "@snap-engine/snapline/group";
+import { setGroupMembershipResolver } from "@snap-engine/snapline";
 
-const disposePolicy = setGroupMembershipResolver(engine, (event) => {
+const disposePolicy = setGroupMembershipResolver(graph, (event) => {
   const pinned = event.candidates.find(
     (group) => group.metadata.role === "pinned",
   );

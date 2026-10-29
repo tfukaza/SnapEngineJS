@@ -7,33 +7,29 @@ framework: vanilla
 frameworkKey: overview
 ---
 
-## Main classes
+Create an Engine with collision support and activate an explicit
+GraphController root. Construct Nodes/Groups under that graph and Connectors
+under their Node. Supply persistent IDs and one-shot initial geometry.
 
-| Class | Responsibility |
-| --- | --- |
-| [`NodeMirror`](/docs/snapline/reference/vanilla/node) | Position, selection, resize, and connectors |
-| [`ConnectorMirror`](/docs/snapline/reference/vanilla/connector) | Connection rules, metadata, and gestures |
-| [`LineMirror`](/docs/snapline/reference/vanilla/line) | Connection state and SVG geometry |
-| [`RectSelectController`](/docs/snapline/reference/vanilla/select) | Background rectangle selection |
-| [`GroupNodeMirror`](/docs/snapline/reference/vanilla/group) | Resizable exclusive membership and recursive carry |
-| [`PlacementController<T>`](/docs/snapline/reference/vanilla/placement) | Preview, validation, commit, and cancellation state |
+Register each application connection with graph.declareLine(record). The
+binding updates declaration inputs, observes its runtime state, and destroys
+the declaration explicitly. The application owns line DOM and binds a geometry
+writer to retained targets. Root callbacks create IDs and reflect insert,
+connect, and remove operations synchronously through the adapter commit.
 
-Core objects require an engine with collision support. Assign each committed
-element to its object, then call `remeasureDomGeometry()`. Destroy owned objects when
-their records are removed. Topology is always controlled: attach a graph owner
-with [`attachControlledGraph(engine, { onLineChangeRequest })`](/docs/snapline/reference/vanilla/controlled-graph),
-push your `LineRecord`s through `setCanonicalGraph`, and apply each gesture's
-atomic proposal to your records.
+Use graph.query for scoped discovery and engine.query for the whole Engine.
+Queries use generated runtime IDs; application line records use opaque stable
+connector IDs. Discovery only exposes active ownership chains.
 
-## Query helpers
+Construct tools with their graph: MinimapController(graph, config),
+PlacementController(graph, config), GraphCameraController(graph, cameraControl,
+config), and RectSelectController(engine, graph, config). Activate objects after
+their owners and destroy them explicitly. Graph scopes share their Engine's
+world coordinates and camera.
 
-`query(engine)` is the single enumeration surface: a read-only `GraphQuery`
-facade with collection snapshots (`nodes()` / `connectors()` / `groups()` /
-`selection()` / `lines()` — settled lines only, and the only public way to
-enumerate them),
-identity lookups (`node(id)` / `connector(id)` / `line(id)`), and
-`diagnostics()`. `getParentGroup` returns settled ownership.
+Node scheduleGeometryUpdate requests safe measurement and dependent-line work.
+Graph captureGeometry/restoreGeometry support committed representation
+checkpoints; the application owns serialization and history.
 
-Callbacks use event objects carrying the relevant component, metadata, pointer
-information, and final geometry. Configuration objects are not graph
-persistence.
+See [NodeGraph](/docs/snapline/reference/vanilla/node-graph) for commit and
+lifecycle details and [setup](/docs/snapline/introduction/01_setup) for first use.

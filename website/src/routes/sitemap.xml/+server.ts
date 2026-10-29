@@ -7,7 +7,6 @@ const staticPaths = [
   "/snapdesign",
   "/snapdesign/gallery",
   "/about",
-  "/docs",
 ];
 
 function xmlEscape(value: string) {
@@ -21,7 +20,7 @@ function xmlEscape(value: string) {
 
 export function GET() {
   const docPaths = entries()
-    .filter((entry) => entry.project !== "snapline")
+    .filter((entry) => entry.project !== "snapline" && entry.project !== "snapzap")
     .map((entry) => `/docs/${entry.slug}`);
   const urls = Array.from(new Set([...staticPaths, ...docPaths]))
     .map(canonicalPath)

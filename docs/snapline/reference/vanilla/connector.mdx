@@ -7,9 +7,9 @@ framework: vanilla
 frameworkKey: connector
 ---
 
-`ConnectorMirror` owns a connector's connection rules, metadata, and
+`ConnectorState` owns a connector's connection rules, metadata, and
 gestures. Construct it with
-`new ConnectorMirror(engine, nodeMirror, config)`, bind a port element with
+`new ConnectorState(engine, node, config)`, bind a port element with
 `bindElement(element)`, then call `hydrate()` after the node is active.
 Activation registers its node membership and runtime resources. The input root may be an `HTMLElement` or
 `SVGElement`.
@@ -18,8 +18,7 @@ Activation registers its node membership and runtime resources. The input root m
 node), `rules`, `metadata`, `callbacks`, `edgePan`, `surfaceStrategies`,
 and `colliderRadius`. `updateConfig(...)` applies everything
 except the construction-time identities `id` and `name`.
-`callbacks.resolveNewLine` overrides the parent node's resolver when this
-connector starts a genuinely new line.
+Application payload is created in the graph-level onLineInsert handler.
 
 ## Connection rules
 
@@ -46,53 +45,29 @@ custom target policy and endpoint projection. Target discovery begins with
 `collisionEngine.queryPoint(...)`; the connector's collider radius is the
 broad-phase snapping area and should enclose a custom target shape. Configured
 target hit tests replace the default center candidate within that area.
-Enumerate connectors with `query(engine).connectors()`.
+Enumerate connectors with `engine.query.all(ConnectorState)`.
 
-> [!WARNING]
-> Topology methods on `ConnectorMirror` such as `createLine`, `deleteLine`,
-> and `deleteAllLines` are `@internal` even though
-> they appear in editor autocomplete. Change topology by updating canonical
-> `LineRecord`s through the controlled-graph handle.
+## Graph ownership
 
-## Spawning a node from an empty-space drop
+Connectors belong to their Node's explicit graph root. They only consider
+candidate connectors in that graph. Persistent IDs remain opaque; applications
+may name them freely without encoding a node ID into the string.
 
-`onDragEnd` reports **why** a drag ended through `outcome`:
+Topology methods on ConnectorState are internal. Application code changes
+its own keyed Line declarations. Graph-level `canConnect` sees the complete
+connection and displaced records before mutation; render handlers reflect the
+accepted operation synchronously. Set application payload when handling
+`onLineInsert`, rather than through a separate seed resolver.
 
-| `outcome` | Meaning |
-| --- | --- |
-| `"connected"` | Settled onto an admitting target |
-| `"refused"` | Dropped over a target that declined (capacity, predicate, roles) |
-| `"empty-space"` | No connector was resolved under the pointer |
-| `"cancelled"` | Pointer cancel or teardown |
+## Empty-space drops and application creation
 
-`"empty-space"` is the hook for "drag a line out and drop it on the canvas to
-make a new node". SnapLine deliberately has no node-change request channel:
-your framework decides when a node exists, so you mount the node **and** add
-the line record yourself.
+`onDragEnd.outcome` distinguishes `connected`, `refused`, `empty-space`, and
+`cancelled`. For an empty-space drop, application code may create a node and a
+completed line in one `graph.commit`. Give both records stable IDs and render
+all required connectors in that same commit. SnapLine does not own a node
+factory or parse connector identities.
 
-```ts
-onDragEnd: ({ outcome, position, connector }) => {
-  if (outcome !== "empty-space") return;
-  const nodeId = mint();
-  nodes = [...nodes, { id: nodeId, x: position.x, y: position.y }];
-  graph.setCanonicalGraph({ lines: [
-    ...lines,
-    {
-      id: mint(),
-      fromConnectorId: connector.connectorId,
-      toConnectorId: `${nodeId}:input`,
-    },
-  ] });
-};
-```
-
-The record names a connector that has not mounted yet. That is fine: it stays
-**latent**, and connector registration schedules the pass that converges it,
-so the line appears the moment the node does. Note the dragged preview is
-discarded at drop like any unaccepted gesture — the new line appears with the
-node rather than continuing the stroke.
-
-A role-ineligible connector (`maxIncoming: 0`) is filtered out during
-candidate resolution, so dropping on one reports `"empty-space"`, not
-`"refused"`. A refusal is a connector that resolves as a candidate and then
-declines at drop, which is what `isValidConnection`'s `phase` distinguishes.
+Missing endpoints do not remain latent after the completed commit. If a Line
+is still declared without its endpoint, `onLineRemove` requests its removal.
+Failed reconnect drops also request removal; cancellation restores the original
+connection without changing application topology.

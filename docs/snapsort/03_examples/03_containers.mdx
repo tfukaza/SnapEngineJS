@@ -4,9 +4,10 @@ order: 1
 parent: snapsort/examples
 project: snapsort
 projectTitle: SnapSort
-section: guides
-sectionTitle: Guides
-sectionOrder: 2
+section: examples
+sectionTitle: Examples
+sectionOrder: 3
+hidden: true
 ---
 
 <script>
@@ -17,7 +18,7 @@ sectionOrder: 2
 These focused recipes demonstrate the main ways an application composes and
 controls a Container. Each example includes a **Svelte source** tab. The
 Svelte component contract is documented in the
-[`Container` reference](/docs/snapsort/reference/svelte/container).
+[`Container` reference](/docs/snapsort/develop/svelte/container).
 The underlying core behavior is shared across framework bindings.
 
 ## Rendering a Collection
@@ -36,8 +37,8 @@ collection.
 
 <ContainerPropertyExample kind="config" />
 
-See the complete [configuration table](/docs/snapsort/reference/svelte/container#configuration)
-and [Placement Modes](/docs/snapsort/guides/placement-modes).
+See the complete [configuration table](/docs/snapsort/develop/svelte/container#configuration)
+and [Placement Modes](/docs/snapsort/learn/placement-modes).
 
 ## Fixed Content Around Items
 
@@ -90,13 +91,13 @@ selection controls and state.
 ## Custom Ghost Rendering
 
 SnapSort owns each ghost's presence during a session, so the application
-handles explicit insert, move, and remove events even when all three callbacks
-delegate to `reduceRenderTree`. Ordinary values remain application-owned and
+handles insert, move, and remove operations through `onGhostChange`, which can
+delegate to `applySortChange`. Ordinary values remain application-owned and
 do not need equivalent callbacks when application code adds or removes them.
 
 <ContainerPropertyExample kind="ghost" />
 
-See [Drags and Ghosts](/docs/snapsort/guides/sessions/ghosts) for every ghost role,
+See [Drags and Ghosts](/docs/snapsort/learn/sessions/ghosts) for every ghost role,
 lifecycle transition, and the insertion-marker rendering API.
 
 ## Container Presentation and HTML Attributes

@@ -7,108 +7,87 @@ framework: react
 frameworkKey: line
 ---
 
-`Line` is the default SVG renderer for a `LineRenderEntry`. `ControlledGraph`
-owns the line layer and accepts `lineComponent` and `resolveLineComponent`.
+`Line` declares one connection in the nearest graph. Applications render their
+own keyed Line collection. A custom application component can wrap this
+primitive to select styling or custom geometry rendering.
 
-| Prop | Meaning |
+| Input | Meaning |
 | --- | --- |
-| `line` | The `LineRenderEntry` to render (required) |
-| `className` | Class for the outer `<svg>` |
-| `pathClassName` | Class for the `<path>` (default `sl-connector-line`) |
-| `pathStyle` | Inline style object for the `<path>` |
-| `showArrow` | Render the arrowhead marker (default `true`) |
-| `data` | Extra `data-*` attributes for the `<svg>` |
+| `id` | Required stable line identity and collection key |
+| `fromConnectorId` | Required source connector domain ID in this graph |
+| `toConnectorId` | Required target connector domain ID, or null while drawing a new line |
+| `payload` | Opaque application data available to connection policy |
+| `initialGeometry` | Optional one-shot `SavedLineGeometry` matched to this line and its endpoints |
+| `className`, `pathClassName`, `pathStyle`, `showArrow`, `data` | Stock SVG/path presentation, arrow toggle, and extra data attributes |
+| `children`, `geometryWriter` | Custom framework-owned targets and their required retained geometry painter |
 
-Custom renderers seed retained markup from `line.initialGeometry` and use
-`line.id`, endpoint IDs, and `line.payload` without requiring a runtime object.
-`line.mirror` is null during server rendering and becomes available on client
-attachment. Bind `line.mirror.bindGeometryWriter(callback)` in a client effect
-that tracks mirror changes and returns its cleanup. Ignore priming geometry
-until `mirror.geometryReady`; retain saved geometry until the first measured
-write. Pointer movement updates retained SVG directly, without rerendering.
+A new line, its pointer-driven representation, and its accepted connection are
+one runtime LineState. Keep its ID, framework key, and renderer component type
+unchanged when the target becomes non-null. Application records contain no live
+state references or separate preview records.
 
-The remaining APIs below belong to the live `LineMirror`; obtain it from the
-entry before subscribing. Keep the initial geometry binding constant after
-mount so framework rerenders do not restore stale saved coordinates.
+The framework creates the SVG/path structure. SnapLine writes retained path
+attributes and styles through a geometry writer. Pointer movement does not
+replace application records or cause a graph-wide rendering loop.
 
-A line moves through the `LineMirrorPhase` lifecycle: `"source-start"`,
-`"preview-free"`, `"preview-target"`, `"drop"`, `"staged"` (gesture completed
-locally, awaiting the canonical owner's decision), and `"connected"`.
+## Custom line components
 
-The rendered element carries `data-snapline-type="connector-line"` and
-`data-line-id` (the stable `lineId`, never the engine-internal object id).
+Use the stock Line for ordinary SVG curves. Custom children can supply an
+explicit `geometryWriter` that paints retained framework-owned targets. Custom
+children require this writer; omitting it is a contract error. One
+writer may update a visible path, a wider native hit path, and a label. It must
+not create, remove, or reparent framework-owned DOM. When applying world-space
+translations to absolute custom targets, anchor them at `left: 0; top: 0`
+within the graph plane rather than relying on their static flow position.
 
-## Where a line's DOM lives
+For example, this component declares the connection and paints a straight line.
+Render one instance per application record with the record's persistent key:
 
-**SnapLine never holds it.** A `LineRecord` is pure data, and
-`LineMirror.writeTransform()` is overridden to call the bound geometry writer
-instead of touching an element — so the framework component closes over its
-own refs and core only ever hands it numbers. A `LineMirror` extends
-`ElementObject` deliberately (it needs `transformMode`, `schedule`,
-transform-graph membership, and the polymorphic `writeTransform()` that the
-connector's line writes call) but never binds an `element`.
+```tsx
+import { useRef } from "react";
+import { Line } from "@snap-engine/snapline/react";
+import type { LineRecord, LineGeometrySnapshot } from "@snap-engine/snapline";
 
-## Watching a line move from outside
-
-`bindGeometryWriter` is **single-owner**: it is the thing that paints the
-line, and binding a second writer replaces the first. To *watch* geometry —
-say, to keep a label glued to a line — use `onGeometryInvalidated`, which is
-multicast and passive.
-
-It fires **synchronously the moment core decides the geometry will change**,
-during input dispatch, before any frame task is queued. It hands over no
-geometry on purpose: you schedule your own task at whatever stage suits you
-and read `geometrySnapshot()` there.
-
-```ts
-const stop = line.onGeometryInvalidated(() =>
-  line.schedule(place, { stage: "WRITE_3", queueId: "label" }),
-);
-
-function place() {
-  const g = line.geometrySnapshot();
-  el.style.transform =
-    `translate(${g.start.x + g.delta.x / 2}px, ${g.start.y + g.delta.y / 2}px)`;
+export function StraightLine(record: LineRecord) {
+  const svg = useRef<SVGSVGElement>(null);
+  const path = useRef<SVGPathElement>(null);
+  return (
+    <Line {...record} geometryWriter={(geometry: LineGeometrySnapshot) => {
+      if (!svg.current || !path.current) return;
+      svg.current.style.transform = `translate(${geometry.start.x}px, ${geometry.start.y}px)`;
+      path.current.setAttribute("d", `M0 0 L${geometry.delta.x} ${geometry.delta.y}`);
+    }}>
+      <svg ref={svg} width="4" height="4"
+        style={{ position: "absolute", left: 0, top: 0, overflow: "visible", pointerEvents: "none" }}>
+        <path ref={path} fill="none" stroke="currentColor" strokeWidth={2} />
+      </svg>
+    </Line>
+  );
 }
 ```
 
-There is no priming call — nothing has been invalidated when you subscribe —
-so read `geometrySnapshot()` directly for the initial position. It returns an
-unsubscribe function. A throwing observer retires its owning Engine and skips
-remaining observers and painting; other Engines continue running.
+Geometry observers use `subscribeGeometryUpdateRequests` on queried runtime
+states. They schedule work in their chosen Engine stage and read snapshots
+there; they do not replace the renderer's geometry writer.
 
-### Choosing a stage
+`geometryWriter` receives `{ start, end, delta }`: start/end are world-space
+anchors and delta is `end - start`. Choose the retained properties to paint;
+structural changes remain in the framework. The binding invokes the writer
+when geometry is ready and refreshes replaced targets without changing line
+identity. `pathStyle` is a CSS string in Svelte and a CSSProperties object in React.
 
-The frame runs `READ_1 → collisions → WRITE_1 → READ_2 → WRITE_2 → animations
-→ READ_3 → WRITE_3`. A line paints at **WRITE_2**, and resolves its anchors
-inside that same task.
+## Lifecycle
 
-| Your stage | What `geometrySnapshot()` returns |
-| --- | --- |
-| `WRITE_1`, `READ_2` | The **previous** frame's anchors |
-| `WRITE_2` | Undefined ordering against the line's own write — avoid |
-| `READ_3`, `WRITE_3` | This frame's anchors |
+`onLineInsert` requests a record with a null target. `onLineConnect` commits
+endpoints and all displacements atomically. A failed pointer drop requests
+removal; cancellation restores an existing reconnecting line or removes a newly
+created incomplete line.
 
-Because `schedule()` coalesces on `(objectId, queueId)`, reusing a stable
-`queueId` collapses many invalidations in one frame into a single task.
+If an endpoint disappears after a completed framework commit, the graph requests
+removal of the remaining line declaration. Whole-graph teardown is silent.
 
-This channel covers node drags, resizes, camera edge-pan, multi-select carry,
-and group carry, because every one of them routes through the same line-write
-scheduling. `NodeMirror` has the same `onGeometryInvalidated` if you need to
-follow a node rather than a line; read its `geometrySnapshot()` (authored
-position and size) rather than `hitBox`, which is DOM truth and can lag by a
-frame mid-gesture.
-
-**Caveat:** the snapshot is `start`, `end`, and `delta` in world space. The
-default renderer's cubic Bezier is computed in the adapter, not in core, and
-for that curve the midpoint of the chord happens to be the midpoint of the
-curve — so `start + delta / 2` is exact today. A custom renderer can change
-the path, and an observer cannot know.
-
-## Semantic state
-
-`line.onStateChange(callback)` is a separate, multicast channel carrying
-`{ phase, target, candidate, payload }`. It fires on semantic changes only —
-never on movement — so a renderer can restyle a free preview differently from
-a settled line without re-rendering every frame. It primes immediately with
-the current state and returns an unsubscribe.
+With matching saved geometry, server rendering produces the stock retained SVG
+before hydration. Without valid saved anchors, the server omits it; the client
+mounts it hidden and reveals it when live anchor geometry is ready. Custom
+children own their markup and any saved-geometry presentation.
+Marker IDs are instance-safe even when different graphs reuse line domain IDs.

@@ -13,9 +13,10 @@ SnapLine ships one package with framework bindings exposed as subpaths.
 
 | Import path | Primary exports |
 | --- | --- |
-| `@snap-engine/snapline` | Node, connector, line, selection, group, placement, controlled-graph, and query core APIs |
-| `@snap-engine/snapline/svelte` | `Node`, `Connector`, `Line`, `Select`, `Group`, `Placement`, `ControlledGraph` |
-| `@snap-engine/snapline/react` | `Engine`, `Node`, `Connector`, `Line`, `Select`, `Group`, `Placement`, `ControlledGraph` |
+| `@snap-engine/snapline` | Node, connector, line, selection, group, placement, scoped graph, query, minimap, and graph-camera core APIs |
+| `@snap-engine/snapline/svelte` | `Node`, `Connector`, `Line`, `Select`, `Group`, `Placement`, `NodeGraph`, `Minimap`, `GraphCamera`, `CameraControls`, `ResizeRegion`, `useNodeGraph` |
+| `@snap-engine/snapline/react` | `Node`, `Connector`, `Line`, `Select`, `Group`, `Placement`, `NodeGraph`, `Minimap`, `GraphCamera`, `CameraControls`, `ResizeRegion`, `useNodeGraph` |
+| `@snap-engine/snapline/styles.css` | Optional appearance, explicitly imported by the application |
 
 The framework-neutral API has no per-module subpaths — import all core objects
 from `@snap-engine/snapline`.

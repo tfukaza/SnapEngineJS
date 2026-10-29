@@ -1,0 +1,52 @@
+---
+title: SolidJS
+---
+
+# SolidJS
+
+Import `Engine` and `useSnapEngine` from `@snap-engine/core/solid`. Asset bindings live at `@snap-engine/snapzap/solid`, `@snap-engine/snapsort/solid`, and `@snap-engine/snapline/solid`.
+
+Install `solid-js` alongside the packages you use. The bindings export raw TSX: configure your application bundler to compile dependency source with Solid's compiler. With Vite, use `vite-plugin-solid` and configure TypeScript with `jsx: "preserve"` and `jsxImportSource: "solid-js"`. For SSR, enable the plugin's `ssr` option and include `@snap-engine/*` in Vite's `ssr.noExternal` configuration. Do not compile these bindings with React's JSX transform.
+
+```tsx
+import { Engine, useSnapEngine } from '@snap-engine/core/solid';
+import { Camera, Background } from '@snap-engine/snapzap/solid';
+
+function Canvas() {
+  return (
+    <Engine style={{ height: '500px' }}>
+      <Background />
+      <Camera cameraConfig={{ initialOrigin: 'top-left' }}>
+        <Content />
+      </Camera>
+    </Engine>
+  );
+}
+
+function Content() {
+  const engine = useSnapEngine();
+  return <button onClick={() => engine.hydrate()}>Activate</button>;
+}
+```
+
+## Engine API
+
+`EngineProps` accepts native Solid div attributes, a CSS properties object, and these options:
+
+| Prop | Default | Meaning |
+| --- | --- | --- |
+| `autoHydrate` | `true` | Activate the runtime after mounting. With `false`, call `engine.hydrate()` explicitly. |
+| `ssr` | `true` | Render children on the server. With `false`, defer them until runtime activation. Construction-only. |
+| `engine` | new Engine | Supply an application-owned Engine. Construction-only; the component does not destroy it. |
+| `debug` | `false` | Enable the debug renderer. |
+| `ref` | — | Solid callback ref receiving the Engine instance. |
+
+`useSnapEngine()` returns the actual enclosing Engine even before activation and throws outside an Engine provider. `EngineContext` is also exported. Framework-owned asset instances are discoverable through `engine.query` after activation.
+
+## Native Solid ownership
+
+Pass reactive expressions directly to props; adapters observe them without recreating runtime instances. Use `class`, Solid event handlers, and CSS property names such as `"background-color"`. Lengths need CSS units, for example `width: '120px'`.
+
+Use `<For>` with stable records for rendered collections. Update signals or stores synchronously from asset mutation callbacks. Solid owns structural DOM operations; runtime controllers only update geometry and presentation. Do not use transitions or asynchronous callbacks for a required structural commit.
+
+SSR uses Solid's `renderToString`, hydration script, and `hydrate`. Rendering creates inert objects; browser resources attach only on the client. Hydration preserves server DOM and saved geometry. Owned objects are released with their Solid owner. Changing construction identity requires removing and recreating the component.

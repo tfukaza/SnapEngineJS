@@ -29,10 +29,11 @@ export async function load({ params, url }) {
   const modules = import.meta.glob<DocsPageModule>("@docs/**/*.{md,mdx}");
 
   const slug = params.slug || "";
-  // `/docs` renders the hub page (docs/index.mdx) that explains the
-  // SnapEngine-vs-asset split; `/docs/index` is folded into it.
-  if (slug === "index") {
-    throw redirect(308, "/docs");
+  if (slug === "" || slug === "index") {
+    const target = new URL("/", url);
+    target.search = url.search;
+    target.searchParams.set("docs", "");
+    throw redirect(307, `${target.pathname}${target.search}`);
   }
 
   const project = findDocProject(slug);
@@ -46,30 +47,15 @@ export async function load({ params, url }) {
   for (const [path, resolver] of Object.entries(modules)) {
     // Parse based on docs root
     const pathSlug = docSlugFromPath(path);
-    if (pathSlug) {
-      if (pathSlug === "index") {
-        if (slug === "") {
-          const mdx = await resolver();
-          return {
-            component: mdx.default,
-            metadata: mdx.metadata,
-            docEntry: findDocEntry("index"),
-            docAncestors: [],
-            mobileDocsNavigation: null,
-          };
-        }
-      } else {
-        if (pathSlug === slug && slug !== "") {
-          const mdx = await resolver();
-          return {
-            component: mdx.default,
-            metadata: mdx.metadata,
-            docEntry: findDocEntry(slug),
-            docAncestors: getDocAncestors(slug),
-            mobileDocsNavigation: mobileDocsNavigationForSlug(slug),
-          };
-        }
-      }
+    if (pathSlug === slug) {
+      const mdx = await resolver();
+      return {
+        component: mdx.default,
+        metadata: mdx.metadata,
+        docEntry: findDocEntry(slug),
+        docAncestors: getDocAncestors(slug),
+        mobileDocsNavigation: mobileDocsNavigationForSlug(slug),
+      };
     }
   }
 

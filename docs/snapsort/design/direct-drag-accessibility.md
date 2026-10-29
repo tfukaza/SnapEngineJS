@@ -33,7 +33,7 @@ controllers calling the direct-session API.
 ### SnapEngine input
 
 ```ts
-interface keyDownProp {
+interface KeyDownEventPayload {
   event: KeyboardEvent;
   focusedObject: ElementObject<DomElement> | null;
 }
@@ -124,7 +124,7 @@ type DragInputController = PointerDragController | DirectDragController;
 type DragInputStart =
   | {
       readonly inputType: "pointer";
-      readonly prop: dragStartProp;
+      readonly prop: DragStartEventPayload;
     }
   | {
       readonly inputType: "direct";

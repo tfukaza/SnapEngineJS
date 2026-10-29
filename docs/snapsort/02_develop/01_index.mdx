@@ -1,0 +1,93 @@
+---
+title: Develop Overview
+order: 0
+project: snapsort
+projectTitle: SnapSort
+section: develop
+sectionTitle: Develop
+sectionOrder: 2
+---
+
+Use Develop to look up SnapSort's component contracts and shared APIs. Start
+with [Learn](/docs/snapsort/learn) for setup and explanations of how the pieces
+fit together.
+
+## Component APIs
+
+Choose your framework in the sidebar. Switching between Svelte and React on a
+component page opens the equivalent component in the other binding.
+
+| Framework | Container | Item | Ghost |
+| --- | --- | --- | --- |
+| Svelte | [Container](/docs/snapsort/develop/svelte/container) | [Item](/docs/snapsort/develop/svelte/item) | [Ghost](/docs/snapsort/develop/svelte/ghost) |
+| React | [Container](/docs/snapsort/develop/react/container) | [Item](/docs/snapsort/develop/react/item) | [Ghost](/docs/snapsort/develop/react/ghost) |
+
+The [React Overview](/docs/snapsort/develop/react) explains context, refs, and
+rendering in React. Handle usage is covered on each framework's Item page.
+
+## Shared APIs
+
+- [DragSession](/docs/snapsort/develop/drag-session) describes the gesture state,
+  pointer and direct input controllers, and mutable drag settings.
+- [Standard Callbacks](/docs/snapsort/develop/callbacks) documents reusable
+  destination policies from `@snap-engine/snapsort/callbacks`.
+- [Programmatic Moves](/docs/snapsort/learn/programmatic-moves) explains
+  application-initiated movement and removal.
+
+## Package Entry Points
+
+SnapSort ships one package with framework bindings exposed as subpaths.
+
+| Import path | Purpose |
+| --- | --- |
+| `@snap-engine/snapsort` | Core Container and Item objects, sort-state helpers, keyboard controller, and shared types. |
+| `@snap-engine/snapsort/callbacks` | Reusable destination-policy callbacks. |
+| `@snap-engine/snapsort/svelte` | Svelte Container, Item, Ghost, and Handle components. |
+| `@snap-engine/snapsort/react` | React Container, Item, Ghost, and Handle components. |
+| `@snap-engine/core/svelte` | Svelte Engine component. |
+| `@snap-engine/core/react` | React Engine component. |
+
+## Vanilla Container and Collection Helpers
+
+Use the package-root `Container` and `Item` classes with a Core `Engine` when
+working without a framework. [Quickstart](/docs/snapsort/learn/setup?framework=vanilla)
+shows how to attach them to existing DOM elements. The default Vanilla adapter
+commits structural DOM changes. `createVanillaAdapter` provides an explicit
+adapter when you need to configure that boundary.
+
+In Svelte and React, application state owns the rendered collection. Structural
+callbacks configured on the root synchronously update that state, and the
+framework reconciles Items and Ghosts. Do not use Vanilla DOM mutation callbacks
+for framework-rendered collections.
+
+`createSortEntries` and `createSortTree` initialize framework render state;
+`applySortChange` applies item moves, swaps, removals, and ghost lifecycle
+events. See [Quickstart](/docs/snapsort/learn/setup) for a complete flat list.
+The root dispatches structural callbacks even when the semantic source and
+destination are nested Containers.
+
+## Keyboard Controller
+
+`KeyboardDragController` is an optional package-root export. Create it with a
+live independent root Container and destroy it when the integration unmounts:
+
+```ts
+import { KeyboardDragController } from "@snap-engine/snapsort";
+
+const keyboard = new KeyboardDragController(rootContainer);
+// During teardown, before disposing of the root:
+keyboard.destroy();
+```
+
+Items or their Handles must be focusable, for example with `tabindex="0"` in
+Svelte or `tabIndex={0}` in React. Enter lifts or drops, Escape cancels, and arrow
+keys move to the previous or next candidate along the destination's configured
+row or column direction. Tab cancels a direct drag and continues normal focus
+navigation. The controller reserves the root's `event.global.keyDown` slot and
+throws if that slot is already in use.
+
+Applications own accessible labels, selection controls, and screen-reader
+announcements. The built-in controller provides linear navigation; spatial
+navigation, automatic scrolling, and movement between boards need an
+application-authored controller using the
+[direct input API](/docs/snapsort/develop/drag-session#direct-input).

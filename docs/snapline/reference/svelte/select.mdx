@@ -7,20 +7,27 @@ framework: svelte
 frameworkKey: select
 ---
 
-`Select` mounts a background rectangle-selection surface backed by a core
-`RectSelectController`.
+`Select` renders the retained marquee for a graph-scoped `RectSelectController`.
+Mount it inside `NodeGraph`, in the same world plane as its nodes. A selection
+gesture must start on an unclaimed background element inside that graph's DOM
+root; an external sibling background does not belong to the graph.
 
 | Prop | Meaning |
 | --- | --- |
 | `callbacks` | `SelectCallbacks` — selection start and change events |
 | `className` | Class for the marquee element |
 
-`getSelectObject()` returns the underlying `RectSelectController`.
-
 The marquee element carries `data-snapline-type="selection"`; its geometry is
 written imperatively by the controller, so style it with CSS rather than
 Svelte state. Read the current selection at any time with
-`query(engine).selection()`.
+`graph.selection`.
 
-Per-node selection behavior (for example toggle-on-shift) is decided by the
-node's `resolveSelectionMode` callback, not by `Select`.
+Set `callbacks.canStart` to admit marquee gestures and
+`callbacks.resolveSelectionMode` to choose `"replace"`, `"add"`, or `"toggle"`
+for the rectangle. `callbacks.onSelectionChange` observes marquee membership.
+Node clicks have their own `NodeCallbacks.resolveSelectionMode` policy.
+SnapLine does not assign modifier-key meanings.
+
+Discover the live controller through `graph.query.get(RectSelectController)`.
+Observe graph selection with `graph.subscribeSelection(listener)`, which primes
+immediately and returns a disposer. Application records contain no runtime refs.

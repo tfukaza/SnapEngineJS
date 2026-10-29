@@ -1,0 +1,113 @@
+---
+title: Styling
+order: 2
+sectionTitle: Reference
+sectionOrder: 3
+---
+
+SnapLine components provide geometry and interaction without a built-in visual
+theme. This contract is the same for Svelte and React. Node content, connector
+appearance, line strokes, selection fills, camera controls, fonts, and layering
+belong to the application.
+
+## Optional stylesheet
+
+Import the shared stylesheet explicitly to use the package's example appearance:
+
+```ts
+import "@snap-engine/snapline/styles.css";
+```
+
+No JavaScript entry point or component imports this file automatically. Its
+selectors have zero specificity through `:where()`, so ordinary application
+selectors override them without `!important`. The stylesheet does not add node
+entrance animations or style custom connector roots and custom line renderers.
+
+Set CSS custom properties on an ancestor to customize the example appearance:
+
+```css
+.editor {
+  --snapline-connector-size: 12px;
+  --snapline-connector-background: #111;
+  --snapline-connector-border: 2px solid white;
+  --snapline-connector-shadow: none;
+  --snapline-line-color: #666;
+  --snapline-line-width: 2px;
+  --snapline-line-z-index: 1;
+  --snapline-selection-background: rgb(0 0 0 / 8%);
+}
+```
+
+The optional skin also exposes `--snapline-connector-radius`,
+`--snapline-controls-border`, `--snapline-controls-background`,
+`--snapline-controls-color`, `--snapline-controls-button-width`,
+`--snapline-controls-button-height`, `--snapline-controls-hover-background`,
+and `--snapline-controls-focus-color`.
+
+## Authoring your own appearance
+
+Without the optional stylesheet, provide dimensions for the built-in connector
+surface and a stroke for the built-in line path. An empty connector div has no
+intrinsic hit area. Lines and selection rectangles retain their geometry but
+need application CSS to become visible.
+
+```css
+[data-snapline-part="connector-surface"] {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: black;
+}
+
+[data-snapline-part="line-path"] {
+  fill: none;
+  stroke: black;
+  stroke-width: 2;
+}
+
+[data-snapline-part="line-arrow"] {
+  fill: black;
+}
+
+[data-snapline-type="selection"] {
+  background: rgb(0 0 0 / 10%);
+}
+```
+
+| Stable hook | Surface |
+| --- | --- |
+| `data-snapline-type="graph"` | Explicit graph DOM boundary |
+| `data-snapline-type="node"` | Node root |
+| `data-snapline-type="group"` | Group root |
+| `data-snapline-part="group-header"` | Built-in group drag header |
+| `data-snapline-part="connector-surface"` | Built-in connector root |
+| `data-snapline-part="line"` | Built-in line SVG |
+| `data-snapline-part="line-path"` | Built-in line stroke |
+| `data-snapline-part="line-arrow"` | Built-in arrow polygon |
+| `data-snapline-type="selection"` | Selection rectangle |
+| `data-snapline-type="camera-controls"` | Camera toolbar |
+| `data-snapline-action` | Camera action button |
+
+Custom connector snippets/render functions and custom line components own their
+markup and CSS. `className`, `style`, and `pathStyle` props remain available
+where supported; caller-supplied presentation is not a package default.
+The canvas minimap similarly receives its colors and line width through an
+explicit application-supplied `theme`.
+
+## Geometry and interaction CSS
+
+Styleless does not remove the mechanical rules needed to operate. Bindings
+retain absolute positioning, transform origins, runtime transforms and sizes,
+overflow for line SVGs, pointer routing, and hidden states before geometry is
+ready. Groups retain border-box sizing because their authored dimensions must
+match their measured bounds.
+
+Use `initialGeometry` for fixed node/group inline sizes. Use content or
+stylesheet classes when an axis is content-driven; geometry restoration may
+release an engine inline dimension back to those rules. Svelte Node host
+attributes and cosmetic styles use `elementProps`; React also has a `style` prop.
+
+Avoid overriding runtime-owned transforms, dimensions, and visibility. Put visual
+effects on a nested element when they need an independent transform. Layering,
+colors, borders, shadows, decorative sizes, cursors, and transitions remain
+application-controlled.

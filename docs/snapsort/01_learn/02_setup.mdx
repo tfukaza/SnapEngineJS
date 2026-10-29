@@ -1,0 +1,240 @@
+---
+title: Quickstart
+order: 1
+project: snapsort
+projectTitle: SnapSort
+section: learn
+sectionTitle: Learn
+sectionOrder: 1
+---
+
+## Install
+
+Install SnapSort and SnapEngine Core with your package manager. The `Engine`
+component and the Vanilla `Engine` class come from Core:
+
+```bash title="npm"
+npm install @snap-engine/snapsort @snap-engine/core
+```
+
+```bash title="pnpm"
+pnpm add @snap-engine/snapsort @snap-engine/core
+```
+
+```bash title="Yarn"
+yarn add @snap-engine/snapsort @snap-engine/core
+```
+
+```bash title="Bun"
+bun add @snap-engine/snapsort @snap-engine/core
+```
+
+## Your First Sortable List
+
+Wrap SnapSort components in an `Engine`, configure the collection callback,
+and render one `Item` per entry. This creates a working drag-and-drop list:
+
+```svelte framework=Svelte
+<script lang="ts">
+  // Import SnapEngine which SnapSort is built on top of.
+  import { Engine } from "@snap-engine/core/svelte";
+
+  // Import the components.
+  import { Container, Ghost, Item } from "@snap-engine/snapsort/svelte";
+  // Import types and helpers to manage the items being dragged.
+  import {
+    createSortEntries,
+    createSortTree,
+    applySortChange,
+    type ContainerCallbacks,
+    type GhostChangeEvent,
+    type ItemMoveEvent,
+  } from "@snap-engine/snapsort";
+
+  // Define a type for the JSON data representing each item.
+  type Task = { id: string; label: string };
+
+  // Build the data structure representing the initial list.
+  // The reducer returns the next tree; assignment updates Svelte.
+  // $state.raw avoids deep proxies around render entries and runtime objects.
+  let list = $state.raw(
+    createSortTree(
+      createSortEntries<Task>(
+        [
+          { id: "design", label: "Design" },
+          { id: "build", label: "Build" },
+          { id: "ship", label: "Ship" },
+        ],
+        (task) => task.id,
+      ),
+    ),
+  );
+
+  // Hook up the helper to update the list state.
+  // Advanced users may define their own callbacks.
+  function onItemMove(event: ItemMoveEvent) {
+    list = applySortChange(list, event);
+  }
+
+  function onGhostChange(event: GhostChangeEvent) {
+    list = applySortChange(list, event);
+  }
+
+  const callbacks = {
+    onItemMove,
+    onGhostChange,
+  } satisfies ContainerCallbacks;
+</script>
+
+<Engine id="quick-start">
+  <Container itemId="quick-start-root" config={{ callbacks }}>
+    {#each list.entries as entry (entry.itemId)}
+      {#if entry.isGhost}
+        <Ghost ghost={entry.ghost} />
+      {:else}
+        <Item itemId={entry.itemId}>{entry.value.label}</Item>
+      {/if}
+    {/each}
+  </Container>
+</Engine>
+```
+
+```tsx framework=React
+import { useCallback, useState } from "react";
+// Import the components.
+import { Engine } from "@snap-engine/core/react";
+import { Container, Ghost, Item } from "@snap-engine/snapsort/react";
+// Import types and helpers to manage the items being dragged.
+import {
+  createSortEntries,
+  createSortTree,
+  applySortChange,
+} from "@snap-engine/snapsort";
+import type { GhostChangeEvent, ItemMoveEvent } from "@snap-engine/snapsort";
+
+// Define a type for the JSON data representing each item.
+type Task = { id: string; label: string };
+
+// Build the data structure representing the initial list.
+function createInitialList() {
+  return createSortTree(
+    createSortEntries<Task>(
+      [
+        { id: "design", label: "Design" },
+        { id: "build", label: "Build" },
+        { id: "ship", label: "Ship" },
+      ],
+      (task) => task.id,
+    ),
+  );
+}
+
+export function QuickStart() {
+  const [list, setList] = useState(createInitialList);
+  // Hook up the helper to update the list state.
+  // Advanced users may define their own callbacks.
+  const onItemMove = useCallback((event: ItemMoveEvent) => {
+    setList((current) => applySortChange(current, event));
+  }, []);
+  const onGhostChange = useCallback((event: GhostChangeEvent) => {
+    setList((current) => applySortChange(current, event));
+  }, []);
+
+  return (
+    <Engine id="quick-start">
+      <Container
+        itemId="quick-start-root"
+        config={{
+          callbacks: {
+            onItemMove,
+            onGhostChange,
+          },
+        }}
+      >
+        {list.entries.map((entry) =>
+          entry.isGhost ? (
+            <Ghost key={entry.itemId} ghost={entry.ghost} />
+          ) : (
+            <Item key={entry.itemId} itemId={entry.itemId}>
+              {entry.value.label}
+            </Item>
+          ),
+        )}
+      </Container>
+    </Engine>
+  );
+}
+```
+
+```html framework=Vanilla
+<div id="quick-start">
+  <div data-snapsort-container>
+    <div data-item-id="design">Design</div>
+    <div data-item-id="build">Build</div>
+    <div data-item-id="ship">Ship</div>
+  </div>
+</div>
+```
+
+```javascript framework=Vanilla
+// Initialize the engine and container.
+import { Engine } from "@snap-engine/core";
+import { CollisionEngine } from "@snap-engine/core/collision";
+import { Container, Item } from "@snap-engine/snapsort";
+
+const root = document.querySelector("#quick-start");
+const list = root.querySelector("[data-snapsort-container]");
+const engine = new Engine();
+
+engine.setCollisionEngine(new CollisionEngine());
+engine.assignDom(root);
+engine.hydrate();
+
+const container = new Container(engine, null, { itemId: "quick-start-root" });
+container.element = list;
+container.hydrate();
+
+// Use the stable IDs declared in the markup.
+for (const element of list.querySelectorAll("[data-item-id]")) {
+  const itemId = element.dataset.itemId;
+  const item = new Item(engine, container, { itemId });
+  item.element = element;
+  item.hydrate();
+}
+```
+
+Give the container and Items visible dimensions and styling in your application.
+SnapSort is unstyled. Reorder and drop animations are opt-in through
+`config.animation`; use `defaultAnimations` from `@snap-engine/snapsort` for
+the standard preset.
+
+For a Vanilla integration, call `engine.destroy()` when removing the interface
+to release its objects and event listeners. Framework Engine components manage
+their own lifecycle.
+
+## Add Application Logic
+
+`onItemMove` is an explicit request to update your application state. You can
+use the same result to update another part of the application. For example,
+in Svelte, replace the Quickstart's handler with:
+
+```ts
+function onItemMove(event: ItemMoveEvent) {
+  const next = applySortChange(list, event);
+  list = next;
+  updateOtherPanel(next);
+}
+```
+
+`updateOtherPanel` is your application function, not a SnapSort API. You can
+also skip `applySortChange` and implement your own collection update.
+
+The handler runs inside the adapter's synchronous commit, after core updates
+its internal order. Returning normally completes your state update; the
+adapter finishes framework DOM reconciliation before SnapSort measures layout.
+For DOM-dependent work, use the framework's post-render mechanism. Keep React
+state updater functions pure; application side effects belong outside them.
+
+These callbacks report SnapSort-originated operations. If other code changes
+the collection order directly, derive shared application behavior from that
+state instead of expecting SnapSort to emit another callback.

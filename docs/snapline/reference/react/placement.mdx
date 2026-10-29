@@ -7,13 +7,27 @@ framework: react
 frameworkKey: placement
 ---
 
-Pass a core `PlacementController<T>` to `Placement`. Supply `children` as a
-render function `(snapshot: PlacementSnapshot<T>) => ReactNode` that returns
-the preview content. The adapter mounts an absolute wrapper and the
-controller updates its transform, size, visibility, and `data-allowed`
-imperatively, so pointer movement does not render React.
+`Placement` creates and owns its `PlacementController<T>`. Pass a
+`PlacementConfig<T>` through `config`; it contains `screenToWorld`, optional
+anchor, and the callback dictionary. The preview content receives a readonly
+`PlacementSnapshot<T>`.
 
-The component forwards pointer movement, primary commit, secondary-button
-cancel, outside cancel, and Escape cancel according to its boolean props.
-Application state should create the actual node from the controller’s
-`onCommit` event.
+Mount Placement inside NodeGraph. From a descendant component, call
+`useNodeGraph()` to access the graph, then start placement:
+
+```ts
+graph.query.get(PlacementController<PaletteItem>)?.begin(
+  item, { width: 120, height: 80 },
+);
+```
+
+The constructor instantiation expression preserves payload typing without a
+cast. The normal single-instance case needs no ID. Multiple instances can be
+discovered with `all()` and addressed by their generated runtime IDs.
+
+`cancelOnOutside`, `cancelOnSecondaryButton`, and `cancelOnEscape` each default
+to `true`. An invalid primary drop cancels as `"outside"` when `cancelOnOutside`
+is enabled; otherwise the preview remains active. The component owns window
+listeners and retained preview geometry. The application's `callbacks.onCommit` creates its own node record;
+SnapLine never changes the application document silently. Deactivation cancels
+a preview; unmounting destroys its controller.

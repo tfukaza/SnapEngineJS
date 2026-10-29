@@ -5,139 +5,205 @@ sectionTitle: Introduction
 sectionOrder: 1
 ---
 
-SnapLine ships its framework-neutral core and framework bindings in one
-package. Install the shared Engine binding for your framework alongside it.
+SnapLine ships its framework-neutral API and both framework bindings in one
+package. Install Core alongside it. Add SnapZap only when camera controls are
+needed.
 
 ```bash framework=svelte
-npm install @snap-engine/snapline @snap-engine/snapzap
+npm install @snap-engine/core @snap-engine/snapline svelte
 ```
 
 ```bash framework=react
-npm install @snap-engine/snapline @snap-engine/snapzap react react-dom
+npm install @snap-engine/core @snap-engine/snapline react react-dom
 ```
 
 ```bash framework=vanilla
-npm install @snap-engine/snapline
+npm install @snap-engine/core @snap-engine/snapline
 ```
 
 ## First graph
 
+Application records own the data. Each mounted Line declares its connection;
+SnapLine handles geometry without updating that collection every frame.
+
 ```svelte framework=svelte
 <script lang="ts">
   import { Engine } from "@snap-engine/core/svelte";
-
+  import "@snap-engine/snapline/styles.css";
+  import { Connector, NodeGraph, Node, Line, Select } from "@snap-engine/snapline/svelte";
   import {
-    Connector,
-    ControlledGraph,
-    Node,
-    Select,
-  } from "@snap-engine/snapline/svelte";
-  import { applyLineChange } from "@snap-engine/snapline";
-  import type { LineRecord } from "@snap-engine/snapline";
+    applyLineConnect, applyLineRemove,
+    type LineRecord, type NodeGraphCallbacks,
+  } from "@snap-engine/snapline";
 
-  // Your document owns the lines; each gesture proposes one atomic change.
-  // Return the list that should now be canonical — `$state.raw` because every
-  // update replaces the array rather than mutating it.
-  let lines = $state.raw<LineRecord[]>([]);
+  let lines = $state.raw<readonly LineRecord[]>([]);
+  const nodes = [
+    { id: "source", initialGeometry: { x: 80, y: 90, width: 160, height: 88 } },
+    { id: "result", initialGeometry: { x: 360, y: 180, width: 160, height: 88 } },
+  ];
+  const callbacks: NodeGraphCallbacks = {
+    createLineId: () => crypto.randomUUID(),
+    onLineInsert: event => {
+      lines = [...lines, {
+        id: event.lineId,
+        fromConnectorId: event.fromConnectorId,
+        toConnectorId: null,
+      }];
+    },
+    onLineConnect: event => { lines = applyLineConnect(lines, event); },
+    onLineRemove: event => { lines = applyLineRemove(lines, event); },
+  };
 </script>
 
-<Engine>
-  <Select />
-  <ControlledGraph
-    onLineChangeRequest={(request) => (lines = applyLineChange(lines, request))}
-  >
-  <Node id="source" x={80} y={90} className="node">
-    <strong>Source</strong>
-    <Connector id="source:value" name="value" rules={{ maxIncoming: 0 }} />
-  </Node>
-  <Node id="result" x={360} y={180} className="node">
-    <strong>Result</strong>
-    <Connector id="result:value" name="value" rules={{ maxOutgoing: 0, maxIncoming: 1 }} />
-  </Node>
-  </ControlledGraph>
+<Engine style="width:640px;height:400px">
+  <NodeGraph {callbacks}>
+    {#each lines as line (line.id)}
+      <Line {...line} />
+    {/each}
+    {#each nodes as node (node.id)}
+      <Node
+        {...node}
+        elementProps={{ style: "box-sizing:border-box;padding:12px;background:#f5f5f5;border:1px solid #ccc" }}
+      >
+        <strong>{node.id}</strong>
+        <Connector
+          id={node.id === "source" ? "source:value" : "result:value"}
+          name="value"
+          rules={node.id === "source" ? { maxIncoming: 0 } : { maxOutgoing: 0 }}
+        />
+      </Node>
+    {/each}
+    <Select />
+  </NodeGraph>
 </Engine>
 ```
 
 ```tsx framework=react
-import { useCallback, useRef } from "react";
+import { useState } from "react";
 import { Engine } from "@snap-engine/core/react";
-import { Connector, ControlledGraph, Node, Select } from "@snap-engine/snapline/react";
-import { applyLineChange } from "@snap-engine/snapline";
-import type { LineChangeRequest, LineRecord } from "@snap-engine/snapline";
+import "@snap-engine/snapline/styles.css";
+import { Connector, NodeGraph, Node, Line, Select } from "@snap-engine/snapline/react";
+import {
+  applyLineConnect, applyLineRemove,
+  type LineRecord, type NodeGraphCallbacks,
+} from "@snap-engine/snapline";
+
+const nodes = [
+  { id: "source", initialGeometry: { x: 80, y: 90, width: 160, height: 88 } },
+  { id: "result", initialGeometry: { x: 360, y: 180, width: 160, height: 88 } },
+];
 
 export function Graph() {
-  // Your document owns the lines; each gesture proposes one atomic change.
-  // The handler must return the next list synchronously, so keep the records
-  // in a ref (a functional setState would not have produced it in time) and
-  // mirror them into component state only if you render them.
-  const linesRef = useRef<LineRecord[]>([]);
-  const applyRequest = useCallback(
-    (request: LineChangeRequest) =>
-      (linesRef.current = applyLineChange(linesRef.current, request)),
-    [],
-  );
+  const [lines, setLines] = useState<readonly LineRecord[]>([]);
+  const callbacks: NodeGraphCallbacks = {
+    createLineId: () => crypto.randomUUID(),
+    onLineInsert: event => {
+      const line: LineRecord = {
+        id: event.lineId,
+        fromConnectorId: event.fromConnectorId,
+        toConnectorId: null,
+      };
+      setLines(current => [...current, line]);
+    },
+    onLineConnect: event => setLines(current => applyLineConnect(current, event)),
+    onLineRemove: event => setLines(current => applyLineRemove(current, event)),
+  };
   return (
-    <Engine>
-      <Select />
-      <ControlledGraph onLineChangeRequest={applyRequest}>
-      <Node id="source" x={80} y={90} className="node">
-        <strong>Source</strong>
-        <Connector id="source:value" name="value" rules={{ maxIncoming: 0 }} />
-      </Node>
-      <Node id="result" x={360} y={180} className="node">
-        <strong>Result</strong>
-        <Connector id="result:value" name="value" rules={{ maxOutgoing: 0, maxIncoming: 1 }} />
-      </Node>
-      </ControlledGraph>
+    <Engine style={{ width: 640, height: 400 }}>
+      <NodeGraph callbacks={callbacks}>
+        {lines.map(line => <Line key={line.id} {...line} />)}
+        {nodes.map(node => (
+          <Node
+            key={node.id}
+            {...node}
+            style={{ boxSizing: "border-box", padding: 12, background: "#f5f5f5", border: "1px solid #ccc" }}
+          >
+            <strong>{node.id}</strong>
+            <Connector
+              id={node.id === "source" ? "source:value" : "result:value"}
+              name="value"
+              rules={node.id === "source" ? { maxIncoming: 0 } : { maxOutgoing: 0 }}
+            />
+          </Node>
+        ))}
+        <Select />
+      </NodeGraph>
     </Engine>
   );
 }
 ```
 
+These examples explicitly import the optional skin for visible ports, lines,
+and selection. Replace it with your own CSS when needed. Node appearance and
+Engine dimensions are application choices too.
+
+## Application actions
+
+An Add/Delete button edits application collections directly. Components mount
+and unmount their runtime states without echoing structural callbacks. Supply
+persistent IDs separately from framework keys. Never use indexes or generate
+keys during rendering.
+
+Render handlers run synchronously inside the adapter's commit. Policies reject
+connections before mutation; ignoring a render request is a contract failure.
+For custom logic, compose it into the named handler. React state updaters must
+remain pure: run side effects outside the updater.
+
+A line being drawn has a null target. On connection its ID, component, DOM,
+and runtime state survive. Failed reconnect drops remove the line; cancellation
+restores its previous connection. A remaining Line whose endpoint disappears
+receives an explicit removal request after the complete commit.
+
+## Vanilla boundary
+
+Vanilla applications create and activate an explicit graph root, then activate
+Nodes and Connectors under it. The application owns DOM creation and removal.
+This small example mounts one draggable node; it does not enable line gestures.
+
+```html framework=vanilla
+<div id="graph" style="position:relative;width:640px;height:400px">
+  <div id="graph-scope" data-snapline-type="graph" style="position:absolute;inset:0">
+    <div id="source" style="position:absolute;left:0;top:0;background:#f5f5f5">
+      Source
+    </div>
+  </div>
+</div>
+```
+
 ```ts framework=vanilla
 import { Engine } from "@snap-engine/core";
 import { CollisionEngine } from "@snap-engine/core/collision";
-import {
-  ConnectorMirror,
-  NodeMirror,
-  applyLineChange,
-  attachControlledGraph,
-  type LineRecord,
-} from "@snap-engine/snapline";
+import { GraphController, NodeState } from "@snap-engine/snapline";
 
 const engine = new Engine();
-engine.setCollisionEngine(new CollisionEngine());
-engine.assignDom(document.querySelector("#graph")!);
+engine.collisionEngine = new CollisionEngine();
+engine.assignDom(document.querySelector<HTMLElement>("#graph")!);
 engine.hydrate();
 
-// A vanilla app owns the graph with a plain module: hold the records and
-// return the next list from each atomic proposal.
-let lines: LineRecord[] = [];
-const handle = attachControlledGraph(engine, {
-  onLineChangeRequest: (request) => (lines = applyLineChange(lines, request)),
+const graph = new GraphController(engine, null, {
+  adapter: { commit: change => change() },
+  callbacks: {},
 });
+graph.element = document.querySelector<HTMLElement>("#graph-scope")!;
+graph.hydrate();
 
-// Only changes with no originating request need an explicit push — loading a
-// saved graph, undo/redo, a collaborator's edit.
-handle.setCanonicalGraph({ lines });
-
-const source = new NodeMirror(engine, null, { id: "source" });
-source.element = document.querySelector("#source")!;
-source.worldTransform = { x: 80, y: 90 };
-source.hydrate();
-source.remeasureDomGeometry();
-
-const output = new ConnectorMirror(engine, source, {
-  id: "source:value",
-  name: "value",
-  rules: { maxIncoming: 0 },
+const node = new NodeState(engine, graph, {
+  id: "source",
+  initialGeometry: { x: 80, y: 90, width: 160, height: 88 },
 });
-output.hydrate();
+node.element = document.querySelector<HTMLElement>("#source")!;
+node.hydrate();
+node.scheduleGeometryWrite();
 ```
 
-Adapters create and destroy core objects automatically unless you supply an
-existing object. Topology is always controlled: your line records are the
-single source of truth, gestures arrive as one atomic `LineChangeRequest`
-each, and adopting a proposed line's id settles the dragged line in place.
-Vanilla integrations assign committed DOM elements, explicitly call `hydrate()`
-on parents before their children, and call `remeasureDomGeometry()` after layout.
+The final call queues the initial transform and authored sizes, then measures
+the retained element. Configure the graph's insertion,
+connection, and removal handlers before enabling line gestures. Each application
+line is registered through `graph.declareLine(record)`; the returned binding
+supports updates, runtime-state observation, and explicit destruction. A geometry
+writer paints the retained DOM, and the application releases it on removal.
+
+See the [Vanilla NodeGraph reference](/docs/snapline/reference/vanilla/node-graph)
+for the explicit adapter/declaration lifecycle, or the matching
+[Svelte](/docs/snapline/reference/svelte/node-graph) and
+[React](/docs/snapline/reference/react/node-graph) pages for framework roots.

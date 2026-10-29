@@ -78,8 +78,7 @@ export const exploreEntries: readonly ExploreCatalogEntry[] = [
     status: "available",
     maturity: "early-beta",
     href: "/snapsort",
-    docsHref: "/docs/snapsort/introduction",
-    examplesHref: "/docs/snapsort/examples",
+    docsHref: "/docs/snapsort/learn",
     motif: "sort",
     accent: "var(--color-primary)",
   },
@@ -96,9 +95,11 @@ export const exploreEntries: readonly ExploreCatalogEntry[] = [
   {
     slug: "snapzap",
     name: "SnapZap",
-    summary:
-      "A focused zoom-and-pan interaction toolkit being explored on top of the shared SnapEngine foundation.",
+    tagline: "Zoom and pan anything.",
+    summary: "Zoom and pan interactions powered by SnapEngine Core.",
     status: "coming-soon",
+    href: "/snapzap",
+    docsHref: "/docs/snapzap/introduction",
     motif: "viewport",
     accent: "var(--color-background-dark)",
   },

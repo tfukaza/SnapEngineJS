@@ -1,0 +1,86 @@
+---
+title: Minimap
+order: 9
+framework: vanilla
+frameworkKey: minimap
+---
+
+`MinimapController` observes live node geometry and the active camera. It extends
+`BaseObject`, uses the engine render queue, and does not require SnapZap.
+`paintMinimap` renders its geometry onto an application-owned canvas.
+
+```ts
+import { MinimapController, paintMinimap } from "@snap-engine/snapline";
+
+const theme = {
+  background: "#ffffff",
+  nodeFill: "#2563eb",
+  groupStroke: "#16a34a",
+  viewportStroke: "#dc2626",
+  strokeWidth: 2,
+};
+const minimap = new MinimapController(graph, { padding: 10 });
+minimap.size = { width: 220, height: 140 };
+const unbind = minimap.bindGeometryWriter((geometry) => {
+  paintMinimap(canvas, geometry, theme, window.devicePixelRatio);
+});
+minimap.hydrate();
+// On removal: unbind(); minimap.destroy(false);
+```
+
+Place the canvas outside the camera's transformed DOM layer. Give it explicit
+CSS dimensions, `pointer-events: none`, and `aria-hidden="true"`. The application
+owns its structure. Measure a responsive host in a read stage, update `size`, and
+handle device-pixel-ratio changes; the framework components provide that wiring.
+
+## Stable fit
+
+The minimap fits the union of measured node and group world bounds, preserving
+aspect ratio and centering unused space inside `padding`. Camera movement changes
+only the viewport indicator. Nodes appear as rectangles; groups appear as outlines
+behind ordinary nodes. The original viewport outline is clipped at the surface.
+
+During any node/group move or resize gesture, the fitted world bounds stay fixed.
+Nodes continue to move within that projection, including temporarily beyond the
+map. The fit updates after the last active gesture ends or is cancelled. Node
+membership changes during a gesture also defer refitting. Host resizing reprojects
+the same held world bounds. Mounting during a gesture fits the current geometry
+first, then holds it until that gesture ends.
+
+An empty graph, unmeasured zero-area nodes, or insufficient space after padding
+produces an empty map without a viewport indicator. `padding` and `size` must be
+finite and nonnegative. Size starts at zero until assigned. Padding and theme are
+explicit choices; there is no built-in palette or widget size.
+
+## Rendering and ownership
+
+`bindGeometryWriter(writer)` primes one writer with the current snapshot and
+returns a disposer. A later binding replaces it; an older disposer cannot remove
+the new writer. `MinimapGeometrySnapshot` contains `size`, projected `nodes` with `id`,
+`group`, and `rect`, and a nullable `viewport` rectangle, all in CSS pixels.
+The painter scales the backing store by the supplied positive pixel ratio.
+
+Geometry changes coalesce at `WRITE_3`. The controller reads cached measured bounds
+without querying node DOM or polling every animation frame. Dehydration releases
+observations and pending work; rehydration rebuilds current graph state. Application
+graph records, selection, and camera position are never mutated by the minimap.
+
+The first version renders no connections or selection state and accepts no input.
+A custom geometry writer may replace the canvas painter.
+
+## Observation primitives
+
+`graph.query.subscribe(NodeState, callback)` returns an independent disposer and
+notifies after completed live-node membership changes. Read `graph.query.all(NodeState)`
+in the callback; subscriptions prime immediately.
+
+Each node exposes readonly `geometryInteraction` (`"move"`, `"resize"`, or `null`)
+and `subscribeGeometryInteraction(callback)`, whose callback receives the node.
+This multicast observer reports initiating gestures, including cancellation and
+deactivation. It does not replace application callbacks or mark every carried
+node as a separate gesture.
+
+Use `subscribeGeometryUpdateRequests` for geometry observation. Programmatic transform
+updates retain the explicit `worldTransform` plus `scheduleTransformAndLines()`
+contract. `authoredGeometrySnapshot` describes current authored/local dimensions; the minimap
+uses copied measured, transformed collision bounds instead.

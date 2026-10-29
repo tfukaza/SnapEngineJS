@@ -7,7 +7,8 @@ framework: vanilla
 frameworkKey: placement
 ---
 
-Create `PlacementController<T>` with `screenToWorld`, optional callbacks, and an
+Construct `new PlacementController<T>(graph, config)` under an explicit graph.
+The config supplies `screenToWorld`, optional callbacks, and an
 optional normalized anchor. Points and sizes are the shared `Point` and `Size`
 types from `@snap-engine/core/geometry`; under a camera, `screenToWorld` can
 return `pointerPositionFromScreen(engine.camera, screen.x, screen.y)`.
@@ -21,3 +22,10 @@ return `pointerPositionFromScreen(engine.camera, screen.x, screen.y)`.
 | `snapshot` | Current immutable placement state |
 
 Callbacks are `canPlace`, `onPreview`, `onCommit`, `onCancel`, and `onChange`.
+The default normalized anchor is `{ x: 0.5, y: 0.5 }`; callers may set it in
+config or per `begin`. `subscribeSnapshot` primes immediately;
+`bindGeometryWriter` primes the retained preview painter and returns a disposer.
+The controller installs no DOM listeners. Feed screen positions to `update`,
+then call `commit` or `cancel` from application-owned input handlers.
+
+Vanilla controllers activate with `hydrate()` and release with `destroy(false)`. Framework Placement components own these steps and accept configuration rather than an existing controller.

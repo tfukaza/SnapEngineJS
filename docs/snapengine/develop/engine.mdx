@@ -1,0 +1,204 @@
+---
+title: The Engine
+order: 2
+project: snapengine
+projectTitle: SnapEngine Core
+section: develop
+sectionTitle: Develop
+sectionOrder: 2
+---
+
+## Import
+
+```ts
+import { Engine } from "@snap-engine/core";
+```
+
+## Universal construction and browser activation
+
+`new Engine()` is inert and safe on the server. It stores authored callback
+slots without creating input listeners, observers, a global manager, or a frame
+loop. Asset constructors are also inert and server-safe.
+
+```ts
+import { Engine, ElementObject } from "@snap-engine/core";
+
+const engine = new Engine();
+engine.assignDom(document.getElementById("engine-container")!);
+engine.hydrate();
+const object = new ElementObject(engine);
+object.assignDom(document.getElementById("item")!);
+object.hydrate();
+```
+
+`hydrate()` requires a browser and an assigned container. Repeated calls are
+idempotent. A failed activation releases acquired resources and can be retried.
+`destroy()` works before or after activation, is idempotent, and is terminal.
+The `element` setter records the container just like `assignDom()`; neither
+activates an inert Engine. `engine.hydrated` reports completed activation.
+
+## Svelte and React
+
+Use `Engine` from `@snap-engine/core/svelte` or
+`@snap-engine/core/react`. Both render ordinary children on the server
+and automatically activate after mounting. Contexts expose actual inert objects; native framework hooks activate them in
+parent order. Asset refs can expose an instance before it is hydrated.
+
+Set `autoHydrate={false}` to postpone interactivity. After mounting, call
+`engine.hydrate()` through the Engine binding/ref. Server DOM remains visible
+while activation waits. For an explicitly client-only subtree, set `ssr={false}`:
+the server and initial client render contain only the shell, and children appear
+after Engine activation. Changing `ssr` requires remounting.
+
+All assets support explicit `hydrate()`, reversible `dehydrate()`, and terminal
+`destroy()`. Assigning DOM alone does not activate an object. Deactivation releases
+runtime resources while retaining authored state and DOM. Engine activation does
+not automatically activate public assets; framework hooks handle their lifetimes.
+
+The Engine belongs to its component unless supplied through the `engine` prop.
+An injected Engine remains caller-owned and must outlive the mounted binding.
+Create one Engine per rendered instance, rather than caching Engines by ID
+across server requests.
+
+## Runtime failure isolation
+
+An exception in engine-owned runtime work retires that Engine. This includes
+scheduled tasks, frame callbacks, input and DOM callbacks, container events,
+collisions, animation callbacks, and debug rendering. Returned callback promise
+rejections follow the same policy. The shared frame loop continues for other
+Engines, including the rest of the current frame. Retirement releases scheduler
+waits for outstanding tasks without waiting for those tasks to settle. It does
+not cancel arbitrary authored async work; use `engine.frameController.signal`
+when an operation needs cancellation.
+
+`engine.failure` retains the first `{ error, source }` record. `error` is the
+original thrown value; `source` identifies the runtime boundary. The error is
+reported through `reportError` (or `console.error` when unavailable). Cleanup
+errors are reported separately and cannot replace the original failure.
+
+A failed Engine reports `hydrated === false`, aborts its frame-controller
+signal, releases input capture/listeners, observers, animations, and runtime
+objects, and removes its queued work and global registration. `destroy()` and
+later object disposal remain safe. Failure is terminal: create a fresh Engine
+and remount its scene to recover.
+
+The default Vanilla presentation replaces the canvas contents with an alert
+reading **Aw, Snap (Engine)**. React and Svelte bindings instead update their
+own state and reconcile their children into that alert. They preserve the
+canvas host and render the fallback outside any camera transform.
+
+Custom integrations can own presentation through
+`engine.assignDom(element, { renderFailure })`. This callback runs once after
+cleanup, at `IDLE`, and receives `(failure, contentHeight)`. Core captures the
+canvas's content-box height in CSS pixels before teardown, excluding padding
+and borders. Framework integrations
+must use it to update state rather than mutate framework-owned DOM. Core does
+not replace the host's children when this callback is supplied.
+
+Lifecycle validation errors and failed browser activation keep their existing
+throw/rollback behavior. Unrelated application exceptions and promises not
+returned to an engine callback are outside this boundary.
+
+## Engine Events
+
+```ts
+engine.event.container.resized.layout = ({ bounds }) => {
+  console.log(bounds.width, bounds.height);
+};
+
+engine.event.container.resized.layout = null;
+```
+
+`bounds` is the container's viewport rectangle as a
+[`Bounds`](/docs/snapengine/develop/geometry); `engine.containerBounds`
+holds the latest one.
+
+| Event               | Description                                                     |
+| ------------------- | --------------------------------------------------------------- |
+| `assigned` | Fired after activation, and after subsequent active container assignments. |
+| `resized` | Fired when the container or document body is resized. |
+| `moved` | Fired when scrolling changes the container's viewport position. |
+
+Each event is a named callback dictionary. Assign a function to a string or
+symbol key to install it; assigning another function replaces it, and assigning
+`null` removes it. Handlers receive `{ element, bounds }` and bind `this` to the
+Engine. Independent consumers use different keys. Engine services keep private
+registrations, so application slots cannot replace camera or binding listeners.
+
+## Frame Controller
+
+`engine.frameController` runs application controllers from SnapEngine's shared
+`requestAnimationFrame` loop. Each callback runs synchronously at the start of
+the frame, while the engine is `IDLE` and before the `READ_1` queue is
+snapshotted. Work queued by the callback can therefore participate in every
+stage of that same frame.
+
+```ts
+const controller = new AbortController();
+
+engine.frameController.callbacks.interaction = {
+  callback: ({ timestamp }) => {
+    updateInteraction(timestamp);
+  },
+  signal: controller.signal,
+};
+
+controller.abort(); // Removes this entry automatically.
+engine.frameController.callbacks.interaction = null; // Explicit removal is also available.
+```
+
+`timestamp` is the timestamp supplied by the browser for that shared animation
+frame. Callbacks run in assignment order from a stable snapshot. A callback
+added during a tick starts on the next tick, while a callback removed or
+aborted before its turn is skipped. Replacing a slot creates a new registration
+at the end of the order; it waits for the next snapshot when assigned during
+a frame. Aborting a replaced entry cannot remove its successor. Frame entry
+records are copied at assignment; replace the entry to change its callback or
+signal. Removed slots are absent from the dictionary.
+
+Frame callbacks are synchronous and are not awaited. Keep frame-critical state
+changes inside the callback, and use `object.schedule()` for staged DOM reads
+and writes. A thrown error or a returned thenable rejection retires the owning
+Engine and skips its remaining work; other Engines continue. A promise
+continuation cannot join the current frame.
+
+The controller's `signal` represents the Engine lifetime. `engine.destroy()`
+aborts it and removes all frame callback entries before input listeners are torn
+down, so controllers that own an active gesture can perform terminal cleanup.
+
+## Feature Hooks
+
+```ts
+import { CollisionEngine } from "@snap-engine/core/collision";
+import { DebugRenderer } from "@snap-engine/core/debug";
+
+engine.enableAnimationEngine();
+engine.setCollisionEngine(new CollisionEngine());
+engine.enableDebug(new DebugRenderer());
+engine.disableDebug();
+```
+
+## Public API
+
+| API                                                    | Description                                                                      |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| `new Engine()`                                  | Creates an inert engine instance.                                                      |
+| `engine.element = element`                             | Assigns the engine container.                                                    |
+| `engine.assignDom(element, options?)`                            | Assigns the engine container explicitly.                                         |
+| `engine.hydrate()` | Activates browser resources after container assignment. |
+| `engine.hydrated` | Whether the Engine is active and has not failed. |
+| `engine.failure` | The first terminal runtime failure, or null. |
+| `engine.destroy()`                                     | Cleans up input, debug, resize observation, and global registration.             |
+| `engine.query.get(Type, runtimeId)` | Returns an active object by runtime class and generated ID. |
+| `engine.event.container[event][name] = callback` | Installs or replaces a named container callback. |
+| `engine.event.container[event][name] = null` | Removes a named container callback. |
+| `engine.frameController`                               | Returns the Engine-owned shared-frame controller.                                |
+| `engine.frameController.signal`                        | Aborts when the Engine destroys the controller.                                  |
+| `engine.frameController.callbacks[name] = { callback, signal? }` | Installs a synchronous pre-`READ_1` callback. |
+| `engine.frameController.callbacks[name] = null` | Removes a named frame callback. |
+| `engine.enableAnimationEngine()`                       | Enables animation processing in the frame loop.                                  |
+| `engine.setCollisionEngine(collisionEngine)`           | Installs a collision engine.                                                     |
+| `engine.enableDebug(renderer)`                    | Enables a debug renderer.                                                        |
+| `engine.disableDebug()`                                | Disables and removes the debug renderer.                                         |
+
+See [object queries](/docs/snapengine/develop/object-query) for typed discovery and lifecycle observation.

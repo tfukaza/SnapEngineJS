@@ -1,309 +1,183 @@
 ---
-title: SnapLine NodeGraph composition decision record
+title: SnapLine NodeGraph composition contract
 hidden: true
 ---
 
-# SnapLine NodeGraph composition decision record
+# NodeGraph composition
 
-Status: deferred design record — implementation has not started; remaining API decisions are unresolved
-Recorded: 2026-08-15
-Reconciled: 2026-10-23; planning status updated 2026-10-24
-Related:
-[current architecture](./current-architecture.md) ·
-[ownership specification](./ownership-specification.md) ·
-[migration notes](./migration-notes.md)
+Status: implemented and verified on 2026-10-27 against the approved NodeGraph contract.
+The root [roadmap](../../../TODO.md) tracks open work.
 
-This document records the decisions made while designing the next SnapLine
-framework API. It is intentionally separate from the current-architecture
-document: everything here is proposed until implementation and verification
-land.
+## Purpose
 
-Initial SSR presentation is implemented under the separate
-[implementation plan](../../snapengine/design/ssr-hydration-plan.md), covering
-server-rendered nodes/connectors and optional saved line geometry. That work
-does not require implementing this proposal's unresolved NodeGraph APIs.
-ControlledGraph now owns graph-level line rendering. The remaining NodeGraph
-composition, command, and history APIs in this record remain deferred.
+Make a graph an explicit composable scope while retaining application data and
+framework DOM ownership. Independent roots share an Engine without sharing
+connections, selection, or graph-specific tools.
 
-## Accepted design directions
-
-These are the latest accepted design directions. Superseded exploration has
-been removed. This document does not describe the shipped `ControlledGraph`
-API. The feature freeze was lifted on 2026-10-24; the remaining design questions
-below still require resolution. Open work is indexed in the root
-[roadmap](../../../TODO.md).
-
-### Reference projects are use-case fixtures
-
-Painterly Sandbox, Interview Prep, and other applications are references for
-behaviors that SnapLine should be capable of expressing. Their current stores,
-record schemas, callbacks, component boundaries, and imperative APIs are not
-compatibility requirements.
-
-SnapLine should choose one coherent API according to SNAPZEN ownership rules.
-Reference applications should be migrated to that API when necessary. The
-behaviors extracted from them become acceptance cases, including:
-
-- atomic replacement of an occupied connection;
-- dynamic connectors inside sortable content;
-- graph persistence, load, undo, and redo;
-- whole-node or perimeter connector surfaces;
-- custom line visuals with hit targets and labels;
-- deterministic initial geometry and eventual SSR hydration.
-
-Do not add alternate mutation paths, reconciliation modes, or compatibility
-shapes merely to preserve how a reference application currently works.
-
-### One topology gateway with named operations
-
-Framework arrays provide the initial graph. After activation, every topology
-change goes through a named `NodeGraph` command. The command invokes the
-corresponding named callback, the callback synchronously updates framework
-state and returns an explicit decision, and SnapLine reconciles to that
-decision.
-
-This applies to gestures, application commands, load, collaboration, undo,
-and redo. Applications do not mutate topology behind SnapLine and then ask it
-to discover the change.
-
-The public API does not use a generic `GraphChange` union, `applyGraphChange`,
-or one multiplexed `decide()` callback. The semantic callback families are:
-
-```ts
-interface NodeGraphCallbacks<TNode, TConnector, TLine> {
-  onNodeInsert?: NodeInsertCallback<TNode>;
-  onNodeRemove?: NodeRemoveCallback<TNode, TConnector, TLine>;
-
-  onConnectorInsert?: ConnectorInsertCallback<TConnector>;
-  onConnectorRemove?: ConnectorRemoveCallback<TConnector, TLine>;
-  onConnectorReparent?: ConnectorReparentCallback<TConnector>;
-
-  onLineInsert?: LineInsertCallback<TLine>;
-  onLineConnect?: LineConnectCallback<TLine>;
-  onLineRemove?: LineRemoveCallback<TLine>;
-
-  onGraphRestore?: GraphRestoreCallback<TNode, TConnector, TLine>;
-  flushMutation?: (mutation: () => void) => void;
-}
-```
-
-The exact generic spelling is not final. The accepted behavior is:
-
-- a node removal includes its connectors and incident lines in one atomic
-  decision;
-- a connector removal includes its incident lines in one atomic decision;
-- connector reorder within the same logical node is geometry/layout work, not
-  topology;
-- connector reparenting is topology;
-- a line connection includes every line displaced by capacity policy, so an
-  occupied-target replacement is one callback, one framework update, and one
-  history operation;
-- adapters provide the synchronous framework flush boundary;
-- an opt-in `defaultCallbacks(...)` quickstart is composed from exported pure
-  reducers.
-
-### There is no public preview-line concept
-
-A line being drawn is not a different entity or a separate presentation
-record. Every rendered line uses the same runtime entry and the same framework
-component:
-
-```ts
-interface GraphLineEntry<TData = unknown> {
-  id: LineId;
-  sourceConnectorId: ConnectorId;
-
-  // Null only while a newly created line is following the pointer.
-  targetConnectorId: ConnectorId | null;
-
-  data: TData;
-  mirror: LineMirror | null;
-
-  // Null means that SSR must omit the line until geometry is available.
-  initialGeometry: LineGeometrySnapshot | null;
-}
-```
-
-The runtime collection does not expose `isPreview`, `draft`, a preview union,
-`LinePresentationInsert`, `LinePresentationRemove`, `renderableLines`, or a
-separate preview collection. SnapLine may still keep private gesture state
-such as `creating`, `reconnecting`, or `over-target`; private engine state does
-not become framework topology.
-
-New-line gesture lifecycle:
+## High-level flow
 
 ```text
-pointer threshold
-    -> create one line with targetConnectorId: null
-    -> onLineInsert asks the framework to render that line
-    -> pointer movement writes geometry through the retained LineMirror
-    -> successful release calls onLineConnect
-    -> unsuccessful release calls onLineRemove
+new line gesture:
+    application supplies stable ID
+    engine creates one line state
+    render callback adds incomplete application record
+    keyed Line component binds the same state
+
+pointer movement:
+    engine updates internal geometry
+    scheduled property writes paint retained elements
+
+accepted connection:
+    policy validates complete connection and displacements
+    engine updates internal state
+    one callback updates application endpoints and displaced records
+
+application changes:
+    application updates keyed collections
+    framework reconciles component structure
+    engine resolves the resulting declarations
+
+load or undo:
+    application restores its document
+    engine restores committed geometry in the same coordinated commit
+    unchanged keyed objects remain mounted
 ```
 
-An accepted connection retains the same line ID, mirror, keyed component, and
-DOM element. SnapLine never replaces an incomplete line with a second
-"canonical" line.
+SnapLine separates application records from live interaction state. The
+application owns data and structural DOM. The engine owns input, connections,
+geometry, collision state, and retained property writes.
 
-Reconnect lifecycle:
+## Graph ownership and discovery
 
-- the canonical endpoints remain unchanged while the mirror follows the
-  pointer;
-- successful release calls `onLineConnect` with previous endpoints, next
-  endpoints, and any displaced lines;
-- releasing unconnected calls `onLineRemove` when the interaction semantics
-  mean disconnect/delete;
-- canceling restores the mirror to the unchanged endpoints without a topology
-  callback.
+Every object belongs to an explicit NodeGraph/GraphController root. Each root
+owns its registry: domain indexes, line declarations, selection, groups,
+interaction bookkeeping, and reconciliation. There is no engine-wide default
+graph. Domain IDs are required and construction-only. Nodes and Groups share
+one namespace, Connectors share another across all nodes, and Lines have a
+third. IDs are opaque and unique within each namespace in a graph.
 
-The working event shape is:
+Core runtime IDs remain separate from persistent domain IDs. Engine.query
+provides typed engine-wide discovery; graph.query filters that inventory to
+its scope, preserving activation, subclass, readonly snapshot, and subscription
+contracts. `useNodeGraph()` accesses the enclosing framework root; component
+refs and runtime states in application records are not part of this boundary.
 
-```ts
-interface LineConnectEvent<TLine> {
-  line: TLine;
-  previousEndpoints: LineEndpoints | null;
-  nextEndpoints: LineEndpoints;
-  displacedLines: readonly TLine[];
-}
-```
+Frameworks own component lifetimes. Unmount removes runtime membership before
+cleanup; remount creates a new runtime identity. Vanilla code constructs,
+hydrates, dehydrates, and destroys primitives explicitly. Whole graph teardown
+is silent and does not ask the application to rewrite its document.
 
-`onLineConnect` always means "commit this line at these endpoints." A null
-`previousEndpoints` denotes its first completed connection. Reconnect,
-direction change, and occupied-target replacement are context carried by the
-same semantic operation rather than separate public line kinds.
+## Component declarations and structural commits
 
-### Structural rendering, history, and persistence
+NodeGraph receives ordinary framework children, not a canonical document or a
+renderer factory. Nodes/Connectors register on mount. Each mounted Line declares
+`id`, `fromConnectorId`, nullable `toConnectorId`, and optional opaque `payload`.
+Bindings update declarative inputs without recreating their runtime state.
 
-`onLineInsert` is structural framework work: the line must exist in the
-framework collection so the application can render its chosen component.
-It is not committed topology while `targetConnectorId` is null.
+Render node, line, and connector collections with persistent domain keys. Keep
+renderer component types stable. Keys preserve sibling component/DOM identity;
+they do not guarantee zero React render calls. Immutable helpers retain
+unchanged record references and return the original collection on a no-op.
+Framework rerenders do not replace engine-owned transforms or SVG geometry.
 
-Therefore:
+An application action edits its collections directly. Components reconcile
+these changes without echoing structural callbacks. `graph.commit` coordinates
+multi-record changes and geometry restoration synchronously through the
+framework adapter. The adapter invokes its mutation once, flushes structure and
+bindings, propagates errors, and never retries or retains work.
 
-- inserting an incomplete line does not create a history entry;
-- removing that incomplete line does not create a history entry;
-- the first successful `onLineConnect` creates the topology/history entry;
-- reconnect and displaced-line replacement are each one atomic history entry;
-- `captureSnapshot()` excludes incomplete lines and all runtime mirrors;
-- `restore(snapshot)` is the named atomic path for load, undo, and redo.
+## Named line lifecycle
 
-Runtime node and line dictionaries may contain mirror fields for direct
-imperative access. They are deliberately not serializable documents. The
-official graph snapshot boundary produces plain topology and committed
-geometry; reference applications must persist that representation rather
-than cloning runtime entries.
+A new pointer gesture checks required render handlers and obtains an ID through
+application `createLineId`. It creates one LineState and invokes `onLineInsert`
+inside the adapter commit. The application adds a record with a null target;
+the mounted Line claims the existing state. There is no public preview record,
+separate preview renderer, or runtime state field in application records.
 
-### Composition and graph scope
+Connector rules and graph `canConnect` validate candidates before mutation,
+including complete displaced-line information. On an accepted drop, the engine
+updates internal bookkeeping and invokes `onLineConnect` once. The handler
+updates endpoints and removes displaced records atomically. No additional
+removal notification is emitted for replacement displacements.
 
-`NodeGraph` is a real container with ordinary framework children. Headers,
-footers, overlays, lines, nodes, fragments, conditions, and keyed loops may all
-be declared directly inside it. `Node` does not secretly render outgoing
-lines, and `NodeGraph` does not require snippets or render functions for graph
-composition.
+Render handlers return void and must update declarations synchronously. A
+promise or missing acknowledgment is a contract failure, not rejection. The
+application creates payloads in `onLineInsert`; no separate seed resolver is
+needed. Existing connector input/connection observations remain distinct from
+root structural render handlers.
 
-Each `NodeGraph` creates a distinct runtime graph scope under its Engine.
-Connector IDs, candidate discovery, line reconciliation, selection, queries,
-and imperative commands are graph-scoped rather than merely engine-scoped.
-Two graphs under one Engine cannot connect to or replace one another's
-objects.
+A failed pointer drop removes a new incomplete line or the existing reconnecting
+line through `onLineRemove`. Cancellation restores a reconnect's committed
+connection without a topology callback, or removes a new incomplete line.
 
-Svelte exposes direct bindable mirrors and React uses refs. Runtime node arrays
-may therefore use entries such as:
+After a complete framework commit, a remaining line whose non-null endpoint
+is missing receives one removal request. Same-commit endpoint remounts survive.
+A Line already unmounted by the application needs no request. Missing endpoints
+do not remain indefinitely latent.
 
-```ts
-interface GraphNodeEntry<TData = unknown> {
-  id: NodeId;
-  data: TData;
-  initialGeometry: InitialNodeGeometry;
-  mirror: NodeMirror | null;
-}
-```
+## Geometry and scheduling
 
-### Representation and SnapSort integration
+Ordinary nodes are engine-positioned and engine-resized. `initialGeometry`
+provides one-shot world position and optional unscaled dimensions; it does not
+control the live node after activation. There are no edit/view or geometry
+ownership modes. Whole nodes positioned by external layout are deferred.
 
-SnapLine/SnapEngine own live geometry. Pointer movement, CSS transforms, path
-writes, hover, and other representation changes do not update framework graph
-arrays. Geometry commit notifications may update persisted mount seeds without
-becoming topology changes.
+The framework creates/removes/reorders elements. SnapLine writes transforms,
+dimensions, SVG attributes, and other permitted retained properties through
+SnapEngine stages. Pointer movement does not update framework collections.
+Geometry writers have one owner and may paint several retained targets.
+Observers use subscribeGeometryUpdateRequests, select their scheduler stage,
+and read copied geometry snapshots there.
 
-Nodes need two explicit geometry ownership modes:
+Node/connector scheduleGeometryUpdate requests coalesced measurement and
+incident-line refresh. Applications use this for dynamic content. Neither
+asset discovers the other's ancestors or acquires a dependency on it. Existing
+SnapSort visual invalidation can be composed by the application, but notification
+alone does not promise zero-frame dependency latency.
 
-```ts
-type NodeGeometryOwnership =
-  | { kind: "snapline"; initial: InitialNodeGeometry }
-  | { kind: "layout" };
-```
+## Persistence and restoration
 
-- `snapline` means SnapLine writes node transforms and resize geometry;
-- `layout` means an ancestor or layout system owns position and size while
-  SnapLine measures them;
-- SnapSort and SnapLine never bind to or write the same DOM element;
-- a sortable item that is also a graph node uses nested elements with explicit
-  ownership.
+The application serializes its records and owns history grouping/stacks.
+Graph.captureGeometry captures copied committed node positions/authored sizes
+and valid saved line anchors. It excludes incomplete lines, runtime references,
+application payloads, camera state, and selection. Active drags, resizes, and
+reconnects do not overwrite committed checkpoints with prospective geometry.
 
-A node-level geometry invalidation primitive lets integrations report that
-descendant connector positions changed without a node resize:
+Restore application collections and graph geometry within one commit. Stable
+keys and IDs retain surviving runtime objects/DOM. Validate snapshot values
+before applying geometry and resolve restored node IDs after target components
+finish mounting. Invalidate active gesture work before replay. Recompute
+connector geometry and group membership through engine scheduling; do not echo
+connection or geometry-commit notifications for replay.
 
-```ts
-node.invalidateGeometry();
-connector.invalidateGeometry();
-```
+Saved anchors are SSR presentation seeds matched to exact line/endpoint IDs,
+not topology or collision authority. Without usable saved geometry, omit line
+SVG until client geometry is ready. Hydration retains seeded markup. SVG marker
+IDs must remain unique when different scopes reuse domain IDs.
 
-The final name is open. The behavior must coalesce DOM measurement, connector
-collider updates, and incident-line writes at scheduler-safe stages. SnapLine
-does not acquire a SnapSort dependency or discover sortable ancestors.
+## Tools, policy, and failure
 
-SnapSort ghosts render connector-looking presentation markup only. They never
-mount a second live `Connector` with the same graph-scoped ID.
+Selection, groups, minimaps, and camera-fit discovery use graph scope. Nodes
+have one direct group parent; cycles are rejected; group carry deduplicates
+members without changing selection. Existing group policies remain explicit.
+GraphCamera composes the chosen SnapZap camera; it does not introduce a second
+input controller or animation clock. Graph roots share their Engine's world and
+camera rather than creating independent viewports.
 
-### Connector surfaces and custom line rendering
+Custom connector roots use native HTML/SVG source targeting, collider broad
+phase, target hit testing, and anchor resolution. Filter out foreign graph
+candidates before admission. Snapshot coordinate spaces remain explicit.
 
-Connector IDs are opaque, stable, application-supplied identities. Callbacks
-carry endpoint mirrors and application metadata; applications do not parse an
-ID string to recover its node or port.
+Contract failures use the existing per-Engine runtime boundary. Cleanup releases
+input claims, writers, subscriptions, tasks, and runtime bindings even when
+callbacks fail. No arbitrary application-state rollback is attempted. Another
+graph under the same Engine is not a separate failure boundary.
 
-A connector surface must be able to define broad-phase bounds, source hit
-testing, target hit testing, and anchor resolution. This supports point ports,
-rectangular or circular node perimeters, and other explicit interaction
-surfaces without creating special node-edge APIs.
+## Deliberately deferred
 
-A custom line component receives the uniform line entry. Its live mirror owns
-one geometry writer, and that writer may update multiple retained targets such
-as a visible SVG path, a wider hit path, and an HTML label. Pure geometry does
-not require framework renders.
-
-### Initial geometry and SSR alignment
-
-Managed nodes receive one-shot initial `x`, `y`, and optional size values.
-Lines receive complete start/end anchor geometry, not `initialX`/`initialY`.
-Changing an initial seed after mount does not control live geometry; history,
-load, and collaboration use an explicit batched geometry-restore command.
-
-Align future NodeGraph rendering with the separate SSR plan:
-
-- a line with saved geometry and `mirror: null` renders static markup;
-- hydration attaches its mirror to the same keyed component and DOM;
-- a line without initial geometry is omitted instead of painted at `(0, 0)`;
-- saved connector and line geometry are representation snapshots, never
-  topology or collision authority;
-- implementation depends on the Core and adapter lifecycle in the SSR plan.
-
-## Unresolved design questions
-
-Resolve these before turning the deferred proposal into an implementation plan:
-
-1. Final callback/controller type signatures and naming for the named topology
-   operations. The accepted direction rejects a generic `GraphChange` union or
-   multiplexed decision callback.
-2. Whether connector structure receives a standard record shape or stays
-   application-defined inside node records/components.
-3. Subscription naming, line-render entry representation, and callback tense.
-4. History projection and serialization when application records contain runtime
-   refs; geometry replay, grouping, and multi-node transaction semantics.
-5. Broader representation snapshot capture and revision validation for history
-   and restore. Initial saved-line presentation follows the separate SSR plan;
-   the NodeGraph-wide snapshot API still needs its own design.
-
-Do not revive older generic transaction-union or callback proposals to fill
-these gaps. The existing ownership specification and current architecture
-remain authoritative for shipped behavior.
+Whole nodes positioned by CSS, SnapSort, or other external layout remain a
+separate capability. Do not add ownership modes or direct asset coupling for
+this rare case. Preserve callback and geometry scheduling primitives for a
+future focused integration. SnapLine owns neither history stacks nor application
+node factories. Direction-neutral connector semantics and line-drop insertion
+remain separate roadmap decisions.

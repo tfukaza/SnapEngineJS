@@ -4,9 +4,10 @@ order: 4
 parent: snapsort/examples
 project: snapsort
 projectTitle: SnapSort
-section: guides
-sectionTitle: Guides
-sectionOrder: 2
+section: examples
+sectionTitle: Examples
+sectionOrder: 3
+hidden: true
 ---
 
 <!--
@@ -69,15 +70,15 @@ import type {
   DragEndEvent,
   DropTargetChangeEvent,
   ItemId,
-  RenderEntry,
-  RenderTree,
+  SortEntry,
+  SortTree,
 } from "@snap-engine/snapsort";
 
 function removeEntries<T>(
-  tree: RenderTree<T>,
+  tree: SortTree<T>,
   deleted: ReadonlySet<ItemId>,
-): RenderTree<T> {
-  const entries: RenderEntry<T>[] = [];
+): SortTree<T> {
+  const entries: SortEntry<T>[] = [];
 
   for (const entry of tree.entries) {
     if (entry.isGhost) {
@@ -137,7 +138,7 @@ read directly from the candidate Container or Item owner they inspect.
 | `getItemHitbox`                                        | Direct owner of the hover candidate | Synchronously while SnapSort calculates that Item's world-space hitbox.                             |
 | `onDragItemEnter`, `onDragItemMove`, `onDragItemLeave` | Direct owner of the hovered Item    | As pointer hit-testing begins, continues, or ends for the currently resolved target.                |
 | `onDropTargetChange`                                   | Root                                | When the prospective direct Container or logical index changes.                                     |
-| `onGhostInsert`, `onGhostMove`, `onGhostRemove`        | Root                                | Synchronously when session-owned render state becomes present, changes, or becomes absent.          |
+| `onGhostChange`        | Root                                | Synchronously when session-owned render state becomes present, changes, or becomes absent.          |
 | `onItemMove`                                           | Root                                | When a move-mode drop or programmatic move command commits its semantic persistent mutation.        |
 | `onItemSwap`                                           | Root                                | When a swap-mode drop commits one pairwise exchange.                                                |
 | `onItemInsert`, `onItemRemove`                         | Root                                | For lower-level core insert/remove commands; insert also serves as the move fallback.               |
@@ -145,7 +146,7 @@ read directly from the candidate Container or Item owner they inspect.
 | `onVisualGeometryInvalidated`                          | Root                                | At most once per engine frame when transient Item geometry may need external invalidation.          |
 
 An insertion marker can change physical `gap` presentation while its logical
-Container and index remain the same. That produces `onGhostMove`, with equal
+Container and index remain the same. That produces `onGhostChange`, with equal
 `from` and `to` locations, but not `onDropTargetChange`.
 
 Outside swap mode, placement hover tests the resolved Container's direct
@@ -225,5 +226,5 @@ If an earlier implementation used `session.dropEffect = "copy"` and
 Do not swap the identities: keeping the old ID at the source and minting a new
 destination ID disconnects the dragged visual from its drop-animation target.
 
-Continue with [Programmatic Moves](/docs/snapsort/guides/sessions/drop-policies)
+Continue with [Programmatic Moves](/docs/snapsort/learn/programmatic-moves)
 for authoritative commands and destination-policy bypass.-->

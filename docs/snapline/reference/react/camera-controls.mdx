@@ -1,0 +1,57 @@
+---
+title: Camera controls
+order: 10
+framework: react
+frameworkKey: camera-controls
+---
+
+Mount a headless `GraphCamera` inside `NodeGraph` to own camera commands.
+`CameraControls` discovers that graph's controller; multiple toolbars may share
+it. Keep toolbars outside the transformed `Camera` layer.
+
+```tsx
+import { Engine } from "@snap-engine/core/react";
+import { Camera } from "@snap-engine/snapzap/react";
+import { CameraControls, GraphCamera, Node, NodeGraph } from "@snap-engine/snapline/react";
+import "@snap-engine/snapline/styles.css";
+
+export function Graph() {
+  return (
+    <Engine style={{ width: 800, height: 550 }}>
+      <NodeGraph>
+        <Camera cameraConfig={{ initialOrigin: "top-left" }}>
+          <Node id="example" initialGeometry={{ x: 100, y: 100, width: 180, height: 80 }}>
+            Example
+          </Node>
+        </Camera>
+        <GraphCamera config={{ zoomStep: 0.15, fitPadding: 32, maxFitZoom: 1, animation: false }} />
+        <CameraControls actions={["zoomOut", "fit", "zoomIn"]}
+          style={{ position: "absolute", left: 12, bottom: 12 }} />
+      </NodeGraph>
+    </Engine>
+  );
+}
+```
+
+`GraphCamera` requires `config` with `zoomStep`, `fitPadding`, and `maxFitZoom`.
+Its optional `cameraId` identifies a SnapZap `CameraControl` by runtime ID in
+the Engine. The Core camera remains shared by graph roots in that Engine.
+
+`CameraControls` takes `actions` (`zoomOut`, `zoomIn`, `fit`, `fitSelection`),
+optional runtime `controllerId`, and presentation props `id`, `className`,
+`style`, and `label`. Custom button contents use the `children` snippet/render
+function, receiving a `CameraControlButton`. The toolbar supplies native button
+semantics and disabled states; the optional skin supplies appearance.
+
+From a component below NodeGraph, call `useNodeGraph()` and then
+`graph.query.get(GraphCameraController)?.fit()` for application commands.
+The unique-controller case needs no ID; ambiguous lookups require a runtime ID.
+Removing a toolbar leaves the headless owner active. Removing `GraphCamera`
+retires its commands and subscriptions. No component exposes an object ref.
+
+The controller provides `snapshot`, `viewSnapshot`, `subscribeSnapshot()`, and
+`subscribeView()`. Both subscriptions prime immediately. Configuration belongs
+on `GraphCamera`; toolbars own presentation only.
+
+See the [Vanilla controller reference](/docs/snapline/reference/vanilla/camera-controls)
+for fitting, animation, cancellation, reduced-motion behavior, and callbacks.

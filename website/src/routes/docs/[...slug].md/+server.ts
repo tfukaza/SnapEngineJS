@@ -5,9 +5,10 @@ import { error, redirect } from "@sveltejs/kit";
 import type { RequestHandler } from "./$types";
 
 const projectHome: Record<string, string> = {
-  snapengine: "snapengine/introduction",
-  snapsort: "snapsort/introduction",
+  snapengine: "snapengine/learn",
+  snapsort: "snapsort/learn",
   snapline: "snapline/introduction",
+  snapzap: "snapzap/introduction",
 };
 
 export const GET: RequestHandler = ({ params, url }) => {
@@ -38,7 +39,7 @@ export const GET: RequestHandler = ({ params, url }) => {
     headers: {
       "content-disposition": "inline",
       "content-type": "text/markdown; charset=utf-8",
-      ...(slug.startsWith("snapline/")
+      ...(slug.startsWith("snapline/") || slug.startsWith("snapzap/") || rendered.entry.hidden
         ? { "x-robots-tag": "noindex, nofollow" }
         : {}),
     },

@@ -87,10 +87,10 @@
           message(
             "1.3a",
             "Add source spacer",
-            "onGhostInsert",
+            "onGhostChange",
             "root",
             "root",
-            'When the item visual needs to preserve a vacated layout slot, the lifecycle dispatches onGhostInsert to the root for a GhostState with type: "source-spacer". Its location.container identifies the item\'s direct source. Flow mode can instead reserve the slot with its independent type: "target-spacer" ghost.',
+            'When the item visual needs to preserve a vacated layout slot, the lifecycle dispatches onGhostChange to the root for a GhostState with type: "source-spacer". Its location.container identifies the item\'s direct source. Flow mode can instead reserve the slot with its independent type: "target-spacer" ghost.',
             {
               rowKind: "short",
               branch: 'dragVisual = "item" · source spacer when required',
@@ -150,7 +150,7 @@
           message(
             "1.4a",
             "Add pointer preview",
-            "onGhostInsert",
+            "onGhostChange",
             "root",
             "root",
             'The root receives one GhostState with type: "pointer-preview" for the complete ordered drag run. It is transient render state, never persistent application data.',
@@ -211,7 +211,7 @@
           message(
             "1.6a",
             "Add placement feedback",
-            "onGhostInsert",
+            "onGhostChange",
             "root",
             "root",
             'Independently of dragVisual, flow mode may insert GhostState values with type: "target-spacer", while insertion mode may insert one with type: "insertion-marker". The payload location identifies the prospective target. Swap mode uses item-hover callbacks instead.',
@@ -289,10 +289,10 @@
           message(
             "2.3a",
             "Relocate placement ghost",
-            "onGhostMove",
+            "onGhostChange",
             "root",
             "root",
-            "When placement feedback changes slot or owner, the root receives one onGhostMove with the same ghostItemId plus from and to payload locations. Swap's hover feedback skips this branch.",
+            "When placement feedback changes slot or owner, the root receives one onGhostChange with the same ghostItemId plus from and to payload locations. Swap's hover feedback skips this branch.",
             {
               rowKind: "short",
               branch: "If placement feedback changes location",
@@ -360,10 +360,10 @@
           message(
             "3.1a",
             "Remove temporary ghost",
-            "onGhostRemove",
+            "onGhostChange",
             "root",
             "root",
-            "Before committing persistent data, the session dispatches onGhostRemove to the root for each active placement ghost, pointer preview, or source spacer. Each payload identifies the ghost's last location.",
+            "Before committing persistent data, the session dispatches onGhostChange to the root for each active placement ghost, pointer preview, or source spacer. Each payload identifies the ghost's last location.",
             { branch: "First transaction · repeat per ghost" },
           ),
           message(
@@ -662,7 +662,7 @@
             "createVanillaAdapter({ createGhostElement })",
             "source",
             "root",
-            "The Vanilla adapter constructs a spacer element. Framework adapters wait for onGhostInsert so application state can render Ghost.",
+            "The Vanilla adapter constructs a spacer element. Framework adapters wait for onGhostChange so application state can render Ghost.",
             { kind: "return", rowKind: "short" },
           ),
           message(
@@ -677,10 +677,10 @@
           message(
             "1.3d",
             "Add source spacer",
-            "onGhostInsert",
+            "onGhostChange",
             "root",
             "root",
-            "The lifecycle dispatches onGhostInsert to the root. event.ghost.location.container identifies the source that owns the spacer.",
+            "The lifecycle dispatches onGhostChange to the root. event.ghost.location.container identifies the source that owns the spacer.",
             { rowKind: "short" },
           ),
           message(
@@ -723,7 +723,7 @@
             "createVanillaAdapter({ createGhostElement })",
             "root",
             "root",
-            "The Vanilla adapter constructs the preview element. Framework applications render it after onGhostInsert.",
+            "The Vanilla adapter constructs the preview element. Framework applications render it after onGhostChange.",
             { kind: "return", rowKind: "loop" },
           ),
           message(
@@ -738,10 +738,10 @@
           message(
             "1.4d",
             "Add pointer preview",
-            "onGhostInsert",
+            "onGhostChange",
             "root",
             "root",
-            "The lifecycle invokes onGhostInsert through the root adapter on the root that owns the pointer preview.",
+            "The lifecycle invokes onGhostChange through the root adapter on the root that owns the pointer preview.",
             { rowKind: "loop" },
           ),
           message(
@@ -802,10 +802,10 @@
           message(
             "1.6d",
             "Add placement feedback",
-            "onGhostInsert",
+            "onGhostChange",
             "root",
             "root",
-            "The lifecycle dispatches onGhostInsert to the root. event.ghost.location.container identifies the target that owns the placement feedback.",
+            "The lifecycle dispatches onGhostChange to the root. event.ghost.location.container identifies the target that owns the placement feedback.",
           ),
           message(
             "1.6e",
@@ -850,10 +850,10 @@
           message(
             "2.3a",
             "Relocate placement ghost",
-            "onGhostMove",
+            "onGhostChange",
             "root",
             "root",
-            "When ghost-based placement feedback changes slot or owner, the root receives one onGhostMove with the same ghostItemId plus its from and to payload locations. Swap's hover feedback skips this branch.",
+            "When ghost-based placement feedback changes slot or owner, the root receives one onGhostChange with the same ghostItemId plus its from and to payload locations. Swap's hover feedback skips this branch.",
             {
               rowKind: "short",
               branch: "If placement feedback changes location",
@@ -894,10 +894,10 @@
           message(
             "3.1a",
             "Remove temporary ghost",
-            "onGhostRemove",
+            "onGhostChange",
             "root",
             "root",
-            "Before committing persistent data, the session dispatches onGhostRemove to the root for each active placement Ghost, pointer preview, or source spacer. Each payload identifies the Ghost's last location.",
+            "Before committing persistent data, the session dispatches onGhostChange to the root for each active placement Ghost, pointer preview, or source spacer. Each payload identifies the Ghost's last location.",
             { branch: "First · repeat per ghost" },
           ),
           message(
@@ -1117,9 +1117,9 @@
 
   function callbackHref(): string {
     if (isVanilla) {
-      return "/docs/snapsort/reference#vanilla-container-and-collection-helpers";
+      return "/docs/snapsort/develop#vanilla-container-and-collection-helpers";
     }
-    return `/docs/snapsort/reference/${$selectedFramework}/container?framework=${$selectedFramework}#callbacks`;
+    return `/docs/snapsort/develop/${$selectedFramework}/container?framework=${$selectedFramework}#callbacks`;
   }
 </script>
 

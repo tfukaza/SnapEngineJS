@@ -7,16 +7,37 @@ framework: vanilla
 frameworkKey: group
 ---
 
-`GroupConfig` extends `NodeConfig` with `width`, `height`, `canContain`, and
-`groupCallbacks`.
+Construct `new GroupState(engine, graph, config)`. `GroupConfig` extends
+`NodeConfig` with `canContain` and `groupCallbacks`; supply a stable `id` and
+put world position and unscaled dimensions in `initialGeometry`:
+
+```ts
+const group = new GroupState(engine, graph, {
+  id: "group-1",
+  initialGeometry: { x: 40, y: 60, width: 420, height: 280 },
+});
+group.element = groupElement;
+group.hydrate();
+group.scheduleGeometryWrite();
+group.schedule(() => group.refreshMembership(true), { stage: "WRITE_3" });
+```
+
+The graph must already be active. The application owns the group element and
+its presentation; register its drag header with `group.registerDragHandle(header)`.
+Release that registration and detach the element before `group.destroy(false)`.
+Queue initial membership reconciliation after sibling Nodes/Groups have also
+activated and scheduled their initial geometry. The `WRITE_3` callback then
+sees their measured bounds. Activation alone does not seed group membership.
 
 | Member | Meaning |
 | --- | --- |
 | `members` | Read-only direct member set |
 | `descendants` | Read-only recursive member set |
 | `parentGroup` | Settled direct parent or `null` |
-| `refreshMembership(fireDelta)` | Reconcile engine membership after an external geometry change |
+| `refreshMembership(fireDelta)` | Reconcile membership within this graph after geometry changes; the argument controls membership notifications |
 
 `GroupMembershipEvent` contains `added`, `removed`, and the final direct
-`members`. `setGroupMembershipResolver(engine, resolver)` overrides the default
-innermost candidate and returns a cleanup function.
+`members`. `setGroupMembershipResolver(graph, resolver)` overrides this graph's
+default innermost candidate and returns a cleanup function. Geometric membership
+does not require DOM nesting: render group and node records as separately keyed
+graph children. See [groups and nesting](/docs/snapline/guides/03_groups).

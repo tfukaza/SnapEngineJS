@@ -21,6 +21,11 @@ const ALERT_TYPES = {
 
 const VALID_TYPES = new Set(Object.keys(ALERT_TYPES));
 
+const CALLOUT_ICONS = {
+	info: '<circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7h.01" />',
+	warning: '<path d="M12 3 2 21h20L12 3ZM12 9v5M12 17h.01" />'
+};
+
 function extractAlertType(node) {
 	if (!node.children || node.children.length === 0) return null;
 
@@ -97,7 +102,7 @@ export function remarkAlerts() {
 			// Build replacement nodes
 			const openingHtml = {
 				type: 'html',
-				value: `<div class="doc-callout doc-callout-${alertInfo.tone}"><div class="doc-callout-header"><span class="doc-callout-icon material-symbols-outlined" aria-hidden="true">${alertInfo.icon}</span><span class="doc-callout-label">${alertInfo.label}</span></div><div class="doc-callout-body">`
+				value: `<div class="doc-callout doc-callout-${alertInfo.tone}"><div class="doc-callout-header"><svg class="doc-callout-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${CALLOUT_ICONS[alertInfo.icon]}</svg><span class="doc-callout-label">${alertInfo.label}</span></div><div class="doc-callout-body">`
 			};
 
 			const closingHtml = {

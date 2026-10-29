@@ -1,0 +1,110 @@
+---
+title: Camera controls
+order: 10
+framework: vanilla
+frameworkKey: camera-controls
+---
+
+`GraphCameraController` adds graph-aware camera commands to an existing SnapZap
+`CameraControl`. It does not create a second camera, install keyboard shortcuts,
+or require a toolbar.
+
+```ts
+import { GraphCameraController } from "@snap-engine/snapline";
+
+// cameraControl is your hydrated SnapZap CameraControl.
+const graphCamera = new GraphCameraController(graph, cameraControl, {
+  zoomStep: 0.15,
+  fitPadding: 32,
+  maxFitZoom: 1,
+  animation: false,
+});
+graphCamera.hydrate();
+
+await graphCamera.fit();
+await graphCamera.fitSelection({ animation: true });
+await graphCamera.zoomTo(1.5, { animation: { duration: 400 } });
+
+// Invoke these same methods from application-owned keyboard or custom events.
+graphCamera.cancel();
+graphCamera.destroy(false);
+```
+
+The constructor is inert. Hydrate after the supplied camera and Engine activate.
+Camera deactivation deactivates its graph controller; reactivate it explicitly
+when using the TypeScript API. Destroying the controller never destroys the camera.
+
+## Configuration and actions
+
+`zoomStep`, `fitPadding`, and `maxFitZoom` are required finite numbers. Zoom step
+and maximum fit zoom must be positive; padding is nonnegative and measured in
+viewport CSS pixels on **each** side. Assign `config` to update configuration;
+`callbacks` exposes its mutable callback dictionary.
+
+`zoomIn()`, `zoomOut()`, `zoomTo(zoom)`, `fit()`, and `fitSelection()` return a
+`Promise<CameraActionResult>` with `action`, `status`, and an optional `reason`.
+Statuses are `completed`, `cancelled`, and `skipped`. Each accepts an options
+argument with `animation` and an optional `originalEvent`. Invalid numeric input
+throws before changing the camera.
+
+Fit uses current measured world-space node/group bounds, including moved, resized,
+and scaled nodes. Selection fit includes selected groups' descendants and
+deduplicates by runtime identity. Lines and connectors do not enlarge the fit.
+Empty or nondrawable targets, unavailable cameras, and padding that consumes the
+viewport are skipped; empty selection never falls back to fitting all nodes.
+
+Camera zoom limits, pan bounds, and content bounds remain authoritative, even if
+they prevent perfect centering or complete visibility. Zoom locks disable zoom
+actions. Fit requires both zoom and pan capabilities. A pan lock alone still
+allows zoom around the current center. Assign SnapZap `config` or Core camera
+`config` to update capabilities; their `subscribeConfig` subscriptions keep
+control availability current without requiring camera movement.
+
+## Optional motion
+
+Animation defaults to `false`. `true` selects 250ms ease-out motion; an object
+accepts `duration` in milliseconds and an optional `easing(progress)` function.
+Per-action settings override controller settings. Zero duration and the browser's
+reduced-motion preference apply the final view immediately. Motion uses the
+Engine's frame scheduler and does not require framework rendering each frame.
+
+A new accepted action replaces current motion from its current view. Skipped or
+vetoed actions leave it running. External camera changes, viewport resize,
+configuration changes, `cancel()`, and deactivation interrupt it without restoring
+an old view. Fit targets are captured when the action starts, rather than chasing
+nodes that move during the transition.
+
+## Policies and observation
+
+Provide `callbacks` in configuration or assign its entries directly:
+
+- `canStart(event)` returns `false` to reject an action before replacing motion.
+- `resolveFitNodes(event)` chooses fit targets from live graph nodes. Its event
+  includes `controller`, `action`, and default `nodes`; foreign or nonlive results
+  are ignored and repeated objects are deduplicated.
+- `onActionStart(event)` observes an accepted action.
+- `onActionEnd(event)` reports its terminal `status` and optional `reason` exactly
+  once. Skipped actions never start and do not produce lifecycle events.
+
+Action events include `controller`, `action`, and optional `originalEvent`.
+Commands evaluate after pending geometry writes; an immediate command may finish
+before a command queued by one of its callbacks is evaluated.
+
+`snapshot` is a stable, readonly boolean snapshot: `ready`, `animating`, `canZoomIn`,
+`canZoomOut`, `canFit`, and `canFitSelection`. `subscribeSnapshot(listener)` immediately
+delivers it and returns an unsubscribe function; unchanged booleans do not emit.
+Availability describes camera capabilities and default graph targets, without
+calling policy hooks.
+
+`viewSnapshot` copies the current `CameraViewSnapshot`, or returns `null` while
+inactive. `subscribeView(listener)` primes the listener and then delivers separate
+copies after completed camera writes. It does not expose intermediate center/zoom
+updates. Subscribers are independent and return unsubscribe functions.
+
+The graph's `graph.subscribeSelection(listener)` similarly observes
+completed selection changes, including selected-node activation and removal,
+without replacing node callbacks. It primes immediately with the current
+selection and returns an unsubscribe function.
+
+For React or Svelte, use the matching `CameraControls` binding. Appearance is
+optional: see [styling](/docs/snapline/reference/styling).

@@ -7,14 +7,21 @@ framework: react
 frameworkKey: group
 ---
 
-`GroupProps` combines node geometry and resize props with `title`,
-`headerContent`, `canContain`, `groupCallbacks`, and membership/commit
-convenience callbacks.
+`Group` creates and owns a `GroupState`, a specialized `NodeState`. Its header
+is the drag surface. `title` supplies fallback header text; `headerContent`
+provides framework content. Geometry, minimum size, metadata, edge-pan, and node
+callbacks follow `Node`. Both `id` and `initialGeometry` are required; put
+position and dimensions in that geometry object. Group identity is construction-only.
 
-The forwarded ref is the `GroupNodeMirror`. The group renders a
-pointer-transparent body, an interactive header, and visual resize cues backed
-by core collision handles.
+Use `groupCallbacks.onMembershipChange` for direct membership deltas and
+`canContain` for containment policy. Put persistence in
+`graph.callbacks.onGeometryCommit`. `ResizeRegion` children opt into resizing.
 
-Geometry changes resynchronize after mount. Callback props remain current
-across renders and are composed with callbacks already present on a supplied
-core object.
+Discover groups through `graph.query.all(GroupState)` and individual runtime
+IDs through `graph.query.get(GroupState, runtimeId)`. There are no object input
+props or component output refs. Unmounting destroys the component's state.
+
+Ordinary nodes use center containment; nested groups require full-bounds
+containment. Each node has one direct parent group. Moving a group carries its
+deduplicated descendant subtree without changing selection. `members`,
+`descendants`, and `parentGroup` expose these relationships on the live state.
