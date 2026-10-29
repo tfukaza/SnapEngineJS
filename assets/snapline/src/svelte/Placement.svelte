@@ -1,36 +1,46 @@
 <script lang="ts" generics="T">
-  import type {
+  import { useNodeGraph } from "./graph-context";
+  const graph = useNodeGraph();
+  import {
     PlacementController,
-    PlacementSnapshot,
+    type PlacementConfig,
+    type PlacementSnapshot,
   } from "@snap-engine/snapline";
-  import type { Snippet } from "svelte";
+  import { onMount, untrack, type Snippet } from "svelte";
+  import { getRuntimeParent } from "@snap-engine/core/internal/svelte";
+  import { mountObject } from "@snap-engine/core/internal";
 
   let {
-    controller,
+    config,
     cancelOnOutside = true,
     cancelOnSecondaryButton = true,
     cancelOnEscape = true,
     preview,
   }: {
-    controller: PlacementController<T>;
+    config: PlacementConfig<T>;
     cancelOnOutside?: boolean;
     cancelOnSecondaryButton?: boolean;
     cancelOnEscape?: boolean;
     preview?: Snippet<[PlacementSnapshot<T>]>;
   } = $props();
 
+  const parent = getRuntimeParent();
+  const controller = untrack(() => new PlacementController<T>(graph, config));
+  $effect(() => { controller.config = config; });
+  onMount(() => mountObject(controller, parent, () => controller.hydrate(), true));
+
   let snapshot = $state<PlacementSnapshot<T>>(controller.snapshot);
   let latestSnapshot = controller.snapshot;
 
   $effect(() => {
     const current = controller;
-    return current.onStateChange((next) => {
+    return current.subscribeSnapshot((next) => {
       const previous = latestSnapshot;
       latestSnapshot = next;
       if (
         previous.active !== next.active ||
         previous.payload !== next.payload ||
-        previous.size !== next.size ||
+        previous.size?.width !== next.size?.width || previous.size?.height !== next.size?.height ||
         (previous.position === null) !== (next.position === null)
       ) {
         snapshot = next;

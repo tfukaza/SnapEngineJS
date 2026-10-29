@@ -111,6 +111,63 @@ test("canonical replacements made before activation are buffered", async ({
   expect(errors).toEqual([]);
 });
 
+test("a queried document replacement survives camera reactivation", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/ssr");
+  await page.waitForFunction(
+    () => typeof (window as any).startHydration === "function",
+  );
+  await page.evaluate(() => (window as any).startHydration());
+  await page.locator("#activate").click();
+  await expect(page.locator('[data-line-id="saved"]')).toBeVisible();
+  await page.locator("#replace-graph-via-query").click();
+  await expect(page.locator('[data-line-id="replacement"]')).toBeVisible();
+  await page.locator("#reactivate-camera").click();
+  await expect(page.locator('[data-line-id="replacement"]')).toBeVisible();
+  await expect(page.locator('[data-line-id="saved"]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("query-registered node callbacks survive unrelated framework renders", async ({
+  page,
+}) => {
+  await page.goto("/ssr");
+  await page.waitForFunction(
+    () => typeof (window as any).startHydration === "function",
+  );
+  await page.evaluate(() => (window as any).startHydration());
+  await page.locator("#activate").click();
+  await expect(page.locator("#camera-ready")).toHaveText("ready");
+  await page.locator("#observe-node-drag").click();
+  await page.locator("#rerender").click();
+  await expect(page.locator("#rerender")).toContainText("1");
+  const before = (await page.locator("#node-a").boundingBox())!;
+  await page.mouse.move(before.x + 40, before.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(before.x + 70, before.y + 40, { steps: 3 });
+  await expect
+    .poll(async () =>
+      Number(await page.locator("#node-drag-count").textContent()),
+    )
+    .toBeGreaterThan(0);
+  const observedCount = Number(
+    await page.locator("#node-drag-count").textContent(),
+  );
+  await page.mouse.move(before.x + 100, before.y + 60, { steps: 3 });
+  await page.mouse.up();
+  await expect
+    .poll(async () =>
+      Number(await page.locator("#node-drag-count").textContent()),
+    )
+    .toBeGreaterThan(observedCount);
+  expect((await page.locator("#node-a").boundingBox())!.x).toBeGreaterThan(
+    before.x + 40,
+  );
+});
+
 for (const automatic of [false, true]) {
   test(`client-only content appears after ${automatic ? "automatic" : "manual"} activation`, async ({
     page,
@@ -215,5 +272,56 @@ test("pending props survive activation and adopted items support remount", async
     "First saved item",
     "Second saved item",
   ]);
+  expect(errors).toEqual([]);
+});
+
+test("SSR graph scopes retain distinct local SVG markers through hydration", async ({
+  page,
+  request,
+}) => {
+  const response = await request.get("/ssr?graphScopes");
+  expect(response.status()).toBe(200);
+  expect(await response.text()).toContain('data-testid="ssr-second-graph"');
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/ssr?graphScopes");
+  const lines = page.locator('[data-line-id="saved"]');
+  await expect(lines).toHaveCount(2);
+  const paths = await lines.locator("path").elementHandles();
+  const readMarkers = () =>
+    lines.evaluateAll((elements) =>
+      elements.map((element) => {
+        const marker = element.querySelector("marker")!;
+        return {
+          id: marker.id,
+          reference: element.querySelector("path")!.getAttribute("marker-end"),
+        };
+      }),
+    );
+  const before = await readMarkers();
+  expect(new Set(before.map((marker) => marker.id)).size).toBe(2);
+  for (const marker of before)
+    expect(marker.reference).toBe(`url(#${marker.id})`);
+  await page.waitForFunction(
+    () => typeof (window as any).startHydration === "function",
+  );
+  await page.evaluate(() => (window as any).startHydration());
+  await page.locator("#rerender").click();
+  await expect(page.locator("#rerender")).toContainText("1");
+  await page.locator("#activate").click();
+  await expect
+    .poll(() => paths[0].getAttribute("d"))
+    .not.toBe("M 0,0 C 120, 0 120, 40 240, 40");
+  expect(await readMarkers()).toEqual(before);
+  for (const path of paths) {
+    expect(
+      await path.evaluate(
+        (element) =>
+          element.isConnected &&
+          element.parentElement?.querySelector("path") === element,
+      ),
+    ).toBe(true);
+    await path.dispose();
+  }
   expect(errors).toEqual([]);
 });

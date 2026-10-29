@@ -1,47 +1,86 @@
-import type { ConnectorMirror } from "../connector";
-import type { NodeMirror } from "../node";
-import type { LineMirror } from "../line";
-import type { GroupNodeMirror, GroupMembershipResolver } from "../group";
+import type { ConnectorState } from "../connector";
+import type { NodeState } from "../node";
+import type { LineState } from "../line";
+import type { GroupState, GroupMembershipResolver } from "../group";
 import type {
   ConnectorId,
-  GraphBatch,
-  LineChangeRequest,
   LineId,
   NodeId,
   ReconciliationError,
 } from "../types";
 
-// The structural contract keeps registry consumers independent of reconciler value imports.
+interface GraphBatch {
+  end(): void;
+}
+
+/** Receives settled declaration changes from the graph-scoped registry. */
 export interface GraphReconcilerLike {
-  /** Run one reconciliation pass against the latest canonical state. Invoked
-   * by the registry's coalescing, batch-aware scheduler. */
-  reconcile?(): void;
-  /** Forward a gesture's atomic proposal to the application. Present only on
-   * the controlled bridge; its presence routes gesture drops. */
-  dispatchLineChangeRequest?(request: LineChangeRequest): void;
+  reconcile(): void;
 }
 
-/** Mint a domain ID for a mirror created without an application-supplied id. */
-export function mintDomainId(
-  kind: "node" | "connector" | "line",
-  global: { createId(): string },
-): string {
-  return `${kind}-${global.createId()}`;
-}
-
-// Engine-scoped live mirrors, interaction state, and first-registration identity indexes.
-// getGraphRegistry creates this lazily; conflicting IDs remain unindexed with diagnostics.
+// One explicit graph owns topology, interaction state, and identity indexes.
+// Conflicting IDs remain unindexed with diagnostics.
 export class GraphRegistry {
   readonly engine: unknown;
-  #nodes = new Set<NodeMirror>();
-  #connectors = new Set<ConnectorMirror>();
-  #nodesById = new Map<NodeId, NodeMirror>();
-  #connectorsById = new Map<ConnectorId, ConnectorMirror>();
-  #linesById = new Map<LineId, LineMirror>();
+  #nodes = new Set<NodeState>();
+  #nodeObservers = new Set<() => void>();
+  #nodeNotificationPending = false;
+  #selectionObservers = new Set<() => void>();
+  #selectionNotificationPending = false;
+
+  /** Observes settled selection changes without replacing node callbacks. */
+  onSelectionChanged(callback: () => void): () => void {
+    this.#selectionObservers.add(callback);
+    return () => {
+      this.#selectionObservers.delete(callback);
+    };
+  }
+
+  /** Coalesces selection mutations until activation and teardown have completed. */
+  notifySelectionChanged(): void {
+    if (this.#selectionNotificationPending) return;
+    this.#selectionNotificationPending = true;
+    queueMicrotask(() => {
+      this.#selectionNotificationPending = false;
+      const engine = this.engine as NodeState["engine"];
+      for (const callback of [...this.#selectionObservers]) {
+        if (!engine.hydrated) return;
+        if (this.#selectionObservers.has(callback))
+          engine.runCallback(callback, "snapline.selection");
+      }
+    });
+  }
+
+  /** Observes completed live-node membership changes without exposing registry sets. */
+  onNodesChanged(callback: () => void): () => void {
+    this.#nodeObservers.add(callback);
+    return () => {
+      this.#nodeObservers.delete(callback);
+    };
+  }
+
+  /** Defers delivery until activation, rollback, and group registration finish. */
+  #notifyNodes(): void {
+    if (this.#nodeNotificationPending) return;
+    this.#nodeNotificationPending = true;
+    queueMicrotask(() => {
+      this.#nodeNotificationPending = false;
+      const engine = this.engine as NodeState["engine"];
+      for (const callback of [...this.#nodeObservers]) {
+        if (!engine.hydrated) return;
+        if (this.#nodeObservers.has(callback))
+          engine.runCallback(callback, "snapline.nodes");
+      }
+    });
+  }
+  #connectors = new Set<ConnectorState>();
+  #nodesById = new Map<NodeId, NodeState>();
+  #connectorsById = new Map<ConnectorId, ConnectorState>();
+  #linesById = new Map<LineId, LineState>();
   #lineObservers = new Set<() => void>();
   #lineNotificationPending = false;
 
-  /** Observes structural and semantic line changes, coalesced after mirror mutations finish. */
+  /** Observes structural and semantic line changes, coalesced after state mutations finish. */
   observeLines(callback: () => void): () => void {
     this.#lineObservers.add(callback);
     return () => {
@@ -49,7 +88,7 @@ export class GraphRegistry {
     };
   }
 
-  /** Publishes completed line mutations without exposing partially constructed mirrors. */
+  /** Publishes completed line mutations without exposing partially constructed states. */
   notifyLines(): void {
     if (this.#lineNotificationPending) return;
     this.#lineNotificationPending = true;
@@ -59,11 +98,11 @@ export class GraphRegistry {
     });
   }
 
-  #previewLines = new Set<LineMirror>();
+  #previewLines = new Set<LineState>();
   #duplicateErrors = new Map<object, ReconciliationError>();
   #reconciliationErrors: readonly ReconciliationError[] = [];
 
-  // attachControlledGraph installs the owner used by gesture dispatch and scheduling.
+  // GraphController installs the owner used by gesture dispatch and scheduling.
   reconciler: GraphReconcilerLike | null = null;
 
   #reconciliationQueued = false;
@@ -71,8 +110,8 @@ export class GraphRegistry {
   #batchDirty = false;
 
   /**
-   * Coalescing, batch-aware reconciliation trigger: registrations, canonical
-   * snapshot changes, and dispatched requests all funnel here. One microtask
+   * Coalescing, batch-aware reconciliation trigger: registrations, component
+   * declaration changes, and completed render callbacks all funnel here. One microtask
    * pass per burst; open batches defer the pass to the outermost `end()`.
    */
   scheduleReconciliation(): void {
@@ -85,7 +124,16 @@ export class GraphRegistry {
     queueMicrotask(() => {
       if (!this.#reconciliationQueued) return; // flushed synchronously
       this.#reconciliationQueued = false;
-      this.reconciler?.reconcile?.();
+      if (this.#batchDepth > 0) {
+        this.#batchDirty = true;
+        return;
+      }
+      const engine = this.engine as NodeState["engine"];
+      if (engine.hydrated)
+        engine.runCallback(
+          () => this.reconciler?.reconcile(),
+          "snapline.reconcile",
+        );
     });
   }
 
@@ -117,46 +165,38 @@ export class GraphRegistry {
     };
   }
 
-  /** Scoped batch — exception-safe by construction. */
-  async runBatch<T>(fn: () => T | Promise<T>): Promise<T> {
-    const batch = this.beginBatch();
-    try {
-      return await fn();
-    } finally {
-      batch.end();
-    }
-  }
-
   // Interaction owners mutate these engine-scoped collections in place.
 
   /** Currently-selected nodes (multi-select drag moves all of them). */
-  readonly selection: NodeMirror[] = [];
+  readonly selection: NodeState[] = [];
   /** Live groups on this engine, in registration order. The type-only group
    * import keeps node.ts (which reads this) free of any group value import. */
-  readonly groups: GroupNodeMirror[] = [];
+  readonly groups: GroupState[] = [];
   /** The node mid-resize, so an unrelated pointerUp doesn't click-select. */
-  resizingNode: NodeMirror | null = null;
+  resizingNode: NodeState | null = null;
   /** Direct parent group per node — settled geometric membership. */
-  readonly parentGroups = new WeakMap<NodeMirror, GroupNodeMirror>();
+  readonly parentGroups = new WeakMap<NodeState, GroupState>();
   /** Optional membership resolver overriding the smallest-eligible default. */
   membershipResolver: GroupMembershipResolver | null = null;
   /** Re-entrancy guard for group membership reconciliation. */
   reconcilingMembership = false;
 
-  /** Creates an empty mirror and interaction registry for one engine. */
+  /** Creates an empty state and interaction registry for one engine. */
   constructor(engine: unknown) {
     this.engine = engine;
   }
 
   /** Registers a live node and indexes its domain ID with first-registration priority. */
-  registerNode(node: NodeMirror): void {
+  registerNode(node: NodeState): void {
     this.#nodes.add(node);
+    this.#notifyNodes();
     this.#index(this.#nodesById, node.nodeId, node, { nodeId: node.nodeId });
   }
 
   /** Removes a node and promotes any waiting duplicate identity registration. */
-  unregisterNode(node: NodeMirror): void {
+  unregisterNode(node: NodeState): void {
     this.#nodes.delete(node);
+    this.#notifyNodes();
     this.#unindex(
       this.#nodesById,
       node.nodeId,
@@ -166,8 +206,8 @@ export class GraphRegistry {
     );
   }
 
-  /** Registers an endpoint and schedules convergence for previously latent canonical lines. */
-  registerConnector(connector: ConnectorMirror): void {
+  /** Registers an endpoint and schedules settlement of component declarations. */
+  registerConnector(connector: ConnectorState): void {
     this.#connectors.add(connector);
     this.#index(this.#connectorsById, connector.connectorId, connector, {
       connectorId: connector.connectorId,
@@ -176,7 +216,7 @@ export class GraphRegistry {
   }
 
   /** Removes an endpoint and schedules convergence for records that become latent. */
-  unregisterConnector(connector: ConnectorMirror): void {
+  unregisterConnector(connector: ConnectorState): void {
     this.#connectors.delete(connector);
     this.#unindex(
       this.#connectorsById,
@@ -185,26 +225,25 @@ export class GraphRegistry {
       this.#connectors,
       (c) => c.connectorId,
     );
-    // A departed endpoint can make canonical lines latent; let the reconciler
-    // converge (idempotent — teardown already removed the mirror's lines).
+    // The graph checks missing endpoints after the complete component commit.
     this.scheduleReconciliation();
   }
 
   /** Every line starts life as a preview until it settles against a target. */
-  registerLine(line: LineMirror): void {
+  registerLine(line: LineState): void {
     this.notifyLines();
     this.#previewLines.add(line);
   }
 
   /** A line gained a settled target: index it by its stable line ID. */
-  settleLine(line: LineMirror): void {
+  settleLine(line: LineState): void {
     this.notifyLines();
     this.#previewLines.delete(line);
     this.#index(this.#linesById, line.lineId, line, { lineId: line.lineId });
   }
 
   /** A settled line lost its target (reconnect pickup): back to preview. */
-  unsettleLine(line: LineMirror): void {
+  unsettleLine(line: LineState): void {
     this.notifyLines();
     if (this.#linesById.get(line.lineId) === line) {
       this.#linesById.delete(line.lineId);
@@ -214,7 +253,7 @@ export class GraphRegistry {
   }
 
   /** Removes a preview or settled line and promotes any waiting duplicate settled identity. */
-  unregisterLine(line: LineMirror): void {
+  unregisterLine(line: LineState): void {
     this.notifyLines();
     this.#previewLines.delete(line);
     this.#duplicateErrors.delete(line);
@@ -223,47 +262,47 @@ export class GraphRegistry {
     // First-wins retry: promote a formerly duplicate settled line, if any.
     for (const [candidate, error] of this.#duplicateErrors) {
       if (error.code === "duplicate-id" && error.lineId === line.lineId) {
-        this.#linesById.set(line.lineId, candidate as LineMirror);
+        this.#linesById.set(line.lineId, candidate as LineState);
         this.#duplicateErrors.delete(candidate);
         return;
       }
     }
   }
 
-  // Live mirrors in registration order. Always copies, never internal state.
-  get nodes(): readonly NodeMirror[] {
+  // Live states in registration order. Always copies, never internal state.
+  get nodes(): readonly NodeState[] {
     return [...this.#nodes];
   }
 
-  get connectors(): readonly ConnectorMirror[] {
+  get connectors(): readonly ConnectorState[] {
     return [...this.#connectors];
   }
 
   /** Settled lines only; previews are listed separately. */
-  get lines(): readonly LineMirror[] {
+  get lines(): readonly LineState[] {
     return [...this.#linesById.values()];
   }
 
-  get previewLines(): readonly LineMirror[] {
+  get previewLines(): readonly LineState[] {
     return [...this.#previewLines];
   }
 
-  /** Returns the indexed node for a domain ID, or null when no mirror is mounted. */
-  node(id: NodeId): NodeMirror | null {
+  /** Returns the indexed node for a domain ID, or null when no state is mounted. */
+  node(id: NodeId): NodeState | null {
     return this.#nodesById.get(id) ?? null;
   }
 
   /** Returns the indexed connector for a domain ID, or null when no endpoint is mounted. */
-  connector(id: ConnectorId): ConnectorMirror | null {
+  connector(id: ConnectorId): ConnectorState | null {
     return this.#connectorsById.get(id) ?? null;
   }
 
-  /** Returns the indexed settled line for a canonical ID, excluding previews. */
-  line(id: LineId): LineMirror | null {
+  /** Returns the indexed settled line for a domain ID, excluding incomplete connections. */
+  line(id: LineId): LineState | null {
     return this.#linesById.get(id) ?? null;
   }
 
-  /** Copies current identity conflicts and derived canonical-record errors. */
+  /** Copies current identity conflicts and derived declaration errors. */
   diagnostics(): readonly ReconciliationError[] {
     return [...this.#duplicateErrors.values(), ...this.#reconciliationErrors];
   }
@@ -299,7 +338,7 @@ export class GraphRegistry {
     this.#duplicateErrors.set(item, {
       code: "duplicate-id",
       ...ref,
-      message: `SnapLine: duplicate id "${id}" — the first registration keeps the index entry; this mirror stays unindexed until the conflict resolves.`,
+      message: `SnapLine: duplicate id "${id}" — the first registration keeps the index entry; this state stays unindexed until the conflict resolves.`,
     });
   }
 
@@ -314,7 +353,7 @@ export class GraphRegistry {
     this.#duplicateErrors.delete(item);
     if (map.get(id) !== item) return;
     map.delete(id);
-    // First-wins retry: if a formerly duplicate live mirror carries this id,
+    // First-wins retry: if a formerly duplicate live state carries this id,
     // it takes over the index entry and its diagnostic clears.
     for (const candidate of live) {
       if (candidate !== item && idOf(candidate) === id) {

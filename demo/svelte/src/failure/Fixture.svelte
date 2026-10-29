@@ -7,7 +7,7 @@ import { Camera, Background } from "@snap-engine/snapzap/svelte";
     armPendingStageFailure,
   } from "../../../shared/failure-fixture";
   import {
-    ControlledGraph,
+    NodeGraph,
     Node,
     Connector,
   } from "@snap-engine/snapline/svelte";
@@ -76,14 +76,11 @@ import { Camera, Background } from "@snap-engine/snapzap/svelte";
         {:else}
           <Camera
             ><Background /><Probe />
-            <ControlledGraph
-              initialGraph={{ lines: [] }}
-              onLineChangeRequest={() => []}
-            >
-              <Node id="saved-node" x={170} y={90} width={100} height={60}
+            <NodeGraph>
+              <Node initialGeometry={{ x: 170, y: 90, width: 100, height: 60 }} id="saved-node"
                 >Node<Connector id="saved-connector" name="out" /></Node
               >
-            </ControlledGraph>
+            </NodeGraph>
             <Container itemId="list" style="position:absolute;top:170px"
               ><Item itemId="first">Sortable content</Item></Container
             >
@@ -95,14 +92,11 @@ import { Camera, Background } from "@snap-engine/snapzap/svelte";
   <Engine id="healthy-canvas" style="width:320px;height:240px">
     <Camera
       ><Background /><Probe />
-      <ControlledGraph
-        initialGraph={{ lines: [] }}
-        onLineChangeRequest={() => []}
-      >
-        <Node id="saved-node" x={170} y={90} width={100} height={60}
+      <NodeGraph>
+        <Node initialGeometry={{ x: 170, y: 90, width: 100, height: 60 }} id="saved-node"
           >Node<Connector id="saved-connector" name="out" /></Node
         >
-      </ControlledGraph>
+      </NodeGraph>
       <Container itemId="list" style="position:absolute;top:170px"
         ><Item itemId="first">Sortable content</Item></Container
       >

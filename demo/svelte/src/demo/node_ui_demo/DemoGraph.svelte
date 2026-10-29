@@ -1,20 +1,17 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { NodeGraph, Line } from "@snap-engine/snapline/svelte";
+  import { applyLineConnect, applyLineRemove, type LineRecord, type NodeGraphCallbacks } from "@snap-engine/snapline";
   let { children }: { children?: Snippet } = $props();
-  import { ControlledGraph } from "@snap-engine/snapline/svelte";
-  import { applyLineChange } from "@snap-engine/snapline";
-  import type { LineRecord } from "@snap-engine/snapline";
-
-  // The demo's canonical line document: topology is always controlled, so
-  // even a sandbox owns its lines and accepts every atomic proposal.
-  // $state.raw because the update pattern is replace-not-mutate — applyLineChange
-  // always builds a new array — so deep proxies would be pure overhead, and
-  // they would otherwise leak into the reconciler's hot path.
-  let lines = $state.raw<LineRecord[]>([]);
+  let lines = $state.raw<readonly LineRecord[]>([]);
+  const callbacks: NodeGraphCallbacks = {
+    createLineId: () => crypto.randomUUID(),
+    onLineInsert: event => { lines = [...lines, { id: event.lineId, fromConnectorId: event.fromConnectorId, toConnectorId: null }]; },
+    onLineConnect: event => { lines = applyLineConnect(lines, event); },
+    onLineRemove: event => { lines = applyLineRemove(lines, event); },
+  };
 </script>
-
-<ControlledGraph
-  onLineChangeRequest={(request) => (lines = applyLineChange(lines, request))}
->
+<NodeGraph {callbacks}>
+  {#each lines as line (line.id)}<Line {...line} />{/each}
   {@render children?.()}
-</ControlledGraph>
+</NodeGraph>

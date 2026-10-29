@@ -1,11 +1,10 @@
 <script lang="ts">
     import { Node, Connector } from "@snap-engine/snapline/svelte";
-    
+
     let { title = "Node", id = title, x = 0, y = 0, maxIncoming = 1 } = $props();
-    let nodeComponent: any = $state(null);
 </script>
 
-<Node bind:this={nodeComponent} className="card node" {x} {y}>
+<Node id={id} initialGeometry={{ x: x, y: y }}  className="card node"  >
     <div class="node-header">
         <h3>{title}</h3>
     </div>

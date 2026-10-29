@@ -1,9 +1,14 @@
 <script lang="ts">
+  import CustomLinePage from "./demo/node_ui_custom_line/CustomLineDemo.svelte";
+  import ScopesPage from "./demo/node_ui_scopes/ScopesDemo.svelte";
+  import PlacementPage from "./demo/node_ui_placement/PlacementDemo.svelte";
+  import MinimapPage from "./demo/node_ui_minimap/MinimapDemo.svelte";
   import AnimationGalleryPage from "./demo/animation/Gallery.svelte";
   import AnimationVariableBenchPage from "./demo/animation/VariableBenchPage.svelte";
   import DragInputPage from "./demo/input/Drag.svelte";
   import NodeUiPage from "./demo/node_ui_demo/NodeUIDemo.svelte";
   import NodeUiCameraPage from "./demo/node_ui_camera/NodeUICameraDemo.svelte";
+  import CameraControlsPage from "./demo/node_ui_camera/CameraControlsDemo.svelte";
   import NodeUiEdgesPage from "./demo/node_ui_edges/NodeUIEdgesDemo.svelte";
   import NodeUiGroupPage from "./demo/node_ui_group/NodeUIGroupDemo.svelte";
   import NodeUiNestedGroupPage from "./demo/node_ui_group/NodeUINestedGroupDemo.svelte";
@@ -35,6 +40,11 @@
   };
 
   const demoRoutes: DemoRoute[] = [
+    { label: "SnapLine Custom Line", path: "/snapline-custom-line", legacyDemoValues: [] },
+    { label: "SnapLine Scopes", path: "/snapline-scopes", legacyDemoValues: [] },
+    { label: "SnapLine Placement", path: "/snapline-placement", legacyDemoValues: [] },
+    { label: "SnapLine Minimap", path: "/snapline-minimap", legacyDemoValues: ["snapline_minimap"] },
+    { label: "SnapLine Camera Controls", path: "/snapline-camera-controls", legacyDemoValues: ["snapline_camera_controls"] },
     {
       label: "Animation Gallery",
       path: "/animation-gallery",
@@ -103,7 +113,12 @@
       legacyDemoValues: ["snapsort_components", "snapsort_duolingo"],
       usesDevNav: true,
     },
-    { label: "SnapSort Insertion Tree", path: "/snapsort-insertion-tree", legacyDemoValues: [], usesDevNav: true },
+    {
+      label: "SnapSort Insertion Tree",
+      path: "/snapsort-insertion-tree",
+      legacyDemoValues: [],
+      usesDevNav: true,
+    },
     {
       label: "SnapSort Insertion",
       path: "/snapsort-insertion",
@@ -300,10 +315,20 @@
       <DragInputPage bind:this={dragInputPageRef} />
     {:else if selectedPath === "/camera-control"}
       <CameraControlPage />
+    {:else if selectedPath === "/snapline-custom-line"}
+      <CustomLinePage />
+    {:else if selectedPath === "/snapline-scopes"}
+      <ScopesPage />
     {:else if selectedPath === "/snapline"}
       <NodeUiPage />
+    {:else if selectedPath === "/snapline-minimap"}
+      <MinimapPage />
     {:else if selectedPath === "/snapline-camera"}
       <NodeUiCameraPage />
+    {:else if selectedPath === "/snapline-placement"}
+      <PlacementPage />
+    {:else if selectedPath === "/snapline-camera-controls"}
+      <CameraControlsPage />
     {:else if selectedPath === "/snapline-edges"}
       <NodeUiEdgesPage />
     {:else if selectedPath === "/snapline-group"}

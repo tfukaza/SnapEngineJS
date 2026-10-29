@@ -1,34 +1,28 @@
 <script lang="ts">
+  const domainId = $props.id();
   import { onMount, tick } from "svelte";
 
-  import { NodeMirror } from "@snap-engine/snapline";
   import { Connector, Node } from "@snap-engine/snapline/svelte";
 
   import "./../../node_ui.scss";
 
-  let {nodeObject}: { nodeObject?: NodeMirror | null } = $props();
 
   interface input {
     value: number;
     id: string;
-    connector: Connector | null;
     input: HTMLInputElement | null;
     editable: boolean;
   }
   let nextInputId: number = 2;
   let inputValues = $state<Record<string, input>>({
-    "0": { value: 0, id: "0", connector: null, input: null, editable: true },
-    "1": { value: 0, id: "1", connector: null, input: null, editable: true },
+    "0": { value: 0, id: "0", input: null, editable: true },
+    "1": { value: 0, id: "1", input: null, editable: true },
   });
   let operation = $state("+");
-  let node: any = $state(null);
 
   // Dataflow is application-owned now: SnapLine no longer propagates values
   // through connectors. This demo keeps its arithmetic local.
   onMount(() => {
-    if (!nodeObject) {
-      nodeObject = (node as any).getNodeObject();
-    }
     setUpCallback("0");
     setUpCallback("1");
   });
@@ -59,19 +53,7 @@
   }
 
   function setUpCallback(id: string) {
-    const connector = inputValues[id].connector!.object();
     const inputElement = inputValues[id].input!;
-    connector.callbacks.onConnect = (event) => {
-      if (event.role !== "target") return;
-      inputElement.value = "";
-      inputValues[id].editable = false;
-    };
-    connector.callbacks.onDisconnect = (event) => {
-      if (event.role !== "target") return;
-      inputElement.value = inputValues[id].value.toString();
-      inputValues[id].editable = true;
-    };
-
     if (inputElement) {
       inputElement.focus();
       inputElement.select();
@@ -80,7 +62,7 @@
 
   function addInput() {
     let id: string = (nextInputId++).toString();
-    inputValues[id] = { value: 0, id, connector: null, input: null, editable: true };
+    inputValues[id] = { value: 0, id, input: null, editable: true };
     tick().then(() => {
       setUpCallback(id);
     });
@@ -99,7 +81,7 @@
   }
 </script>
 
-<Node bind:this={node} className="node card" nodeObject={nodeObject}>
+<Node id={domainId} initialGeometry={{ x: 0, y: 0 }} className="node card">
   <div class="row-container op-container">
     <div>
       <button
@@ -131,15 +113,17 @@
         }}><p>/</p></button
       >
     </div>
-    <Connector name="output" rules={{ maxIncoming: 0 }} />
+    <Connector id={`${domainId}:output`} name="output" rules={{ maxIncoming: 0 }} />
   </div>
   <hr>
   {#each Object.values(inputValues) as input (input.id)}
     <div class="row-container">
-      <Connector
-        name={`input-${input.id}`}
+      <Connector id={`${domainId}:input-${input.id}`} name={`input-${input.id}`}
         rules={{ maxOutgoing: 0, maxIncoming: 1, onFull: "replace-oldest" }}
-        bind:this={input.connector}
+        callbacks={{
+          onConnect: event => { if (event.role === "target") { inputValues[input.id].editable = false; } },
+          onDisconnect: event => { if (event.role === "target") { inputValues[input.id].editable = true; } },
+        }}
       />
       <div class="input-container">
         <input
@@ -172,8 +156,8 @@
 </Node>
 
 <style lang="scss">
-  
-  .op-container {  
+
+  .op-container {
     height: auto!important;
     > div {
       grid-column: 2 / 3;
@@ -181,8 +165,8 @@
       display: grid;
       grid-template-columns: repeat(4, 1fr);
       gap: var(--size-8);
-    
-      
+
+
     }
     h1 {
       font-size: 1rem;
@@ -227,8 +211,6 @@
     width: 100%;
     cursor: pointer;
   }
-
-
 
 
 </style>

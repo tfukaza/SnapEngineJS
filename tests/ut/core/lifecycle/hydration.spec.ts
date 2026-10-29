@@ -14,17 +14,18 @@ test("public packages import and inert Engines dispose in a server process", () 
 import { DebugRenderer } from "@snap-engine/core/debug";
     import { CameraControl, Background } from "@snap-engine/snapzap";
     import { Container, Item } from "@snap-engine/snapsort";
-    import { NodeMirror, ConnectorMirror, LineMirror, GroupNodeMirror, ResizeRegionMirror, RectSelectController } from "@snap-engine/snapline";
+    import { GraphController, NodeState, ConnectorState, LineState, GroupState, ResizeRegionState, RectSelectController } from "@snap-engine/snapline";
     if (typeof window !== "undefined") throw new Error("expected a server process");
     const engine = new Engine();
     if (engine.hydrated || engine.global !== null) throw new Error("constructor activated runtime");
-    const node = new NodeMirror(engine, null, { id: "node" });
-    const connector = new ConnectorMirror(engine, node, { name: "port" });
+    const graph = new GraphController(engine, null, { adapter: { commit: change => change() } });
+    const node = new NodeState(engine, graph, { id: "node", initialGeometry: { x: 0, y: 0 } });
+    const connector = new ConnectorState(engine, node, { id: "port", name: "port" });
     const container = new Container(engine, null, { itemId: "list" });
     const assets = [node, connector, container, new Item(engine, container, { itemId: "item" }),
       new ElementObject(engine), new CameraControl(engine, null), new Background(engine, null),
-      new LineMirror(engine, connector), new GroupNodeMirror(engine, null),
-      new ResizeRegionMirror(engine, node, "e"), new RectSelectController(engine, null)];
+      new LineState(engine, connector, { id: "line" }), new GroupState(engine, graph, { id: "group", initialGeometry: { x: 0, y: 0 } }),
+      new ResizeRegionState(engine, node, "e"), new RectSelectController(engine, graph), graph];
     for (const asset of assets) {
       if (asset.hydrated) throw new Error("constructor activated an asset");
       asset.destroy(false);
@@ -52,7 +53,7 @@ test("activation is explicit, idempotent, and terminal after destruction", () =>
     engine.assignDom(element);
     expect(engine.global).toBeNull();
     let notifications = 0;
-    engine.event.container.assigned.test = () => {
+    engine.event.container.assigned["test"] = () => {
       notifications++;
     };
     engine.hydrate();

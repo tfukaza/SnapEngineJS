@@ -1,4 +1,5 @@
 "use client";
+import { useNodeGraph } from "./NodeGraph";
 import { mountObject } from "@snap-engine/core/internal";
 import {
   useRuntimeParent,
@@ -27,11 +28,12 @@ export function Select({
   callbacks = {},
 }: SelectProps) {
   const engine = useSnapEngine();
+  const graph = useNodeGraph();
   const selectDomRef = useRef<HTMLDivElement>(null);
   const parent = useRuntimeParent();
 
   const select = useObject(
-    () => new RectSelectController(engine, null, { callbacks }),
+    () => new RectSelectController(engine, graph, { callbacks }),
   );
   useClientLayoutEffect(
     () =>
@@ -66,7 +68,6 @@ export function Select({
       className={className}
       data-snapline-type="selection"
       style={{
-        backgroundColor: "rgba(0, 0, 0, 0.103)",
         position: "absolute",
         top: 0,
         left: 0,

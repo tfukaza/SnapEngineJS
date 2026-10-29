@@ -1,91 +1,90 @@
-import { ElementObject, BaseObject, type Engine } from "@snap-engine/core";
+import { ElementObject, type Engine } from "@snap-engine/core";
 import type { Point } from "@snap-engine/core/geometry";
 import type {
   ConnectorAnchor,
   ConnectorCandidate,
-  ConnectorMirror,
+  ConnectorState,
   ConnectorHit,
   ConnectorSurfaceStrategy,
 } from "./connector";
-import type { GeometryInvalidationObserver, GeometryWriter } from "./types";
-import { getGraphRegistry } from "./internal/shared-data";
-import { mintDomainId } from "./internal/graph-registry";
+import type { GeometryUpdateObserver, GeometryWriter } from "./types";
+import {
+  getGraphOwner,
+  getGraphRegistry,
+  requireDomainId,
+} from "./internal/shared-data";
 
-/**
- * Explicit line lifetime. "staged" is a gesture that completed locally and
- * awaits the canonical owner's decision (controlled mode only); preview
- * phases are the same mirror, not a second entity.
- */
-export type LineMirrorPhase =
-  | "source-start"
-  | "preview-free"
-  | "preview-target"
-  | "drop"
-  | "staged"
-  | "connected";
+/** Observes geometry resolution context without creating separate line entities. */
+export type LinePhase =
+  "source-start" | "preview-free" | "preview-target" | "drop" | "connected";
 
 export interface LineGeometrySnapshot {
-  readonly start: ConnectorAnchor;
-  readonly end: ConnectorAnchor;
+  readonly start: Readonly<ConnectorAnchor>;
+  readonly end: Readonly<ConnectorAnchor>;
   readonly delta: Point;
 }
 
-export interface LineStateSnapshot {
-  readonly phase: LineMirrorPhase;
-  readonly target: ConnectorMirror | null;
-  readonly candidate: ConnectorMirror | null;
+export interface LineSnapshot {
+  readonly phase: LinePhase;
+  readonly target: ConnectorState | null;
+  readonly candidate: ConnectorState | null;
   readonly payload: unknown;
 }
 
-class LineMirror extends ElementObject {
-  /** Stable domain identity — minted at creation (or supplied by the
-   * reconciler for canonical records). Never the engine-internal
-   * `BaseObject.id`. */
+class LineState extends ElementObject {
+  /** Stable application identity, separate from the engine-generated runtime ID. */
   readonly lineId: string;
 
-  #start: ConnectorMirror;
-  #target: ConnectorMirror | null = null;
+  #start: ConnectorState;
+  #target: ConnectorState | null = null;
   #payload: unknown = undefined;
   #startAnchor: ConnectorAnchor = { x: 0, y: 0 };
   #endAnchor: ConnectorAnchor = { x: 0, y: 0 };
-  #phase: LineMirrorPhase = "source-start";
+  #phase: LinePhase = "source-start";
   #candidate: ConnectorCandidate | null = null;
   #geometryWriter: GeometryWriter<LineGeometrySnapshot> | null = null;
-  #geometryObservers = new Set<GeometryInvalidationObserver<LineMirror>>();
-  #stateCallbacks = new Set<(state: LineStateSnapshot) => void>();
+  #geometryUpdatePending = false;
+  #geometryObservers = new Set<GeometryUpdateObserver<LineState>>();
+  #snapshot: LineSnapshot | null = null;
+  #stateCallbacks = new Set<(state: LineSnapshot) => void>();
   #sourceStrategy: ConnectorSurfaceStrategy | null = null;
   #sourceHit: ConnectorHit | null = null;
   #targetStrategy: ConnectorSurfaceStrategy | null = null;
   #targetHit: ConnectorHit | null = null;
   #previewPosition: Point | null = null;
 
-  /** Creates a preview mirror with a stable line ID and a fixed source connector. */
-  constructor(
-    engine: Engine,
-    parent: BaseObject,
-    config: { id?: string } = {},
-  ) {
-    super(engine, parent);
-    this.#start = parent as unknown as ConnectorMirror;
+  /** Creates one graph-owned line with a stable application ID and its initial source. */
+  constructor(engine: Engine, parent: ConnectorState, config: { id: string }) {
+    if (engine !== parent.engine)
+      throw new Error("SnapLine line source must belong to the same Engine.");
+    super(engine, getGraphOwner(parent));
+    this.#start = parent;
     this.transformMode = "direct";
-    this.lineId = config.id ?? mintDomainId("line", this.engine);
+    this.lineId = requireDomainId(config.id, "Line");
   }
 
-  // Read-only outside the mirror's own lifecycle operations.
+  // Read-only outside the state's own lifecycle operations.
   /** Publishes the line and acquires its runtime resources during activation. */
   protected override hydrateResources(): void {
     super.hydrateResources();
-    const registry = getGraphRegistry(this.engine);
+    const registry = getGraphRegistry(this);
     registry.registerLine(this);
     if (this.#phase === "connected" && this.#target) registry.settleLine(this);
     this.ownHydrationCleanup(() => registry.unregisterLine(this));
   }
 
-  get start(): ConnectorMirror {
+  get start(): ConnectorState {
     return this.#start;
   }
 
-  get target(): ConnectorMirror | null {
+  /** @internal Changes a source only after its old connector ownership has been detached. */
+  setSource(source: ConnectorState): void {
+    if (getGraphOwner(source) !== getGraphOwner(this))
+      throw new Error("SnapLine Lines cannot connect across graph roots.");
+    this.#start = source;
+  }
+
+  get target(): ConnectorState | null {
     return this.#target;
   }
 
@@ -101,7 +100,7 @@ class LineMirror extends ElementObject {
     return this.#endAnchor;
   }
 
-  get phase(): LineMirrorPhase {
+  get phase(): LinePhase {
     return this.#phase;
   }
 
@@ -115,40 +114,26 @@ class LineMirror extends ElementObject {
     this.#target = null;
   }
 
-  /** @internal Controlled gesture staging: attach the drop target visually
-   * and await the canonical decision. No topology commitment — the line is
-   * not in the target's incoming list and not in the settled index. */
-  stageTarget(
-    target: ConnectorMirror,
-    candidate: ConnectorCandidate | null,
-    strategy: ConnectorSurfaceStrategy | null,
-  ): void {
-    this.#target = target;
-    this.#targetStrategy = strategy ?? this.#targetStrategy;
-    this.#targetHit = candidate?.hit ?? this.#targetHit;
-    this.#candidate = null;
-    this.#phase = "staged";
-    this.updateAnchors();
-    this.#emitStateChange();
-  }
-
-  /** @internal Controlled gesture disconnect: already detached; hold the
-   * staged phase until the canonical decision (a rejected removal re-glues
-   * from the unchanged document). */
-  stageForRemoval(): void {
-    this.#phase = "staged";
-    this.#emitStateChange();
-  }
-
-  /** Unregisters this settled or preview mirror before object teardown. */
+  /** Unregisters this settled or preview state before object teardown. */
   protected override destroyResources(removeElement: boolean): void {
     super.destroyResources(removeElement);
+  }
+
+  /** Releases pending geometry work when its graph ownership chain deactivates. */
+  protected override dehydrateResources(): void {
+    this.#geometryUpdatePending = false;
+    super.dehydrateResources();
   }
 
   /** Replaces the single geometry painter, primes it immediately, and returns its conditional unbind function. */
   bindGeometryWriter(writer: GeometryWriter<LineGeometrySnapshot>): () => void {
     this.#geometryWriter = writer;
-    writer(this.geometrySnapshot());
+    try {
+      writer(this.geometrySnapshot);
+    } catch (error) {
+      if (this.#geometryWriter === writer) this.#geometryWriter = null;
+      throw error;
+    }
     return () => {
       if (this.#geometryWriter === writer) this.#geometryWriter = null;
     };
@@ -160,10 +145,10 @@ class LineMirror extends ElementObject {
    * Fires **synchronously, during input dispatch, before any frame task is
    * queued** — not at paint time. It deliberately hands over no geometry:
    * schedule your own task at whatever stage suits you and read
-   * `geometrySnapshot()` there.
+   * `geometrySnapshot` there.
    *
    * ```ts
-   * const stop = line.onGeometryInvalidated(() =>
+   * const stop = line.subscribeGeometryUpdateRequests(() =>
    *   line.schedule(place, { stage: "WRITE_3", taskId: "label" }),
    * );
    * ```
@@ -175,50 +160,67 @@ class LineMirror extends ElementObject {
    *
    * Unlike {@link bindGeometryWriter} — the single owner that paints the line —
    * any number of observers may subscribe. There is no priming call: nothing
-   * has been invalidated at subscribe time, so read `geometrySnapshot()`
+   * has been invalidated at subscribe time, so read `geometrySnapshot`
    * directly for the initial position.
    *
    * @returns an unsubscribe function.
    */
-  onGeometryInvalidated(
-    observer: GeometryInvalidationObserver<LineMirror>,
+  subscribeGeometryUpdateRequests(
+    observer: GeometryUpdateObserver<LineState>,
   ): () => void {
     this.#geometryObservers.add(observer);
     return () => this.#geometryObservers.delete(observer);
   }
 
   /** Subscribes to semantic line state, immediately delivering the current snapshot. */
-  onStateChange(callback: (state: LineStateSnapshot) => void): () => void {
+  subscribeSnapshot(callback: (state: LineSnapshot) => void): () => void {
     this.#stateCallbacks.add(callback);
-    callback(this.stateSnapshot());
+    try {
+      callback(this.snapshot);
+    } catch (error) {
+      this.#stateCallbacks.delete(callback);
+      throw error;
+    }
     return () => this.#stateCallbacks.delete(callback);
   }
 
   /** Copies the world-space anchors and their displacement for an independent geometry read. */
-  geometrySnapshot(): LineGeometrySnapshot {
+  get geometrySnapshot(): LineGeometrySnapshot {
     const start = cloneAnchor(this.startAnchor);
     const end = cloneAnchor(this.endAnchor);
-    return {
-      start,
-      end,
-      delta: { x: end.x - start.x, y: end.y - start.y },
-    };
+    if (start.normal) Object.freeze(start.normal);
+    if (end.normal) Object.freeze(end.normal);
+    return Object.freeze({
+      start: Object.freeze(start),
+      end: Object.freeze(end),
+      delta: Object.freeze({ x: end.x - start.x, y: end.y - start.y }),
+    });
   }
 
-  /** Returns semantic phase, endpoint, candidate, and application payload references. */
-  stateSnapshot(): LineStateSnapshot {
-    return {
+  /** Captures semantic values while retaining endpoint and application payload references. */
+  get snapshot(): LineSnapshot {
+    const value = {
       phase: this.phase,
       target: this.target,
       candidate: this.candidate?.connector ?? null,
       payload: this.payload,
     };
+    const previous = this.#snapshot;
+    if (
+      previous &&
+      previous.phase === value.phase &&
+      previous.target === value.target &&
+      previous.candidate === value.candidate &&
+      previous.payload === value.payload
+    )
+      return previous;
+    return (this.#snapshot = Object.freeze(value));
   }
 
   /** Delivers one semantic snapshot to every current state subscriber. */
   #emitStateChange(): void {
-    getGraphRegistry(this.engine).notifyLines();
-    const state = this.stateSnapshot();
+    getGraphRegistry(this).notifyLines();
+    const state = this.snapshot;
     for (const callback of this.#stateCallbacks) callback(state);
   }
 
@@ -246,7 +248,7 @@ class LineMirror extends ElementObject {
   }
 
   /** Changes the line lifetime phase and suppresses redundant state notifications. */
-  setPhase(phase: LineMirrorPhase): void {
+  setPhase(phase: LinePhase): void {
     if (this.#phase === phase) return;
     this.#phase = phase;
     this.#emitStateChange();
@@ -267,7 +269,7 @@ class LineMirror extends ElementObject {
 
   /** Settles a validated target, indexes the line, and publishes its connected state. */
   connectTarget(
-    target: ConnectorMirror,
+    target: ConnectorState,
     candidate: ConnectorCandidate | null = this.candidate,
     strategy: ConnectorSurfaceStrategy | null = this.#targetStrategy,
   ): void {
@@ -276,7 +278,7 @@ class LineMirror extends ElementObject {
     this.#targetHit = candidate?.hit ?? this.#targetHit;
     this.#candidate = null;
     this.#phase = "connected";
-    getGraphRegistry(this.engine).settleLine(this);
+    getGraphRegistry(this).settleLine(this);
     this.updateAnchors();
     this.#emitStateChange();
   }
@@ -292,7 +294,7 @@ class LineMirror extends ElementObject {
     this.#targetStrategy = null;
     this.#targetHit = null;
     this.#phase = "preview-free";
-    getGraphRegistry(this.engine).unsettleLine(this);
+    getGraphRegistry(this).unsettleLine(this);
     if (changed) this.#emitStateChange();
   }
 
@@ -313,10 +315,13 @@ class LineMirror extends ElementObject {
    * Coalesces on `(objectId, taskId)`, so many invalidations in one frame
    * collapse to a single write task.
    */
-  invalidateGeometry(): void {
-    this.#notifyGeometryInvalidated();
+  scheduleGeometryUpdate(): void {
+    this.#notifyGeometryUpdateRequested();
+    if (this.#geometryUpdatePending) return;
+    this.#geometryUpdatePending = true;
     this.schedule(
       () => {
+        this.#geometryUpdatePending = false;
         this.updateAnchors();
         this.writeTransform();
       },
@@ -329,15 +334,15 @@ class LineMirror extends ElementObject {
    * (settle, prop-driven node moves). Observers still fire first, so a
    * subscriber's own scheduled task is queued before the paint happens.
    */
-  invalidateGeometryNow(): void {
-    this.#notifyGeometryInvalidated();
+  updateGeometryNow(): void {
+    this.#notifyGeometryUpdateRequested();
     if (!this.engine.hydrated) return;
     this.updateAnchors();
     this.writeTransform();
   }
 
   /** Notifies geometry observers until the owning engine retires. */
-  #notifyGeometryInvalidated(): void {
+  #notifyGeometryUpdateRequested(): void {
     for (const observer of this.#geometryObservers) {
       if (!this.engine.hydrated) return;
       this.engine.runCallback(() => observer(this), "snapline.geometry");
@@ -363,8 +368,8 @@ class LineMirror extends ElementObject {
       return;
     }
 
-    const sourceGeometry = this.start.geometry;
-    const targetGeometry = target.geometry;
+    const sourceGeometry = this.start.geometrySnapshot;
+    const targetGeometry = target.geometrySnapshot;
     const sourceAnchor = this.start.resolveAnchor({
       line: this,
       role: "source",
@@ -396,7 +401,7 @@ class LineMirror extends ElementObject {
 
   /** Paints an owned geometry snapshot through the currently bound writer. */
   writeTransform(): void {
-    this.#geometryWriter?.(this.geometrySnapshot());
+    this.#geometryWriter?.(this.geometrySnapshot);
   }
 }
 
@@ -411,4 +416,4 @@ export function cloneAnchor(anchor: ConnectorAnchor): ConnectorAnchor {
   };
 }
 
-export { LineMirror };
+export { LineState };

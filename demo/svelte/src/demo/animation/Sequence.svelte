@@ -60,8 +60,8 @@ object.hydrate();
   }));
 
   onDestroy(() => {
-    if (object.animation) {
-      object.animation.cancel();
+    if (object.latestAnimation) {
+      object.latestAnimation.cancel();
     }
     object.destroy(false);
   });

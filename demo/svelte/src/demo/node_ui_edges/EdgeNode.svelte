@@ -4,10 +4,10 @@
     let { nodeId, title, x = 0, y = 0, maxIncoming = 1, canResize = false } = $props();
 </script>
 
-<Node
+<Node id={nodeId} initialGeometry={{ x: x, y: y }}
     className="card node"
-    {x}
-    {y}
+
+
     minWidth={160}
     minHeight={110}
 >

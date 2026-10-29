@@ -1,20 +1,15 @@
 "use client";
+import { useNodeGraph } from "./NodeGraph";
 import { mountObject } from "@snap-engine/core/internal";
 import {
   RuntimeParentContext,
-  useRuntimeParent,
   useObject,
   useClientLayoutEffect,
 } from "@snap-engine/core/internal/react";
-import {
-  distinctHandlersAllow,
-  notifyDistinctHandlers,
-} from "../internal/binding-callbacks";
+import { replaceCallbacks } from "../internal/binding-callbacks";
 import {
   createContext,
-  forwardRef,
   useContext,
-  useImperativeHandle,
   useRef,
   type CSSProperties,
   type HTMLAttributes,
@@ -22,199 +17,107 @@ import {
   type ReactNode,
 } from "react";
 import {
-  NodeMirror,
+  NodeState,
   type NodeCallbacks,
-  type GeometryChangeEvent,
-  type NodeResizeEvent,
   type SnapLineMetadata,
+  type InitialNodeGeometry,
 } from "@snap-engine/snapline";
 import { useSnapEngine } from "@snap-engine/core/react";
 
-export const NodeMirrorContext = createContext<NodeMirror | null>(null);
+export const NodeStateContext = createContext<NodeState | null>(null);
+
+const emptyCallbacks: NodeCallbacks = Object.freeze({});
 
 export interface NodeProps {
-  /** Stable domain identity; minted when omitted (supply for persistence). */
-  id?: string;
+  /** Stable, application-supplied domain identity within this graph. */
+  id: string;
   children: ReactNode;
   className?: string;
-  nodeObject?: NodeMirror | null;
   style?: CSSProperties;
-  x?: number;
-  y?: number;
-  width?: number;
-  height?: number;
+  initialGeometry: InitialNodeGeometry;
   minWidth?: number;
   minHeight?: number;
   metadata?: SnapLineMetadata;
   callbacks?: NodeCallbacks;
   edgePan?: boolean;
-  onGeometryCommit?: (event: GeometryChangeEvent) => void;
-  onSizeChange?: (event: NodeResizeEvent) => void;
   /** Framework-native attributes and events for the outer node element. */
-  elementProps?: HTMLAttributes<HTMLDivElement>;
+  elementProps?: HTMLAttributes<HTMLDivElement> & {
+    [attribute: `data-${string}`]: string | number | boolean | undefined;
+  };
 }
 
-/** Binds framework-owned node structure and callback props to one stable mirror. */
-export const Node = forwardRef<NodeMirror, NodeProps>(function Node(
-  {
-    id,
-    children,
-    className = "",
-    nodeObject = null,
-    style,
-    x = 0,
-    y = 0,
-    width,
-    height,
-    minWidth,
-    minHeight,
-    metadata = {},
-    callbacks = {},
-    edgePan = true,
-    onGeometryCommit,
-    onSizeChange,
-    elementProps,
-  },
-  ref,
-) {
+/** Binds framework-owned node structure and callback props to one stable state. */
+export function Node({
+  id,
+  children,
+  className = "",
+  style,
+  initialGeometry: seed,
+  minWidth,
+  minHeight,
+  metadata = {},
+  callbacks = emptyCallbacks,
+  edgePan = true,
+  elementProps,
+}: NodeProps) {
   const engine = useSnapEngine();
   const nodeDomRef = useRef<HTMLDivElement>(null);
-  const ownsNodeRef = useRef(nodeObject == null);
-  const latestRef = useRef({
-    callbacks,
-    onGeometryCommit,
-    onSizeChange,
-  });
-  latestRef.current = {
-    callbacks,
-    onGeometryCommit,
-    onSizeChange,
-  };
-
-  const parent = useRuntimeParent();
-  const initialGeometry = useRef({ x, y, width, height }).current;
-  const geometryActivated = useRef(false);
+  const parent = useNodeGraph();
+  const identity = useRef(id).current;
+  if (id !== identity)
+    throw new Error(
+      "SnapLine identity cannot change after mount; remount with a new key.",
+    );
+  const initialGeometry = useRef({ ...seed }).current;
+  const activated = useRef(false);
+  if (!activated.current) {
+    delete initialGeometry.width;
+    delete initialGeometry.height;
+    Object.assign(initialGeometry, seed);
+  }
 
   const node = useObject(
     () =>
-      nodeObject ??
-      new NodeMirror(engine, null, {
+      new NodeState(engine, parent, {
         id,
+        initialGeometry,
         minWidth,
         minHeight,
         metadata,
-        callbacks: {},
+        callbacks: { ...callbacks },
         edgePan,
       }),
   );
-  if (!geometryActivated.current)
-    Object.assign(initialGeometry, { x, y, width, height });
-  useClientLayoutEffect(() => {
-    if (!node) return;
-    node.worldTransform = { x, y };
-    if (width != null || height != null)
-      node.setSizeState(
-        width ?? node.hitBox.width,
-        height ?? node.hitBox.height,
-      );
-    node.scheduleGeometryWrite();
-  }, [node, x, y, width, height]);
+  useClientLayoutEffect(
+    () => replaceCallbacks(node.callbacks, callbacks),
+    [node, callbacks],
+  );
   useClientLayoutEffect(
     () =>
       mountObject(
         node,
         parent,
         () => {
-          if (node.engine !== engine)
-            throw new Error("The injected Node belongs to another Engine.");
+          if (!activated.current) {
+            node.applyInitialGeometry(initialGeometry);
+            activated.current = true;
+          }
           node.element = nodeDomRef.current!;
-          geometryActivated.current = true;
           node.hydrate();
-          node.remeasureDomGeometry();
-          const original = { ...node.callbacks };
-          node.callbacks.canStartDrag = (event) =>
-            distinctHandlersAllow(
-              event,
-              original.canStartDrag,
-              latestRef.current.callbacks.canStartDrag,
-            );
-          node.callbacks.resolveDragPosition = (event) =>
-            latestRef.current.callbacks.resolveDragPosition?.(event) ??
-            original.resolveDragPosition?.(event) ?? { x: event.x, y: event.y };
-          node.callbacks.resolveSelectionMode = (event) =>
-            latestRef.current.callbacks.resolveSelectionMode?.(event) ??
-            original.resolveSelectionMode?.(event) ??
-            "replace";
-          node.callbacks.resolveNewLine = (event) => {
-            const resolver =
-              latestRef.current.callbacks.resolveNewLine ??
-              original.resolveNewLine;
-            return resolver?.(event);
-          };
-          node.callbacks.onDragStart = (event) =>
-            notifyDistinctHandlers(
-              event,
-              original.onDragStart,
-              latestRef.current.callbacks.onDragStart,
-            );
-          node.callbacks.onDrag = (event) =>
-            notifyDistinctHandlers(
-              event,
-              original.onDrag,
-              latestRef.current.callbacks.onDrag,
-            );
-          node.callbacks.onSelectionChange = (event) =>
-            notifyDistinctHandlers(
-              event,
-              original.onSelectionChange,
-              latestRef.current.callbacks.onSelectionChange,
-            );
-          node.callbacks.onLinesChanged = (event) => {
-            notifyDistinctHandlers(
-              event,
-              original.onLinesChanged,
-              latestRef.current.callbacks.onLinesChanged,
-            );
-          };
-          node.callbacks.onSizeChange = (event) => {
-            notifyDistinctHandlers(
-              event,
-              original.onSizeChange,
-              latestRef.current.callbacks.onSizeChange,
-              latestRef.current.onSizeChange,
-            );
-          };
-          node.callbacks.onGeometryCommit = (event) =>
-            notifyDistinctHandlers(
-              event,
-              original.onGeometryCommit,
-              latestRef.current.callbacks.onGeometryCommit,
-              latestRef.current.onGeometryCommit,
-            );
+          node.scheduleGeometryUpdate();
           return () => {
-            node.callbacks.canStartDrag = original.canStartDrag;
-            node.callbacks.resolveDragPosition = original.resolveDragPosition;
-            node.callbacks.resolveSelectionMode = original.resolveSelectionMode;
-            node.callbacks.resolveNewLine = original.resolveNewLine;
-            node.callbacks.onDragStart = original.onDragStart;
-            node.callbacks.onDrag = original.onDrag;
-            node.callbacks.onGeometryCommit = original.onGeometryCommit;
-            node.callbacks.onSelectionChange = original.onSelectionChange;
-            node.callbacks.onLinesChanged = original.onLinesChanged;
-            node.callbacks.onSizeChange = original.onSizeChange;
             node.detachElement();
           };
         },
-        ownsNodeRef.current,
+        true,
         nodeDomRef.current,
       ),
     [node, parent],
   );
-  useImperativeHandle(ref, () => node!, [node]);
 
   return (
     <RuntimeParentContext.Provider value={node}>
-      <NodeMirrorContext.Provider value={node}>
+      <NodeStateContext.Provider value={node}>
         <div
           {...elementProps}
           ref={nodeDomRef}
@@ -222,6 +125,8 @@ export const Node = forwardRef<NodeMirror, NodeProps>(function Node(
           className={className}
           style={{
             position: "absolute",
+            left: 0,
+            top: 0,
             transformOrigin: "top left",
             transform: `translate(${initialGeometry.x}px, ${initialGeometry.y}px)`,
             willChange: "transform",
@@ -236,14 +141,14 @@ export const Node = forwardRef<NodeMirror, NodeProps>(function Node(
         >
           {children}
         </div>
-      </NodeMirrorContext.Provider>
+      </NodeStateContext.Provider>
     </RuntimeParentContext.Provider>
   );
-});
+}
 
 /** Callback ref for declaring any descendant as a node drag surface. */
 export function useNodeHandle(): RefCallback<HTMLElement> {
-  const node = useContext(NodeMirrorContext);
+  const node = useContext(NodeStateContext);
   const cleanup = useRef<(() => void) | null>(null);
   return (element) => {
     cleanup.current?.();

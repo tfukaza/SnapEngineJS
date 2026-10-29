@@ -55,7 +55,7 @@ object.hydrate();
   }));
 
   onDestroy(() => {
-    object.animation?.cancel();
+    object.latestAnimation?.cancel();
     object.destroy(false);
   });
 </script>

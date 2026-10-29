@@ -1,49 +1,38 @@
 "use client";
+import { useNodeGraph } from "./NodeGraph";
 import { mountObject } from "@snap-engine/core/internal";
 
 import {
   RuntimeParentContext,
-  useRuntimeParent,
   useObject,
   useClientLayoutEffect,
 } from "@snap-engine/core/internal/react";
+import { replaceCallbacks } from "../internal/binding-callbacks";
+import { useRef, type CSSProperties, type ReactNode } from "react";
 import {
-  distinctHandlersAllow,
-  notifyDistinctHandlers,
-} from "../internal/binding-callbacks";
-import {
-  forwardRef,
-  useImperativeHandle,
-  useRef,
-  type CSSProperties,
-  type ReactNode,
-} from "react";
-import {
-  GroupNodeMirror,
+  GroupState,
   type GroupCallbacks,
   type GroupContainEvent,
-  type GroupMembershipEvent,
   type NodeCallbacks,
-  type GeometryChangeEvent,
   type SnapLineMetadata,
+  type InitialNodeGeometry,
 } from "@snap-engine/snapline";
 import { useSnapEngine } from "@snap-engine/core/react";
-import { NodeMirrorContext } from "./Node";
+import { NodeStateContext } from "./Node";
+
+const emptyCallbacks: NodeCallbacks = Object.freeze({});
+const emptyGroupCallbacks: GroupCallbacks = Object.freeze({});
 
 export interface GroupProps {
-  /** Stable domain identity; minted when omitted (supply for persistence). */
-  id?: string;
+  /** Stable, application-supplied domain identity within this graph. */
+  id: string;
   children?: ReactNode;
   className?: string;
-  groupObject?: GroupNodeMirror | null;
   style?: CSSProperties;
   title?: string;
   /** Consumer-rendered header contents. `title` remains the fallback. */
   headerContent?: ReactNode;
-  x?: number;
-  y?: number;
-  width?: number;
-  height?: number;
+  initialGeometry: InitialNodeGeometry;
   minWidth?: number;
   minHeight?: number;
   metadata?: SnapLineMetadata;
@@ -51,150 +40,77 @@ export interface GroupProps {
   groupCallbacks?: GroupCallbacks;
   canContain?: (event: GroupContainEvent) => boolean;
   edgePan?: boolean;
-  onMembershipChange?: (event: GroupMembershipEvent) => void;
-  onGeometryCommit?: (event: GeometryChangeEvent) => void;
 }
 
-/** Binds a group mirror, its header gesture surface, and framework-owned descendants. */
-export const Group = forwardRef<GroupNodeMirror, GroupProps>(function Group(
-  {
-    id,
-    children,
-    className = "",
-    groupObject = null,
-    style,
-    title = "Group",
-    headerContent,
-    x = 0,
-    y = 0,
-    width = 400,
-    height = 300,
-    minWidth,
-    minHeight,
-    metadata = {},
-    callbacks = {},
-    groupCallbacks = {},
-    canContain,
-    edgePan = true,
-    onMembershipChange,
-    onGeometryCommit,
-  },
-  ref,
-) {
+/** Binds a group state, its header gesture surface, and framework-owned descendants. */
+export function Group({
+  id,
+  children,
+  className = "",
+  style,
+  title = "Group",
+  headerContent,
+  initialGeometry: seed,
+  minWidth,
+  minHeight,
+  metadata = {},
+  callbacks = emptyCallbacks,
+  groupCallbacks = emptyGroupCallbacks,
+  canContain,
+  edgePan = true,
+}: GroupProps) {
   const engine = useSnapEngine();
   const boxDomRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
-  const ownsGroupRef = useRef(groupObject == null);
-  const latestRef = useRef({
-    callbacks,
-    groupCallbacks,
-    onMembershipChange,
-    onGeometryCommit,
-  });
-  latestRef.current = {
-    callbacks,
-    groupCallbacks,
-    onMembershipChange,
-    onGeometryCommit,
-  };
-
-  const parent = useRuntimeParent();
-  const initialGeometry = useRef({ x, y, width, height }).current;
-  const geometryActivated = useRef(false);
+  const parent = useNodeGraph();
+  const identity = useRef(id).current;
+  if (id !== identity)
+    throw new Error(
+      "SnapLine identity cannot change after mount; remount with a new key.",
+    );
+  const initialGeometry = useRef({ ...seed }).current;
+  const activated = useRef(false);
+  if (!activated.current) {
+    delete initialGeometry.width;
+    delete initialGeometry.height;
+    Object.assign(initialGeometry, seed);
+  }
 
   const group = useObject(
     () =>
-      groupObject ??
-      new GroupNodeMirror(engine, null, {
+      new GroupState(engine, parent, {
         id,
-        width,
-        height,
+        initialGeometry,
         minWidth,
         minHeight,
         metadata,
-        callbacks: {},
-        groupCallbacks: {},
+        callbacks: { ...callbacks },
+        groupCallbacks: { ...groupCallbacks },
         canContain,
         edgePan,
       }),
   );
-  if (!geometryActivated.current)
-    Object.assign(initialGeometry, { x, y, width, height });
-  useClientLayoutEffect(() => {
-    if (!group) return;
-    group.worldTransform = { x, y };
-    group.setSizeState(width, height);
-    group.scheduleGeometryWrite();
-  }, [group, x, y, width, height]);
+  useClientLayoutEffect(
+    () => replaceCallbacks(group.callbacks, callbacks),
+    [group, callbacks],
+  );
+  useClientLayoutEffect(
+    () => replaceCallbacks(group.groupCallbacks, groupCallbacks),
+    [group, groupCallbacks],
+  );
   useClientLayoutEffect(
     () =>
       mountObject(
         group,
         parent,
         () => {
-          if (group.engine !== engine)
-            throw new Error("The injected Group belongs to another Engine.");
+          if (!activated.current) {
+            group.applyInitialGeometry(initialGeometry);
+            activated.current = true;
+          }
           group.element = boxDomRef.current!;
-          geometryActivated.current = true;
           group.hydrate();
-          group.remeasureDomGeometry();
-          const originalCallbacks = { ...group.callbacks };
-          const originalGroupCallbacks = { ...group.groupCallbacks };
-          group.callbacks.canStartDrag = (event) =>
-            distinctHandlersAllow(
-              event,
-              originalCallbacks.canStartDrag,
-              latestRef.current.callbacks.canStartDrag,
-            );
-          group.callbacks.resolveSelectionMode = (event) =>
-            latestRef.current.callbacks.resolveSelectionMode?.(event) ??
-            originalCallbacks.resolveSelectionMode?.(event) ??
-            "replace";
-          group.callbacks.resolveNewLine = (event) => {
-            const resolver =
-              latestRef.current.callbacks.resolveNewLine ??
-              originalCallbacks.resolveNewLine;
-            return resolver?.(event);
-          };
-          group.callbacks.onDragStart = (event) =>
-            notifyDistinctHandlers(
-              event,
-              originalCallbacks.onDragStart,
-              latestRef.current.callbacks.onDragStart,
-            );
-          group.callbacks.onDrag = (event) =>
-            notifyDistinctHandlers(
-              event,
-              originalCallbacks.onDrag,
-              latestRef.current.callbacks.onDrag,
-            );
-          group.callbacks.onSelectionChange = (event) =>
-            notifyDistinctHandlers(
-              event,
-              originalCallbacks.onSelectionChange,
-              latestRef.current.callbacks.onSelectionChange,
-            );
-          group.groupCallbacks.onMembershipChange = (event) =>
-            notifyDistinctHandlers(
-              event,
-              originalGroupCallbacks.onMembershipChange,
-              latestRef.current.groupCallbacks.onMembershipChange,
-              latestRef.current.onMembershipChange,
-            );
-          group.callbacks.onGeometryCommit = (event) =>
-            notifyDistinctHandlers(
-              event,
-              originalCallbacks.onGeometryCommit,
-              latestRef.current.callbacks.onGeometryCommit,
-              latestRef.current.onGeometryCommit,
-            );
-          group.callbacks.onSizeChange = (event) => {
-            notifyDistinctHandlers(
-              event,
-              originalCallbacks.onSizeChange,
-              latestRef.current.callbacks.onSizeChange,
-            );
-          };
+          group.scheduleGeometryUpdate();
           const unregisterHandle = headerRef.current
             ? group.registerDragHandle(headerRef.current)
             : undefined;
@@ -204,40 +120,28 @@ export const Group = forwardRef<GroupNodeMirror, GroupProps>(function Group(
           });
           return () => {
             unregisterHandle?.();
-            group.callbacks.canStartDrag = originalCallbacks.canStartDrag;
-            group.callbacks.resolveSelectionMode =
-              originalCallbacks.resolveSelectionMode;
-            group.callbacks.resolveNewLine = originalCallbacks.resolveNewLine;
-            group.callbacks.onDragStart = originalCallbacks.onDragStart;
-            group.callbacks.onDrag = originalCallbacks.onDrag;
-            group.callbacks.onGeometryCommit =
-              originalCallbacks.onGeometryCommit;
-            group.callbacks.onSelectionChange =
-              originalCallbacks.onSelectionChange;
-            group.callbacks.onSizeChange = originalCallbacks.onSizeChange;
-            group.groupCallbacks.onMembershipChange =
-              originalGroupCallbacks.onMembershipChange;
             group.detachElement();
           };
         },
-        ownsGroupRef.current,
+        true,
         boxDomRef.current,
       ),
     [group, parent],
   );
-  useImperativeHandle(ref, () => group!, [group]);
 
   // One engine commit keeps position and size in the same painted frame.
 
   return (
     <RuntimeParentContext.Provider value={group}>
-      <NodeMirrorContext.Provider value={group}>
+      <NodeStateContext.Provider value={group}>
         <div
           ref={boxDomRef}
           data-snapline-type="group"
           className={`snapline-group ${className}`}
           style={{
             position: "absolute",
+            left: 0,
+            top: 0,
             transformOrigin: "top left",
             transform: `translate(${initialGeometry.x}px, ${initialGeometry.y}px)`,
             willChange: "transform",
@@ -251,13 +155,13 @@ export const Group = forwardRef<GroupNodeMirror, GroupProps>(function Group(
           <header
             ref={headerRef}
             data-snapline-part="group-header"
-            style={{ pointerEvents: "auto", cursor: "grab" }}
+            style={{ pointerEvents: "auto" }}
           >
             {headerContent ?? <span>{title}</span>}
           </header>
           <div style={{ pointerEvents: "none" }}>{children}</div>
         </div>
-      </NodeMirrorContext.Provider>
+      </NodeStateContext.Provider>
     </RuntimeParentContext.Provider>
   );
-});
+}

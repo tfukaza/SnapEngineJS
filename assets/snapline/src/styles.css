@@ -1,0 +1,71 @@
+:where([data-snapline-part="connector-surface"]) {
+  width: var(--snapline-connector-size, 14px);
+  height: var(--snapline-connector-size, 14px);
+  border: var(--snapline-connector-border, 2px solid #fff);
+  border-radius: var(--snapline-connector-radius, 999px);
+  background: var(--snapline-connector-background, #4f46e5);
+  box-shadow: var(--snapline-connector-shadow, 0 1px 3px rgb(15 23 42 / 25%));
+  cursor: crosshair;
+}
+
+:where([data-snapline-part="line"]) {
+  z-index: var(--snapline-line-z-index, 1000);
+}
+
+:where([data-snapline-part="line-path"]) {
+  fill: none;
+  stroke: var(--snapline-line-color, #545454);
+  stroke-width: var(--snapline-line-width, 4px);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+:where([data-snapline-part="line-arrow"]) {
+  fill: var(--snapline-line-color, #545454);
+}
+
+:where([data-snapline-type="selection"]) {
+  background: var(--snapline-selection-background, rgb(0 0 0 / 10.3%));
+}
+
+:where([data-snapline-part="group-header"]) {
+  cursor: grab;
+}
+
+:where([data-snapline-type="camera-controls"]) {
+  display: flex;
+  width: max-content;
+  border: 1px solid var(--snapline-controls-border, #ccc);
+  background: var(--snapline-controls-background, #fff);
+  color: var(--snapline-controls-color, #555);
+  font: inherit;
+}
+
+:where([data-snapline-type="camera-controls"] > button[data-snapline-action]) {
+  min-width: var(--snapline-controls-button-width, 30px);
+  height: var(--snapline-controls-button-height, 28px);
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+:where([data-snapline-type="camera-controls"] > button + button) {
+  border-left: 1px solid var(--snapline-controls-border, #ccc);
+}
+
+:where([data-snapline-type="camera-controls"] > button:hover:not(:disabled)) {
+  background: var(--snapline-controls-hover-background, #eee);
+}
+
+:where([data-snapline-type="camera-controls"] > button:focus-visible) {
+  outline: 2px solid var(--snapline-controls-focus-color, #111);
+  outline-offset: 2px;
+}
+
+:where([data-snapline-type="camera-controls"] > button:disabled) {
+  opacity: 0.45;
+  cursor: default;
+}

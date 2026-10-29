@@ -1,4 +1,11 @@
+import { verifyHistoryRestoration, verifyIncompleteHistory } from "./history";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import {
+  verifyKeyedGraphIdentity,
+  verifyLinePresentation,
+  verifyLinePreview,
+  verifyReconnectedLineMovement,
+} from "./line-rendering";
 
 const LINE = "[data-snapline-type='connector-line']";
 
@@ -33,6 +40,24 @@ test.beforeEach(async ({ page }) => {
   await expect(connectorOf(page, "Node A", "output")).toBeVisible();
 });
 
+test("application line component switches presentation and retains geometry", async ({
+  page,
+}) => {
+  await verifyLinePresentation(page);
+});
+
+test("reconnected input stays attached when either node moves", async ({
+  page,
+}) => {
+  await verifyReconnectedLineMovement(page);
+});
+
+test("application line component renders previews through acceptance", async ({
+  page,
+}) => {
+  await verifyLinePreview(page);
+});
+
 test("react: programmatic edge add renders a line with zero intents", async ({
   page,
 }) => {
@@ -61,4 +86,22 @@ test("react: full input replaces via ONE atomic request", async ({ page }) => {
   await expect(page.getByTestId("intent-log")).toHaveText(
     "connect:a->b|replace:-a->b+c->b",
   );
+});
+
+test("keyed graph updates retain unaffected DOM and runtime objects", async ({
+  page,
+}) => {
+  await verifyKeyedGraphIdentity(page);
+});
+
+test("application history restores geometry and deletion cascades in place", async ({
+  page,
+}) => {
+  await verifyHistoryRestoration(page);
+});
+
+test("canceling an incomplete line leaves application history unchanged", async ({
+  page,
+}) => {
+  await verifyIncompleteHistory(page);
 });

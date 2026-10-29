@@ -6,8 +6,8 @@ import {
   type Engine,
 } from "@snap-engine/core";
 import type { Point, Rect } from "@snap-engine/core/geometry";
-import { ConnectorMirror } from "./connector";
-import { LineMirror } from "./line";
+import { ConnectorState } from "./connector";
+import { LineState } from "./line";
 import type {
   PointerUpEventPayload,
   PointerDownEventPayload,
@@ -17,10 +17,17 @@ import type {
   PointerPosition,
 } from "@snap-engine/core";
 import { RectCollider } from "@snap-engine/core/collision";
-import { getGraphRegistry } from "./internal/shared-data";
-import { mintDomainId } from "./internal/graph-registry";
-import type { NewLineResolver, SnapLineMetadata } from "./connector";
-import type { GeometryInvalidationObserver } from "./types";
+import {
+  getGraphOwner,
+  getGraphRegistry,
+  requireDomainId,
+} from "./internal/shared-data";
+import type { InitialNodeGeometry } from "./types";
+
+import type { SnapLineMetadata } from "./connector";
+import type { GeometryUpdateObserver } from "./types";
+
+export type GeometryInteraction = "move" | "resize" | null;
 
 export type ResizeHandle = "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "nw";
 
@@ -35,8 +42,14 @@ export const RESIZE_HANDLES: readonly ResizeHandle[] = [
   "nw",
 ];
 
+export interface NodeAuthoredGeometrySnapshot {
+  readonly position: Readonly<Point>;
+  readonly size: Readonly<{ width: number; height: number }>;
+}
+
 export interface NodeConfig {
-  id?: string;
+  id: string;
+  initialGeometry: InitialNodeGeometry;
   lockPosition?: boolean;
   minWidth?: number;
   minHeight?: number;
@@ -46,7 +59,9 @@ export interface NodeConfig {
 }
 
 /** Config with every defaultable field resolved. */
-export type ResolvedNodeConfig = Required<Omit<NodeConfig, "id">>;
+export type ResolvedNodeConfig = Required<
+  Omit<NodeConfig, "id" | "initialGeometry">
+>;
 
 const DEFAULT_NODE_CONFIG: ResolvedNodeConfig = {
   lockPosition: false,
@@ -57,9 +72,9 @@ const DEFAULT_NODE_CONFIG: ResolvedNodeConfig = {
   edgePan: true,
 };
 
-/** A node's settled world-space rectangle, reported for application persistence. */
+/** A node's settled world position and unscaled local dimensions, reported for persistence. */
 export interface NodeGeometry extends Rect {
-  readonly node: NodeMirror;
+  readonly node: NodeState;
 }
 
 /** Batched geometry observation for group/multi-select drag. */
@@ -68,14 +83,14 @@ export interface GeometryChangeEvent {
 }
 
 export interface NodePointerEvent {
-  node: NodeMirror;
+  node: NodeState;
   pointerId: number;
   position: PointerPosition;
   originalEvent?: PointerEvent;
 }
 
 export interface NodeDragPositionEvent {
-  node: NodeMirror;
+  node: NodeState;
   x: number;
   y: number;
   startX: number;
@@ -83,38 +98,33 @@ export interface NodeDragPositionEvent {
   position: PointerPosition;
 }
 
-/** A node's world-space rectangle during a resize gesture. */
+/** A node's world position and unscaled local dimensions during a resize gesture. */
 export interface NodeResizeEvent extends Rect {
-  readonly node: NodeMirror;
+  readonly node: NodeState;
   readonly handle: ResizeHandle | null;
 }
 
 export interface NodeSelectionEvent {
-  node: NodeMirror;
+  node: NodeState;
   selected: boolean;
-  selection: readonly NodeMirror[];
+  selection: readonly NodeState[];
 }
 
 export type SelectionMode = "replace" | "add" | "toggle";
 
 export interface NodeSelectionModeEvent {
-  node: NodeMirror;
+  node: NodeState;
   selected: boolean;
-  selection: readonly NodeMirror[];
+  selection: readonly NodeState[];
   originalEvent: PointerEvent;
 }
 
 export interface NodeLinesEvent {
-  node: NodeMirror;
-  lines: readonly LineMirror[];
+  node: NodeState;
+  lines: readonly LineState[];
 }
 
 export interface NodeCallbacks {
-  /**
-   * Seeds application data onto a line a drag from any of this node's
-   * connectors creates. A connector-level resolver may override it.
-   */
-  resolveNewLine?: NewLineResolver;
   /** Determines if a drag gesture should start. */
   canStartDrag?: (event: NodePointerEvent) => boolean;
   /** Allow node position to be overridden during drag, e.g. to implement snap-to-grid. */
@@ -128,34 +138,59 @@ export interface NodeCallbacks {
   /** Observes live size updates; core writes the retained element geometry. */
   onSizeChange?: (event: NodeResizeEvent) => void;
   /**
-   * Called when drag or resize finishes.
-   * Frontend frameworks should read the committed geometry from the event
-   * and update its state accordingly.
-   */
-  onGeometryCommit?: (event: GeometryChangeEvent) => void;
-  /**
-   * Reports this node's outgoing mirror list, including temporary previews.
-   * Canonical document changes are handled by the controlled-graph bridge.
+   * Reports this node's outgoing state list, including temporary previews.
+   * Graph render handlers reflect structural changes in application records;
+   * graph onGeometryCommit observes completed movement and resizing.
    */
   onLinesChanged?: (event: NodeLinesEvent) => void;
 }
 
-class NodeMirror extends ElementObject {
+class NodeState extends ElementObject {
+  #geometryInteraction: GeometryInteraction = null;
+  #interactionObservers = new Set<(node: NodeState) => void>();
+
+  /** The initiating gesture; carried nodes remain independent of their initiator's state. */
+  get geometryInteraction(): GeometryInteraction {
+    return this.#geometryInteraction;
+  }
+
+  /** Observes gesture state changes, including cancellation and deactivation. */
+  subscribeGeometryInteraction(
+    callback: (node: NodeState) => void,
+  ): () => void {
+    this.#interactionObservers.add(callback);
+    return () => {
+      this.#interactionObservers.delete(callback);
+    };
+  }
+
+  /** Updates state before notifying independent observers through engine error isolation. */
+  #setGeometryInteraction(interaction: GeometryInteraction): void {
+    if (interaction === this.#geometryInteraction) return;
+    this.#geometryInteraction = interaction;
+    for (const callback of [...this.#interactionObservers]) {
+      if (!this.engine.hydrated) return;
+      if (this.#interactionObservers.has(callback))
+        this.engine.runCallback(() => callback(this), "snapline.interaction");
+    }
+  }
+
   readonly nodeId: string;
   #config: ResolvedNodeConfig;
-  #connectors: { [key: string]: ConnectorMirror };
+  #connectorsByName: { [key: string]: ConnectorState };
   #dragStartX = 0;
   #dragStartY = 0;
   #hitBox: RectCollider;
   #pointerReferenceX: number;
   #pointerReferenceY: number;
   #hasMoved: boolean;
-  #resizeRegions = new Set<ResizeRegionMirror>();
+  #resizeRegions = new Set<ResizeRegionState>();
   #activeResizeHandle: ResizeHandle | null = null;
   #isResizing = false;
-  #geometryObservers = new Set<GeometryInvalidationObserver<NodeMirror>>();
-  #authoredWidth = 0;
-  #authoredHeight = 0;
+  #geometryObservers = new Set<GeometryUpdateObserver<NodeState>>();
+  #geometryUpdatePending = false;
+  #authoredWidth: number | undefined;
+  #authoredHeight: number | undefined;
   #hasAuthoredSize = false;
   #isResizeArmed = false;
   #resizeStart: Rect = { x: 0, y: 0, width: 0, height: 0 };
@@ -163,52 +198,107 @@ class NodeMirror extends ElementObject {
   #edgePanPointerId: number | null = null;
   #dragHandles = new Set<HTMLElement>();
   #dragPointerId: number | null = null;
-  #dragRoots: NodeMirror[] = [];
-  #dragCommitNodes: NodeMirror[] = [];
+  #dragRoots: NodeState[] = [];
+  #dragCommitNodes: NodeState[] = [];
   #lastDragPosition: PointerPosition | null = null;
   #pointerSelectionMode: SelectionMode = "replace";
   #wasSelectedAtPointerDown = false;
 
   /** Constructs an inert node with authored geometry, collision footprint, and input handlers. */
-  constructor(
-    engine: Engine,
-    parent: BaseObject | null,
-    config: NodeConfig = {},
-  ) {
+  constructor(engine: Engine, parent: BaseObject | null, config: NodeConfig) {
     super(engine, parent);
-    this.#config = mergeDefined(DEFAULT_NODE_CONFIG, config);
+    this.#config = mergeDefined(DEFAULT_NODE_CONFIG, {
+      lockPosition: config.lockPosition,
+      minWidth: config.minWidth,
+      minHeight: config.minHeight,
+      metadata: config.metadata,
+      callbacks: config.callbacks,
+      edgePan: config.edgePan,
+    });
     this.#callbacks = this.#config.callbacks;
-    this.nodeId = config.id ?? mintDomainId("node", this.engine);
+    this.nodeId = requireDomainId(config.id, "Node");
+    getGraphOwner(this);
+    const initial = config.initialGeometry;
+    if (!initial || !Number.isFinite(initial.x) || !Number.isFinite(initial.y))
+      throw new Error(
+        "SnapLine Node requires finite initialGeometry.x and initialGeometry.y.",
+      );
+    this.worldTransform = { x: initial.x, y: initial.y };
 
-    this.#connectors = {};
+    this.#connectorsByName = Object.create(null);
     this.#dragStartX = this.worldTransform.x;
     this.#dragStartY = this.worldTransform.y;
     this.#pointerReferenceX = 0;
     this.#pointerReferenceY = 0;
     this.transformMode = "direct";
 
-    this.event.input.pointerDown = this.onCursorDown;
+    this.event.input.pointerDown = this.handlePointerDown;
     this.event.input.dragStart = this.onDragStart;
     this.event.input.drag = this.onDrag;
     this.event.input.dragEnd = this.onDragEnd;
-    this.event.input.pointerUp = this.onUp;
+    this.event.input.pointerUp = this.handlePointerUp;
     this.#hitBox = new RectCollider(this.engine, this, 0, 0, 0, 0);
     this.addCollider(this.#hitBox);
+    if (initial.width !== undefined || initial.height !== undefined) {
+      for (const value of [initial.width, initial.height])
+        if (value !== undefined && (!Number.isFinite(value) || value < 0))
+          throw new Error(
+            "SnapLine initial dimensions must be finite and nonnegative.",
+          );
+      this.#authoredWidth = initial.width;
+      this.#authoredHeight = initial.height;
+      this.#hasAuthoredSize = true;
+      if (initial.width !== undefined) this.#hitBox.width = initial.width;
+      if (initial.height !== undefined) this.#hitBox.height = initial.height;
+    }
 
     this.#hasMoved = false;
 
-    this.event.dom.resized = () => this.remeasureDomGeometry();
+    this.event.dom.resized = () => this.scheduleGeometryUpdate();
+  }
+
+  /** @internal Adopts the last buffered mount seed without writing or removing DOM properties. */
+  applyInitialGeometry(geometry: InitialNodeGeometry): void {
+    if (this.hydrated)
+      throw new Error(
+        "Initial geometry cannot control an active SnapLine Node.",
+      );
+    if (
+      !Number.isFinite(geometry.x) ||
+      !Number.isFinite(geometry.y) ||
+      [geometry.width, geometry.height].some(
+        (value) =>
+          value !== undefined && (!Number.isFinite(value) || value < 0),
+      )
+    ) {
+      throw new Error(
+        "SnapLine initial geometry must be finite with nonnegative dimensions.",
+      );
+    }
+    this.worldTransform = { x: geometry.x, y: geometry.y };
+    this.#authoredWidth = geometry.width;
+    this.#authoredHeight = geometry.height;
+    this.#hasAuthoredSize =
+      geometry.width !== undefined || geometry.height !== undefined;
+    this.#hitBox.width = geometry.width ?? 0;
+    this.#hitBox.height = geometry.height ?? 0;
   }
 
   /** Publishes the node and acquires its runtime resources during activation. */
   protected override hydrateResources(): void {
     super.hydrateResources();
-    const registry = getGraphRegistry(this.engine);
+    const registry = getGraphRegistry(this);
     registry.registerNode(this);
-    if (this.dataAttribute.selected === "true") registry.selection.push(this);
+    if (this.dataAttribute.selected === "true") {
+      registry.selection.push(this);
+      registry.notifySelectionChanged();
+    }
     this.ownHydrationCleanup(() => {
       const index = registry.selection.indexOf(this);
-      if (index !== -1) registry.selection.splice(index, 1);
+      if (index !== -1) {
+        registry.selection.splice(index, 1);
+        registry.notifySelectionChanged();
+      }
     });
     this.ownHydrationCleanup(() => registry.unregisterNode(this));
     this.ownHydrationCleanup(this.engine.input.acquire(drag()));
@@ -216,6 +306,7 @@ class NodeMirror extends ElementObject {
 
   /** Releases borrowed selection transforms before input and dependent assets deactivate. */
   protected override dehydrateResources(): void {
+    this.#geometryUpdatePending = false;
     try {
       this.#releaseSelectionDrag();
     } finally {
@@ -234,10 +325,12 @@ class NodeMirror extends ElementObject {
 
   /** Ends pointer, edge-pan, and resize ownership without committing application geometry. */
   #resetDragState(): void {
+    if (this.#geometryInteraction !== null)
+      getGraphOwner(this).endGeometryInteraction(this);
     if (this.#edgePanPointerId != null) {
       this.engine.edgePanController?.stopEdgePan(this.#edgePanPointerId);
     }
-    const registry = getGraphRegistry(this.engine);
+    const registry = getGraphRegistry(this);
     if (registry.resizingNode === this) registry.resizingNode = null;
     this.#edgePanPointerId = null;
     this.#dragPointerId = null;
@@ -247,6 +340,7 @@ class NodeMirror extends ElementObject {
     this.#isResizing = false;
     this.#isResizeArmed = false;
     this.#activeResizeHandle = null;
+    this.#setGeometryInteraction(null);
   }
 
   get config(): ResolvedNodeConfig {
@@ -273,12 +367,12 @@ class NodeMirror extends ElementObject {
   }
 
   /** @internal Tracks resize-region children for deterministic node teardown. */
-  attachResizeRegion(region: ResizeRegionMirror): void {
+  attachResizeRegion(region: ResizeRegionState): void {
     this.#resizeRegions.add(region);
   }
 
   /** @internal Removes a resize-region child that is being destroyed. */
-  detachResizeRegion(region: ResizeRegionMirror): void {
+  detachResizeRegion(region: ResizeRegionState): void {
     this.#resizeRegions.delete(region);
   }
 
@@ -288,13 +382,15 @@ class NodeMirror extends ElementObject {
     this.#dragStartY = this.worldTransform.y;
   }
 
-  /** Updates engine-scoped selection and schedules matching DOM state before notifying observers. */
+  /** Updates graph-scoped selection and schedules matching DOM state before notifying observers. */
   setSelected(selected: boolean) {
+    const registry = getGraphRegistry(this);
+    const wasSelected = registry.selection.includes(this);
     this.dataAttribute = {
       selected: String(selected),
       "snapline-state": selected ? "focus" : "idle",
     };
-    const selectList = getGraphRegistry(this.engine).selection;
+    const selectList = registry.selection;
     if (selected && this.hydrated) {
       if (!selectList.includes(this)) {
         selectList.push(this);
@@ -303,6 +399,8 @@ class NodeMirror extends ElementObject {
       const index = selectList.indexOf(this);
       if (index >= 0) selectList.splice(index, 1);
     }
+    if (wasSelected !== selectList.includes(this))
+      registry.notifySelectionChanged();
     this.schedule(() => this.writeDom(), {
       stage: "WRITE_1",
       taskId: `${this.id}-selected`,
@@ -310,13 +408,13 @@ class NodeMirror extends ElementObject {
     this.#callbacks.onSelectionChange?.({
       node: this,
       selected,
-      selection: [...getGraphRegistry(this.engine).selection],
+      selection: [...getGraphRegistry(this).selection],
     });
   }
 
   /** Schedules a WRITE_2 for every line on every connector of this node. */
   scheduleLineWrites(): void {
-    for (const connector of Object.values(this.#connectors)) {
+    for (const connector of this.#connectorObjects) {
       connector.scheduleAllLineWrites();
     }
   }
@@ -328,17 +426,17 @@ class NodeMirror extends ElementObject {
       ...this.getAllIncomingLines(),
     ]);
     for (const line of lines) {
-      line.invalidateGeometryNow();
+      line.updateGeometryNow();
     }
   }
 
-  /** Returns node mirrors carried by this transform subtree in parent-first order. */
-  #transformNodeTree(): NodeMirror[] {
-    const nodes: NodeMirror[] = [];
-    const visit = (node: NodeMirror) => {
+  /** Returns node states carried by this transform subtree in parent-first order. */
+  #transformNodeTree(): NodeState[] {
+    const nodes: NodeState[] = [];
+    const visit = (node: NodeState) => {
       nodes.push(node);
       for (const child of node.transformChildren) {
-        if (child instanceof NodeMirror) visit(child);
+        if (child instanceof NodeState) visit(child);
       }
     };
     visit(this);
@@ -352,7 +450,7 @@ class NodeMirror extends ElementObject {
       taskId: `${this.id}-transform`,
     });
     for (const node of this.#transformNodeTree()) {
-      node.#notifyGeometryInvalidated();
+      node.#notifyGeometryUpdateRequested();
       node.scheduleLineWrites();
     }
   }
@@ -361,16 +459,26 @@ class NodeMirror extends ElementObject {
    * Re-measure the node box + each connector's local center (READ_1) and re-glue
    * every incoming/outgoing line (WRITE_2).
    */
-  remeasureDomGeometry(): void {
+  scheduleGeometryUpdate(): void {
+    for (const connector of this.#connectorObjects)
+      connector.invalidateGeometryMeasurement();
     if (!this.element) {
       throw new Error(
         "Cannot sync node geometry before assigning its DOM element",
       );
     }
-    this.schedule(() => this.#syncMeasuredGeometry("READ_1"), {
-      stage: "READ_1",
-      taskId: `${this.id}-remeasure`,
-    });
+    if (this.#geometryUpdatePending) return;
+    this.#geometryUpdatePending = true;
+    this.schedule(
+      () => {
+        this.#geometryUpdatePending = false;
+        this.#syncMeasuredGeometry("READ_1");
+      },
+      {
+        stage: "READ_1",
+        taskId: `${this.id}-remeasure`,
+      },
+    );
     this.scheduleLineWrites();
   }
 
@@ -378,13 +486,20 @@ class NodeMirror extends ElementObject {
   #syncMeasuredGeometry(stage: "READ_1" | "READ_2"): void {
     if (!this.element) return;
     // The collision box inherits the node's scale; an untransformed size avoids double scaling.
+    const previousWidth = this.#hitBox.width;
+    const previousHeight = this.#hitBox.height;
     const property = this.readDom({ unapplyTransform: true }, stage);
     // During resize, setSizeState sets the correct dimensions.
     if (!this.#isResizing) {
       this.#hitBox.width = property.width;
       this.#hitBox.height = property.height;
     }
-    for (const connector of Object.values(this.#connectors)) {
+    if (
+      this.#hitBox.width !== previousWidth ||
+      this.#hitBox.height !== previousHeight
+    )
+      this.#notifyGeometryUpdateRequested();
+    for (const connector of this.#connectorObjects) {
       connector.measureLocalCenter(stage);
     }
   }
@@ -393,40 +508,98 @@ class NodeMirror extends ElementObject {
    * Subscribe to "this node's geometry is about to change".
    * @returns an unsubscribe function.
    */
-  onGeometryInvalidated(
-    observer: GeometryInvalidationObserver<NodeMirror>,
+  subscribeGeometryUpdateRequests(
+    observer: GeometryUpdateObserver<NodeState>,
   ): () => void {
     this.#geometryObservers.add(observer);
     return () => this.#geometryObservers.delete(observer);
   }
 
   /** Fired by the scheduling entry points, before they queue. */
-  #notifyGeometryInvalidated(): void {
+  #notifyGeometryUpdateRequested(): void {
     for (const observer of this.#geometryObservers) {
       if (!this.engine.hydrated) return;
       this.engine.runCallback(() => observer(this), "snapline.geometry");
     }
   }
 
-  /** Copies the current world position and authored dimensions without reading the DOM. */
-  geometrySnapshot(): Rect {
-    return {
-      x: this.worldTransform.x,
-      y: this.worldTransform.y,
-      width: this.#authoredWidth,
-      height: this.#authoredHeight,
-    };
+  /** Captures authored world position and unscaled element-local dimensions, without measuring DOM. */
+  get authoredGeometrySnapshot(): NodeAuthoredGeometrySnapshot {
+    return Object.freeze({
+      position: Object.freeze({
+        x: this.worldTransform.x,
+        y: this.worldTransform.y,
+      }),
+      size: Object.freeze({
+        width: this.#authoredWidth ?? this.#hitBox.width,
+        height: this.#authoredHeight ?? this.#hitBox.height,
+      }),
+    });
+  }
+
+  /** Captures the measured collision bounds in world space without a DOM read. */
+  get worldBoundsSnapshot(): Readonly<Rect> {
+    return this.#hitBox.worldBoundsSnapshot;
   }
 
   /** Clamps authored dimensions to configured minimums and updates the collision footprint synchronously. */
   setSizeState(width: number, height: number): void {
     const constrainedWidth = Math.max(this.#config.minWidth, width);
     const constrainedHeight = Math.max(this.#config.minHeight, height);
+    if (
+      constrainedWidth !== this.#hitBox.width ||
+      constrainedHeight !== this.#hitBox.height
+    ) {
+      for (const connector of this.#connectorObjects)
+        connector.invalidateGeometryMeasurement();
+    }
     this.#authoredWidth = constrainedWidth;
     this.#authoredHeight = constrainedHeight;
     this.#hasAuthoredSize = true;
     this.#hitBox.width = constrainedWidth;
     this.#hitBox.height = constrainedHeight;
+  }
+
+  /** Captures authored world position and optional fixed dimensions, without a DOM read. */
+  captureGeometry(): InitialNodeGeometry {
+    return Object.freeze({
+      x: this.worldTransform.x,
+      y: this.worldTransform.y,
+      ...(this.#authoredWidth !== undefined
+        ? { width: this.#authoredWidth }
+        : {}),
+      ...(this.#authoredHeight !== undefined
+        ? { height: this.#authoredHeight }
+        : {}),
+    });
+  }
+
+  /** Stops pending gesture work without publishing a geometry commit. */
+  cancelGeometryInteraction(): void {
+    this.#releaseSelectionDrag();
+    this.#resetDragState();
+  }
+
+  /** Restores engine-owned geometry and schedules retained property writes. */
+  restoreGeometry(geometry: InitialNodeGeometry): void {
+    this.worldTransform = { x: geometry.x, y: geometry.y };
+    this.#authoredWidth = geometry.width;
+    this.#authoredHeight = geometry.height;
+    this.#hasAuthoredSize =
+      geometry.width !== undefined || geometry.height !== undefined;
+    if (geometry.width !== undefined) this.#hitBox.width = geometry.width;
+    if (geometry.height !== undefined) this.#hitBox.height = geometry.height;
+    this.schedule(
+      () => {
+        if (geometry.width === undefined)
+          this.element?.style.removeProperty("width");
+        if (geometry.height === undefined)
+          this.element?.style.removeProperty("height");
+      },
+      { stage: "WRITE_1", taskId: `${this.id}-restore-auto-size` },
+    );
+    this.scheduleGeometryWrite();
+    if (this.element) this.scheduleGeometryUpdate();
   }
 
   /**
@@ -455,7 +628,7 @@ class NodeMirror extends ElementObject {
    * plus the re-measure and line re-glue.
    */
   scheduleGeometryWrite(): void {
-    this.#notifyGeometryInvalidated();
+    this.#notifyGeometryUpdateRequested();
     this.schedule(() => this.#writeSizeGeometry(), {
       stage: "WRITE_1",
       taskId: `${this.id}-size`,
@@ -470,8 +643,10 @@ class NodeMirror extends ElementObject {
   /** Paints authored dimensions and the transform subtree together in the current write stage. */
   #writeSizeGeometry(): void {
     if (this.element && this.#hasAuthoredSize) {
-      this.element.style.width = `${this.#authoredWidth}px`;
-      this.element.style.height = `${this.#authoredHeight}px`;
+      if (this.#authoredWidth !== undefined)
+        this.element.style.width = `${this.#authoredWidth}px`;
+      if (this.#authoredHeight !== undefined)
+        this.element.style.height = `${this.#authoredHeight}px`;
     }
     this.writeTransformRecursive();
   }
@@ -506,7 +681,7 @@ class NodeMirror extends ElementObject {
   }
 
   /** Temporarily parents the transform to a group while retaining the world position. */
-  attachTransformToGroup(group: NodeMirror): void {
+  attachTransformToGroup(group: NodeState): void {
     this.setTransformParent(group, true);
   }
 
@@ -515,16 +690,22 @@ class NodeMirror extends ElementObject {
     this.detachTransformParent(true);
   }
 
-  /** Reports the current outgoing mirror list, including gesture previews. */
+  /** Reports the current outgoing state list, including gesture previews. */
   updateNodeLineList(): void {
     const lines = this.getAllOutgoingLines();
     this.#callbacks.onLinesChanged?.({ node: this, lines });
   }
 
   /** Authorizes a primary node gesture through registered drag surfaces and application drag policy. */
-  onCursorDown(e: PointerDownEventPayload): void {
+  handlePointerDown(e: PointerDownEventPayload): void {
     // Bubbled connector and resize-region input must not start a second gesture.
     if (e.objectId !== this.id) return;
+    // Additional contacts must not replace the owner before its cancelled dragEnd arrives.
+    if (this.#geometryInteraction !== null) {
+      if (e.event.button === 0)
+        this.engine.input.claimPointer(e.event.pointerId);
+      return;
+    }
 
     // Authorization belongs to one pointer gesture. Clear any stale permission
     // before evaluating this pointerdown (including non-primary buttons).
@@ -549,8 +730,13 @@ class NodeMirror extends ElementObject {
     this.#authorizePointer(e);
   }
 
-  /** @internal Called by a ResizeRegionMirror on pointer down. */
+  /** @internal Called by a ResizeRegionState on pointer down. */
   armResize(e: PointerDownEventPayload, handle: ResizeHandle): void {
+    if (this.#geometryInteraction !== null) {
+      if (e.event.button === 0)
+        this.engine.input.claimPointer(e.event.pointerId);
+      return;
+    }
     this.#dragPointerId = null;
     if (e.event.button !== 0) return;
     this.#isResizeArmed = true;
@@ -567,7 +753,7 @@ class NodeMirror extends ElementObject {
     this.engine.input.claimPointer(e.event.pointerId);
 
     this.#hasMoved = false;
-    const selection = [...getGraphRegistry(this.engine).selection];
+    const selection = [...getGraphRegistry(this).selection];
     this.#wasSelectedAtPointerDown = selection.includes(this);
     this.#pointerSelectionMode =
       this.#callbacks.resolveSelectionMode?.({
@@ -581,7 +767,7 @@ class NodeMirror extends ElementObject {
       this.#pointerSelectionMode === "replace" &&
       !this.#wasSelectedAtPointerDown
     ) {
-      for (const node of [...getGraphRegistry(this.engine).selection]) {
+      for (const node of [...getGraphRegistry(this).selection]) {
         node.setSelected(false);
       }
       this.setSelected(true);
@@ -597,8 +783,11 @@ class NodeMirror extends ElementObject {
   /** Captures resize geometry or deduplicated selection roots for this authorized pointer. */
   onDragStart(prop: DragStartEventPayload): void {
     if (this.#dragPointerId !== prop.pointerId) return;
+    this.#setGeometryInteraction(this.#isResizeArmed ? "resize" : "move");
+    if (!this.hydrated || this.#dragPointerId !== prop.pointerId) return;
     if (this.#isResizeArmed) {
       this.#isResizing = true;
+      getGraphOwner(this).beginGeometryInteraction([this], this);
       this.#resizeStart = {
         x: this.worldTransform.x,
         y: this.worldTransform.y,
@@ -609,7 +798,7 @@ class NodeMirror extends ElementObject {
       this.#pointerReferenceY = prop.start.y;
       this.#hasMoved = true;
       // A resize release must not also trigger click selection.
-      getGraphRegistry(this.engine).resizingNode = this;
+      getGraphRegistry(this).resizingNode = this;
       return;
     }
     if (!this.#config.lockPosition && this.#config.edgePan) {
@@ -620,7 +809,7 @@ class NodeMirror extends ElementObject {
         (position) => this.#moveSelectionToPointer(position),
       );
     }
-    const selected = [...getGraphRegistry(this.engine).selection];
+    const selected = [...getGraphRegistry(this).selection];
     this.#dragRoots = selected.filter(
       (node) =>
         !selected.some(
@@ -635,6 +824,7 @@ class NodeMirror extends ElementObject {
     this.#dragCommitNodes = [
       ...new Set(this.#dragRoots.flatMap((node) => node.selectionDragNodes())),
     ];
+    getGraphOwner(this).beginGeometryInteraction(this.#dragCommitNodes, this);
     this.#hasMoved = true;
     this.#callbacks.onDragStart?.({
       node: this,
@@ -691,12 +881,12 @@ class NodeMirror extends ElementObject {
    * Whether this drag root already carries another selected node, so a group
    * and its selected descendant never apply the pointer movement twice.
    */
-  protected containsSelectionDragNode(_node: NodeMirror): boolean {
+  protected containsSelectionDragNode(_node: NodeState): boolean {
     return false;
   }
 
   /** Nodes whose final positions belong to this drag root's commit. */
-  protected selectionDragNodes(): NodeMirror[] {
+  protected selectionDragNodes(): NodeState[] {
     return [this];
   }
 
@@ -739,16 +929,19 @@ class NodeMirror extends ElementObject {
           prop.end.y - this.#pointerReferenceY,
         );
         this.#writeSizeGeometry();
-        this.#callbacks.onGeometryCommit?.({
-          nodes: [this.#geometryOf(this)],
-        });
+        getGraphOwner(this).geometryCommitted(
+          {
+            nodes: [this.#geometryOf(this)],
+          },
+          this,
+        );
       } finally {
         this.#resetDragState();
       }
       // Settle #hitBox against what actually rendered.
-      this.remeasureDomGeometry();
+      this.scheduleGeometryUpdate();
       // A resized node's center may have moved into/out of a group.
-      for (const group of getGraphRegistry(this.engine).groups) {
+      for (const group of getGraphRegistry(this).groups) {
         if ((group as unknown) !== this) group.refreshMembership(true);
       }
       return;
@@ -759,7 +952,7 @@ class NodeMirror extends ElementObject {
     }
     try {
       this.#releaseSelectionDrag();
-      for (const group of getGraphRegistry(this.engine).groups) {
+      for (const group of getGraphRegistry(this).groups) {
         group.refreshMembership(true);
       }
       this.emitGeometryChange();
@@ -770,13 +963,16 @@ class NodeMirror extends ElementObject {
 
   /** Reports one geometry commit for the nodes represented by this selection drag. */
   protected emitGeometryChange(): void {
-    this.#callbacks.onGeometryCommit?.({
-      nodes: this.getDragCommitNodes().map((node) => this.#geometryOf(node)),
-    });
+    getGraphOwner(this).geometryCommitted(
+      {
+        nodes: this.getDragCommitNodes().map((node) => this.#geometryOf(node)),
+      },
+      this,
+    );
   }
 
-  /** Copies a node reference and its world-space collision rectangle for a commit event. */
-  #geometryOf(node: NodeMirror): NodeGeometry {
+  /** Copies a node reference, world position, and unscaled local dimensions for a commit event. */
+  #geometryOf(node: NodeState): NodeGeometry {
     return {
       node,
       x: node.worldTransform.x,
@@ -787,18 +983,18 @@ class NodeMirror extends ElementObject {
   }
 
   /** Returns the active drag participants, or the current selection when no drag set exists. */
-  protected getDragCommitNodes(): NodeMirror[] {
+  protected getDragCommitNodes(): NodeState[] {
     return this.#dragCommitNodes.length
       ? [...this.#dragCommitNodes]
-      : [...getGraphRegistry(this.engine).selection];
+      : [...getGraphRegistry(this).selection];
   }
 
   /** Finishes click selection while preserving active drag ownership for the later drag-end event. */
-  onUp(prop: PointerUpEventPayload) {
+  handlePointerUp(prop: PointerUpEventPayload) {
     if (this.#dragPointerId !== prop.event.pointerId) return;
 
     // pointerUp precedes dragEnd; the resize must retain ownership until its commit.
-    if (getGraphRegistry(this.engine).resizingNode) return;
+    if (getGraphRegistry(this).resizingNode) return;
     if (this.#isResizeArmed) {
       this.#isResizeArmed = false;
       this.#activeResizeHandle = null;
@@ -808,7 +1004,7 @@ class NodeMirror extends ElementObject {
 
     if (!this.#hasMoved) {
       if (this.#pointerSelectionMode === "replace") {
-        for (const node of [...getGraphRegistry(this.engine).selection]) {
+        for (const node of [...getGraphRegistry(this).selection]) {
           if (node !== this) node.setSelected(false);
         }
         this.setSelected(true);
@@ -823,41 +1019,48 @@ class NodeMirror extends ElementObject {
   }
 
   /** Looks up a named connector and reports a missing registration. */
-  getConnector(name: string): ConnectorMirror | null {
-    if (!(name in this.#connectors)) {
+  getConnector(name: string): ConnectorState | null {
+    if (!(name in this.#connectorsByName)) {
       console.error(`Connector ${name} does not exist in node ${this.id}`);
       return null;
     }
-    return this.#connectors[name];
+    return this.#connectorsByName[name];
+  }
+
+  /** Enumerates live ownership independently of the replaceable name lookup. */
+  get #connectorObjects(): ConnectorState[] {
+    return this.children.filter(
+      (child): child is ConnectorState => child instanceof ConnectorState,
+    );
   }
 
   /** Assigns a connector to this node through its node-attachment contract. */
-  addConnectorObject(connector: ConnectorMirror) {
+  addConnectorObject(connector: ConnectorState) {
     connector.assignToNode(this);
   }
 
   /** @internal Registers a connector assigned to this node. */
-  attachConnector(connector: ConnectorMirror): void {
-    this.#connectors[connector.name] = connector;
+  attachConnector(connector: ConnectorState): void {
+    this.#connectorsByName[connector.name] = connector;
   }
 
   /** @internal Removes a connector only if it is still the registered value. */
-  detachConnector(connector: ConnectorMirror): void {
-    if (this.#connectors[connector.name] === connector) {
-      delete this.#connectors[connector.name];
+  detachConnector(connector: ConnectorState): void {
+    if (this.#connectorsByName[connector.name] === connector) {
+      delete this.#connectorsByName[connector.name];
     }
   }
 
-  /** Returns the outgoing mirror snapshot across this node’s connectors. */
-  getAllOutgoingLines(): LineMirror[] {
-    return Object.values(this.#connectors).flatMap(
+  /** Returns the outgoing state snapshot across this node’s connectors. */
+  getAllOutgoingLines(): LineState[] {
+    return this.#connectorObjects.flatMap(
       (connector) => connector.outgoingLines,
     );
   }
 
-  /** Returns the incoming mirror snapshot across this node’s connectors. */
-  getAllIncomingLines(): LineMirror[] {
-    return Object.values(this.#connectors).flatMap(
+  /** Returns the incoming state snapshot across this node’s connectors. */
+  getAllIncomingLines(): LineState[] {
+    return this.#connectorObjects.flatMap(
       (connector) => connector.incomingLines,
     );
   }
@@ -868,15 +1071,19 @@ class NodeMirror extends ElementObject {
       this.engine.edgePanController?.stopEdgePan(this.#edgePanPointerId);
       this.#edgePanPointerId = null;
     }
-    for (const connector of Object.values(this.#connectors)) {
+    for (const connector of this.#connectorObjects) {
       // A node unmount is a teardown, not a deliberate programmatic
       // disconnect — keep the reason contract honest for intent consumers.
-      connector.deleteAllLines("teardown");
+      for (const line of [
+        ...connector.outgoingLines,
+        ...connector.incomingLines,
+      ])
+        line.start.detachGraphLine(line);
     }
     this.setSelected(false);
     for (const region of [...this.#resizeRegions]) region.destroy(false);
     this.#resizeRegions.clear();
-    this.#connectors = {};
+    this.#connectorsByName = Object.create(null);
     super.destroyResources(removeElement);
   }
 }
@@ -886,12 +1093,12 @@ class NodeMirror extends ElementObject {
  * child object. Assign its `element`; CSS and native hover behavior remain
  * entirely application-owned.
  */
-class ResizeRegionMirror extends ElementObject {
+class ResizeRegionState extends ElementObject {
   readonly handle: ResizeHandle;
-  readonly node: NodeMirror;
+  readonly node: NodeState;
 
   /** Creates a validated resize surface that transfers its drag to the owning node. */
-  constructor(engine: Engine, node: NodeMirror, handle: ResizeHandle) {
+  constructor(engine: Engine, node: NodeState, handle: ResizeHandle) {
     if (!RESIZE_HANDLES.includes(handle)) {
       throw new Error(`Unknown resize handle: ${handle}`);
     }
@@ -928,4 +1135,4 @@ class ResizeRegionMirror extends ElementObject {
   }
 }
 
-export { NodeMirror, ResizeRegionMirror };
+export { NodeState, ResizeRegionState };

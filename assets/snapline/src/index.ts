@@ -1,6 +1,7 @@
-export { NodeMirror, ResizeRegionMirror, RESIZE_HANDLES } from "./node";
+export { NodeState, ResizeRegionState, RESIZE_HANDLES } from "./node";
 export type {
   NodeConfig,
+  NodeAuthoredGeometrySnapshot,
   NodeCallbacks,
   GeometryChangeEvent,
   NodeDragPositionEvent,
@@ -14,7 +15,7 @@ export type {
   ResolvedNodeConfig,
   SelectionMode,
 } from "./node";
-export { ConnectorMirror } from "./connector";
+export { ConnectorState } from "./connector";
 export type {
   ConnectionLimit,
   ConnectionOrigin,
@@ -41,18 +42,13 @@ export type {
   DisconnectReason,
   DragEndOutcome,
   NewLineEvent,
-  NewLineResolver,
   ResolvedConnectorRules,
   SnapLineMetadata,
 } from "./connector";
-export { LineMirror } from "./line";
-export type {
-  LineGeometrySnapshot,
-  LineMirrorPhase,
-  LineStateSnapshot,
-} from "./line";
+export { LineState } from "./line";
+export type { LineGeometrySnapshot, LinePhase, LineSnapshot } from "./line";
 export {
-  GroupNodeMirror,
+  GroupState,
   getParentGroup,
   setGroupMembershipResolver,
 } from "./group";
@@ -69,11 +65,9 @@ export type {
   SelectCallbacks,
   SelectChangeEvent,
   SelectConfig,
-  SelectRect,
+  SelectionGeometrySnapshot,
   SelectStartEvent,
 } from "./select";
-export { query } from "./query";
-export type { GraphQuery } from "./query";
 export { PlacementController } from "./placement";
 export type {
   PlacementCallbacks,
@@ -83,23 +77,50 @@ export type {
   PlacementGeometrySnapshot,
   PlacementSnapshot,
 } from "./placement";
-export { applyLineChange, attachControlledGraph } from "./controlled-graph";
-export { getGraphRegistry } from "./internal/shared-data";
+export { GraphController } from "./controlled-graph";
 export type {
-  CanonicalGraphSnapshot,
   ConnectorId,
-  ControlledGraphCallbacks,
-  ControlledGraphHandle,
-  GeometryInvalidationObserver,
+  GeometryUpdateObserver,
   GeometryWriter,
-  GraphBatch,
-  LineChangeRequest,
-  LineEndpointUpdate,
   LineId,
   LineRecord,
   NodeId,
-  ProposedLine,
   ReconciliationError,
 } from "./types";
 
-export type { SavedLineGeometry, LineRenderEntry } from "./line-presentation";
+export type { SavedLineGeometry } from "./line-presentation";
+export { MinimapController } from "./minimap";
+export type {
+  MinimapConfig,
+  MinimapGeometrySnapshot,
+  MinimapNodeGeometrySnapshot,
+} from "./minimap";
+export { paintMinimap } from "./minimap-canvas";
+export type { MinimapTheme } from "./minimap-canvas";
+export type { GeometryInteraction } from "./node";
+export { GraphCameraController } from "./camera";
+export type {
+  GraphCameraAction,
+  CameraAnimation,
+  CameraActionOptions,
+  CameraActionResult,
+  GraphCameraEvent,
+  GraphCameraFitEvent,
+  GraphCameraCallbacks,
+  GraphCameraConfig,
+  GraphCameraSnapshot,
+} from "./camera";
+
+export { applyLineConnect, applyLineRemove } from "./line-changes";
+export type { LineEndpoints, LineConnectEvent, LineRemoveEvent } from "./types";
+
+export type {
+  GraphConfig,
+  NodeGraphCallbacks,
+  SnapLineAdapter,
+  GraphConnectionProposal,
+  LineInsertEvent,
+  InitialNodeGeometry,
+  GraphGeometrySnapshot,
+} from "./types";
+export type { LineDeclaration } from "./controlled-graph";

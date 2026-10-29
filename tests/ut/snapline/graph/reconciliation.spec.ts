@@ -1,547 +1,469 @@
-import { useEngineEnvironment } from "../../_support/engine";
 import { expect, test } from "bun:test";
 import {
-  attachControlledGraph,
-  ConnectorMirror,
-  getGraphRegistry,
-  NodeMirror,
-  query,
-  type LineChangeRequest,
+  ConnectorState,
+  GraphController,
+  LineState,
+  NodeState,
 } from "@snap-engine/snapline";
+import { useEngineEnvironment } from "../../_support/engine";
 import {
   armGesture,
-  createControlledHarness as controlledHarness,
-  createSiblingEngine,
+  createGraphHarness,
   driveGestureDrop,
+  endGestureDrag,
+  eventPositionAt,
   mountConnectedPair,
-  nearTargetStrategy as nearStrategy,
-  eventPositionAt as pos,
+  startGestureDrag,
 } from "../_support/graph";
 
 useEngineEnvironment();
 
-function mountPair(engine: any) {
-  const sourceNode = new NodeMirror(engine, null, { id: "n-src" });
-  sourceNode.hydrate();
-  const targetNode = new NodeMirror(engine, null, { id: "n-tgt" });
-  targetNode.hydrate();
-  const source = new ConnectorMirror(engine, sourceNode, {
-    id: "out-1",
-    name: "out",
-    rules: { maxIncoming: 0 },
-  });
-  source.hydrate();
-  const target = new ConnectorMirror(engine, targetNode, {
-    id: "in-1",
-    name: "in",
-    rules: { maxOutgoing: 0 },
-  });
-  target.hydrate();
-  return { sourceNode, targetNode, source, target };
-}
+const savedLine = {
+  id: "saved",
+  fromConnectorId: "out-1",
+  toConnectorId: "in-1",
+};
 
-test("canonical records hydrate settled lines, stay latent until endpoints mount, and prune on removal", () => {
-  const { engine, handle, requests } = controlledHarness();
-  const mirror = query(engine);
-
-  handle.setCanonicalGraph({
-    lines: [
-      {
-        id: "line-a",
-        fromConnectorId: "out-1",
-        toConnectorId: "in-1",
-        payload: { kind: "scalar" },
-      },
-    ],
-  });
-  handle.flush();
-  // Latent: neither endpoint is mounted — silently retried, no diagnostic.
-  expect(mirror.line("line-a")).toBeNull();
-  expect(mirror.diagnostics()).toEqual([]);
-
-  const { source, target } = mountPair(engine);
-  handle.flush();
-  const line = mirror.line("line-a");
+test("component declarations mount and remove connections without mutation callbacks", () => {
+  const harness = createGraphHarness();
+  const { source, target } = mountConnectedPair(harness.engine);
+  const binding = harness.declare(savedLine);
+  const line = binding.state;
   expect(line).not.toBeNull();
-  expect(line!.start).toBe(source);
-  expect(line!.target).toBe(target);
-  expect(line!.phase).toBe("connected");
-  expect(line!.payload).toEqual({ kind: "scalar" });
-
-  handle.setCanonicalGraph({ lines: [] });
-  handle.flush();
-  expect(mirror.line("line-a")).toBeNull();
+  expect(source.outgoingLines).toEqual([line!]);
+  expect(target.incomingLines).toEqual([line!]);
+  expect(harness.graph.connectedLines).toEqual([line!]);
+  harness.graph.commit(() => harness.remove(savedLine.id));
+  expect(harness.graph.connectedLines).toEqual([]);
   expect(source.outgoingLines).toEqual([]);
   expect(target.incomingLines).toEqual([]);
-
-  // Reconciliation is read-only w.r.t. canonical state: no requests emitted.
-  expect(requests).toEqual([]);
+  expect(harness.inserts).toEqual([]);
+  expect(harness.connections).toEqual([]);
+  expect(harness.removals).toEqual([]);
 });
 
-test("a settled line is preserved by stable id across endpoint retargets", () => {
-  const { engine, handle } = controlledHarness();
-  const mirror = query(engine);
-  const { source, targetNode } = mountPair(engine);
-  const secondTarget = new ConnectorMirror(engine, targetNode, {
-    id: "in-2",
-    name: "in2",
+test("a declaration before its endpoints survives their shared commit", () => {
+  const harness = createGraphHarness();
+  let binding: ReturnType<typeof harness.declare> | undefined;
+  harness.graph.commit(() => {
+    binding = harness.declare(savedLine);
+    mountConnectedPair(harness.engine);
+  });
+  expect(binding?.state).not.toBeNull();
+  expect(harness.graph.connectedLines).toHaveLength(1);
+  expect(harness.removals).toEqual([]);
+});
+
+test("missing endpoints request one application removal after the complete commit", () => {
+  const harness = createGraphHarness();
+  const { sourceNode, targetNode } = mountConnectedPair(harness.engine);
+  harness.declare(savedLine);
+  harness.graph.commit(() => {
+    sourceNode.destroy(false);
+    targetNode.destroy(false);
+  });
+  expect(harness.removals).toHaveLength(1);
+  expect(harness.removals[0].reason).toBe("endpoint-removed");
+  expect(harness.removals[0].lines.map((line) => line.id)).toEqual(["saved"]);
+  expect(harness.records.size).toBe(0);
+  expect(harness.graph.connectedLines).toEqual([]);
+});
+
+test("same-commit endpoint remount retains the line without requesting removal", () => {
+  const harness = createGraphHarness();
+  const { target, targetNode } = mountConnectedPair(harness.engine);
+  const original = harness.declare(savedLine).state;
+  let replacement: ConnectorState | undefined;
+  harness.graph.commit(() => {
+    target.destroy(false);
+    replacement = new ConnectorState(harness.engine, targetNode, {
+      id: "in-1",
+      name: "replacement",
+      rules: { maxOutgoing: 0 },
+    });
+    replacement.hydrate();
+  });
+  expect(harness.declarations.get("saved")?.state).toBe(original);
+  expect(original?.target).toBe(replacement!);
+  expect(harness.removals).toEqual([]);
+});
+
+test("explicit line removal and whole-graph teardown do not echo removals", () => {
+  const harness = createGraphHarness();
+  const { targetNode } = mountConnectedPair(harness.engine);
+  harness.declare(savedLine);
+  harness.graph.commit(() => {
+    harness.remove("saved");
+    targetNode.destroy(false);
+  });
+  expect(harness.removals).toEqual([]);
+  const sibling = createGraphHarness(harness.engine);
+  mountConnectedPair(sibling.engine, sibling.graph);
+  sibling.declare(savedLine);
+  sibling.graph.destroy(false);
+  expect(sibling.removals).toEqual([]);
+  expect(harness.engine.query.all(LineState)).toEqual([]);
+});
+
+test("updating declaration endpoints and payload retains line identity", () => {
+  const harness = createGraphHarness();
+  const { source, sourceNode, targetNode } = mountConnectedPair(harness.engine);
+  const replacement = new ConnectorState(harness.engine, targetNode, {
+    id: "other",
+    name: "other",
     rules: { maxOutgoing: 0 },
   });
-  secondTarget.hydrate();
-
-  handle.setCanonicalGraph({
-    lines: [{ id: "line-a", fromConnectorId: "out-1", toConnectorId: "in-1" }],
-  });
-  handle.flush();
-  const original = mirror.line("line-a")!;
-
-  // toConnectorId change: the same mirror instance re-targets.
-  handle.setCanonicalGraph({
-    lines: [{ id: "line-a", fromConnectorId: "out-1", toConnectorId: "in-2" }],
-  });
-  handle.flush();
-  expect(mirror.line("line-a")).toBe(original);
-  expect(original.target).toBe(secondTarget);
-
-  // fromConnectorId change: the start connector is fixed at construction,
-  // so the mirror is recreated under the same stable id.
-  const otherSourceParent = new NodeMirror(engine, null);
-  otherSourceParent.hydrate();
-  const otherSource = new ConnectorMirror(engine, otherSourceParent, {
-    id: "out-2",
-    name: "out2",
-    rules: { maxIncoming: 0 },
-  });
-  otherSource.hydrate();
-  handle.setCanonicalGraph({
-    lines: [{ id: "line-a", fromConnectorId: "out-2", toConnectorId: "in-2" }],
-  });
-  handle.flush();
-  const recreated = mirror.line("line-a")!;
-  expect(recreated).not.toBe(original);
-  expect(recreated.start).toBe(otherSource);
+  replacement.hydrate();
+  const binding = harness.declare(savedLine);
+  const line = binding.state;
+  const payload = { label: "application value" };
+  harness.declare({ ...savedLine, toConnectorId: "other", payload });
+  expect(binding.state).toBe(line);
+  expect(line?.target).toBe(replacement);
+  expect(line?.payload).toBe(payload);
+  const nextSource = new ConnectorState(harness.engine, sourceNode, { id: "other-source", name: "other-source", rules: { maxIncoming: 0 } });
+  nextSource.hydrate();
+  harness.declare({ ...savedLine, fromConnectorId: "other-source", toConnectorId: "other", payload });
+  expect(binding.state).toBe(line);
+  expect(line?.start).toBe(nextSource);
   expect(source.outgoingLines).toEqual([]);
+  expect(nextSource.outgoingLines).toEqual([line!]);
+  expect(replacement.incomingLines).toEqual([line!]);
+  expect(harness.connections).toEqual([]);
 });
 
-test("rules violations leave records latent with structured diagnostics that clear on resolution", () => {
-  const { engine, handle, diagnosticsLog } = controlledHarness();
-  const mirror = query(engine);
-  const { target } = mountPair(engine);
-  // A second source so two records target the same maxIncoming: 1 connector.
-  const secondSourceNode = new NodeMirror(engine, null);
-  secondSourceNode.hydrate();
-  const secondSource = new ConnectorMirror(engine, secondSourceNode, {
-    id: "out-2",
-    name: "out2",
-    rules: { maxIncoming: 0 },
+test("a gesture inserts an incomplete application record and connects the same runtime object", () => {
+  const harness = createGraphHarness();
+  const { source, target } = mountConnectedPair(harness.engine);
+  armGesture(source);
+  startGestureDrag(source);
+  expect(harness.inserts).toHaveLength(1);
+  const event = harness.inserts[0];
+  expect(harness.records.get(event.lineId)).toEqual({
+    id: event.lineId,
+    fromConnectorId: "out-1",
+    toConnectorId: null,
   });
-  secondSource.hydrate();
-  expect(target.rules.maxIncoming).toBe(1);
-
-  handle.setCanonicalGraph({
-    lines: [
-      { id: "line-a", fromConnectorId: "out-1", toConnectorId: "in-1" },
-      { id: "line-b", fromConnectorId: "out-2", toConnectorId: "in-1" },
-    ],
+  const binding = harness.declarations.get(event.lineId)!;
+  expect(binding.state).toBe(event.line);
+  endGestureDrag(source, 100);
+  expect(harness.connections).toHaveLength(1);
+  expect(harness.connections[0].previousEndpoints).toBeNull();
+  expect(harness.connections[0].nextEndpoints).toEqual({
+    fromConnectorId: "out-1",
+    toConnectorId: "in-1",
   });
-  handle.flush();
-  expect(mirror.line("line-a")).not.toBeNull();
-  expect(mirror.line("line-b")).toBeNull();
-  const errors = mirror.diagnostics();
-  expect(errors).toHaveLength(1);
-  expect(errors[0].code).toBe("capacity-exceeded");
-  expect(errors[0].lineId).toBe("line-b");
-  expect(diagnosticsLog.at(-1)).toEqual(errors);
-
-  // Canonical reconciliation never evicted line-a to make room ("replace-
-  // oldest" is gesture policy, not document policy). Fixing the document
-  // clears the derived diagnostic.
-  handle.setCanonicalGraph({
-    lines: [{ id: "line-a", fromConnectorId: "out-1", toConnectorId: "in-1" }],
-  });
-  handle.flush();
-  expect(mirror.diagnostics()).toEqual([]);
-  expect(diagnosticsLog.at(-1)).toEqual([]);
+  expect(binding.state).toBe(event.line);
+  expect(binding.state?.target).toBe(target);
+  expect(harness.removals).toEqual([]);
 });
 
-test("duplicate canonical ids and predicate vetoes surface as diagnostics", () => {
-  const { engine, handle } = controlledHarness();
-  const mirror = query(engine);
-  const { source, target } = mountPair(engine);
-
-  handle.setCanonicalGraph({
-    lines: [
-      { id: "dup", fromConnectorId: "out-1", toConnectorId: "in-1" },
-      { id: "dup", fromConnectorId: "out-1", toConnectorId: "in-1" },
-    ],
-  });
-  handle.flush();
-  expect(mirror.diagnostics().map((error) => error.code)).toEqual([
-    "duplicate-id",
-  ]);
-  expect(mirror.line("dup")).not.toBeNull();
-
-  // Predicate veto: the record stays unrepresented with a
-  // "connection-rejected" diagnostic, and admits once the rule changes.
-  let admit = false;
-  target.updateConfig({
-    rules: { maxOutgoing: 0, isValidConnection: () => admit },
-  });
-  handle.setCanonicalGraph({
-    lines: [{ id: "line-v", fromConnectorId: "out-1", toConnectorId: "in-1" }],
-  });
-  handle.flush();
-  expect(mirror.line("line-v")).toBeNull();
-  expect(mirror.diagnostics().map((error) => error.code)).toEqual([
-    "connection-rejected",
-  ]);
-
-  admit = true;
-  handle.flush();
-  expect(mirror.line("line-v")).not.toBeNull();
-  expect(mirror.line("line-v")!.start).toBe(source);
-  expect(mirror.diagnostics()).toEqual([]);
+test("application data supplied by insertion is visible during connection admission", () => {
+  const harness = createGraphHarness();
+  const payload = { kind: "application" };
+  harness.callbacks.onLineInsert = (event) => {
+    harness.declare({
+      id: event.lineId,
+      fromConnectorId: event.fromConnectorId,
+      toConnectorId: null,
+      payload,
+    });
+  };
+  const seen: unknown[] = [];
+  harness.callbacks.canConnect = ({ line }) => {
+    seen.push(line.payload);
+    return true;
+  };
+  const { source } = mountConnectedPair(harness.engine);
+  armGesture(source);
+  driveGestureDrop(source, 100);
+  expect(seen.length).toBeGreaterThan(0);
+  expect(seen.every((value) => value === payload)).toBe(true);
+  expect(harness.graph.connectedLines[0]?.payload).toBe(payload);
 });
 
-// ---- Controlled gesture protocol ----
-
-function gestureHarness() {
-  const base = controlledHarness();
-  const sourceNode = new NodeMirror(base.engine, null, { id: "n-src" });
-  sourceNode.hydrate();
-  const targetNode = new NodeMirror(base.engine, null, { id: "n-tgt" });
-  targetNode.hydrate();
-  const source = new ConnectorMirror(base.engine, sourceNode, {
-    id: "out-1",
+test("replacement reports all displaced records in one accepted connection", () => {
+  const harness = createGraphHarness();
+  const { target } = mountConnectedPair(harness.engine);
+  target.updateConfig({ rules: { onFull: "replace-oldest" } });
+  const original = harness.declare(savedLine).state;
+  const node = new NodeState(harness.engine, harness.graph, {
+    initialGeometry: { x: 0, y: 0 },
+    id: "other-node",
+  });
+  node.hydrate();
+  const source = new ConnectorState(harness.engine, node, {
+    id: "other-out",
     name: "out",
     rules: { maxIncoming: 0 },
   });
   source.hydrate();
-  const target = new ConnectorMirror(base.engine, targetNode, {
-    id: "in-1",
-    name: "in",
-    rules: { maxOutgoing: 0 },
-    // The policy fixture covers x < 500; include that region in the real broad phase.
-    colliderRadius: 500,
-    surfaceStrategies: [nearStrategy],
+  const proposals: string[][] = [];
+  harness.callbacks.canConnect = (event) => {
+    proposals.push(event.displacedLines.map((line) => line.id));
+    return true;
+  };
+  armGesture(source);
+  driveGestureDrop(source, 100);
+  expect(harness.connections).toHaveLength(1);
+  expect(harness.connections[0].displacedLines).toEqual([savedLine]);
+  expect(proposals.some((ids) => ids.length === 1 && ids[0] === "saved")).toBe(
+    true,
+  );
+  expect(harness.removals).toEqual([]);
+  expect(harness.graph.connectedLines).toHaveLength(1);
+  expect(harness.graph.connectedLines[0]).not.toBe(original);
+  expect(target.incomingLines).toEqual(harness.graph.connectedLines);
+});
+
+for (const refused of [false, true]) {
+  test(`failed reconnect ${refused ? "policy refusal" : "empty drop"} removes the existing line`, () => {
+    const harness = createGraphHarness();
+    const { source, target } = mountConnectedPair(harness.engine);
+    harness.declare(savedLine);
+    if (refused) harness.callbacks.canConnect = () => false;
+    target.armSurfaceGesture(
+      {
+        position: eventPositionAt(0, 0),
+        event: { button: 0, pointerId: 9 },
+      } as never,
+      null,
+    );
+    driveGestureDrop(source, refused ? 100 : 900, 9);
+    expect(harness.removals).toHaveLength(1);
+    expect(harness.removals[0].lines.map((line) => line.id)).toEqual(["saved"]);
+    expect(harness.records.size).toBe(0);
+    expect(harness.graph.connectedLines).toEqual([]);
+    expect(harness.connections).toEqual([]);
   });
-  target.hydrate();
-  return { ...base, source, target };
 }
 
-function dragFrom(connector: ConnectorMirror, pointerId = 7) {
-  const event = { button: 0, pointerId } as any;
-  connector.onCursorDown({ position: pos(0, 0), event } as any);
-}
-
-function driveDrop(owner: ConnectorMirror, dropX: number, pointerId = 7) {
-  const event = { button: 0, pointerId } as any;
-  (owner as any).event.input.dragStart({
-    start: pos(0, 0),
-    pointerId,
-    event,
-  });
-  (owner as any).event.input.dragEnd({
-    end: pos(dropX, 10),
-    pointerId,
-    event,
-  });
-}
-
-test("a controlled connect stages, proposes one atomic request, and settles in place on adoption", () => {
-  const { engine, handle, requests, source, target } = gestureHarness();
-  const mirror = query(engine);
-
-  dragFrom(source);
-  driveDrop(source, 100);
-
-  expect(requests).toHaveLength(1);
-  const request = requests[0];
-  expect(request.intent).toBe("connect");
-  expect(request.remove).toEqual([]);
-  expect(request.add).toHaveLength(1);
-  expect(request.add[0].fromConnectorId).toBe("out-1");
-  expect(request.add[0].toConnectorId).toBe("in-1");
-
-  // Staged: visually attached, but no topology commitment anywhere.
-  const staged = source.outgoingLines[0];
-  expect(staged.lineId).toBe(request.add[0].id);
-  expect(staged.phase).toBe("staged");
-  expect(staged.target).toBe(target);
-  expect(target.incomingLines).toEqual([]);
-  expect(mirror.line(staged.lineId)).toBeNull();
-
-  // Adoption settles the SAME mirror in place.
-  handle.setCanonicalGraph({
-    lines: [
-      {
-        id: request.add[0].id,
-        fromConnectorId: "out-1",
-        toConnectorId: "in-1",
-      },
-    ],
-  });
-  handle.flush();
-  expect(mirror.line(staged.lineId)).toBe(staged);
-  expect(staged.phase).toBe("connected");
-  expect(target.incomingLines).toEqual([staged]);
+test("canceling reconnect restores the existing connection without a topology callback", () => {
+  const harness = createGraphHarness();
+  const { source, target } = mountConnectedPair(harness.engine);
+  const line = harness.declare(savedLine).state;
+  target.armSurfaceGesture(
+    {
+      position: eventPositionAt(0, 0),
+      event: { button: 0, pointerId: 9 },
+    } as never,
+    null,
+  );
+  startGestureDrag(source, 9);
+  endGestureDrag(source, 900, 9, true);
+  expect(harness.graph.connectedLines).toEqual([line!]);
+  expect(line?.target).toBe(target);
+  expect(harness.records.get("saved")).toEqual(savedLine);
+  expect(harness.connections).toEqual([]);
+  expect(harness.removals).toEqual([]);
 });
 
-test("rejection-by-inaction discards the staged line on the decisive pass", () => {
-  const { engine, handle, requests, source } = gestureHarness();
-  const mirror = query(engine);
-
-  dragFrom(source);
-  driveDrop(source, 100);
-  expect(requests).toHaveLength(1);
-  expect(source.outgoingLines).toHaveLength(1);
-
-  // The application declines by doing nothing; the adapter's post-request
-  // push still delivers the unchanged (empty) snapshot.
-  handle.flush();
-  expect(source.outgoingLines).toEqual([]);
-  expect(mirror.diagnostics()).toEqual([]);
-});
-
-test("a full replace-oldest target yields one atomic replace request with no local eviction", () => {
-  const { engine, handle, requests, source, target } = gestureHarness();
-  const mirror = query(engine);
-  target.updateConfig({
-    rules: { maxOutgoing: 0, maxIncoming: 1, onFull: "replace-oldest" },
-    // The policy fixture covers x < 500; include that region in the real broad phase.
-    colliderRadius: 500,
-    surfaceStrategies: [nearStrategy],
-  });
-  const otherSourceParent = new NodeMirror(engine, null);
-  otherSourceParent.hydrate();
-  const otherSource = new ConnectorMirror(engine, otherSourceParent, {
-    id: "out-2",
-    name: "out2",
-    rules: { maxIncoming: 0 },
-  });
-  otherSource.hydrate();
-
-  handle.setCanonicalGraph({
-    lines: [{ id: "line-a", fromConnectorId: "out-2", toConnectorId: "in-1" }],
-  });
-  handle.flush();
-  const existing = mirror.line("line-a")!;
-
-  dragFrom(source);
-  driveDrop(source, 100);
-  expect(requests).toHaveLength(1);
-  const request = requests[0];
-  expect(request.intent).toBe("replace");
-  expect(request.remove).toEqual(["line-a"]);
-  expect(request.add).toHaveLength(1);
-
-  // Nothing was evicted locally: the app decides.
-  expect(existing.phase).toBe("connected");
-  expect(target.incomingLines).toEqual([existing]);
-
-  handle.setCanonicalGraph({
-    lines: [
-      {
-        id: request.add[0].id,
-        fromConnectorId: "out-1",
-        toConnectorId: "in-1",
-      },
-    ],
-  });
-  handle.flush();
-  expect(mirror.line("line-a")).toBeNull();
-  expect(mirror.line(request.add[0].id)).not.toBeNull();
-  expect(target.incomingLines).toHaveLength(1);
-  expect(otherSource.outgoingLines).toEqual([]);
-});
-
-test("a gesture disconnect proposes removal; rejection re-glues, acceptance discards", () => {
-  const { engine, handle, requests, source, target } = gestureHarness();
-  const mirror = query(engine);
-
-  handle.setCanonicalGraph({
-    lines: [{ id: "line-a", fromConnectorId: "out-1", toConnectorId: "in-1" }],
-  });
-  handle.flush();
-  const line = mirror.line("line-a")!;
-
-  // Pick the line up from its target and drop it in the void (x >= 500).
-  const event = { button: 0, pointerId: 9 } as any;
-  target.armSurfaceGesture({ position: pos(0, 0), event } as any, null);
-  driveDrop(source, 900, 9);
-
-  expect(requests).toHaveLength(1);
-  expect(requests[0]).toMatchObject({
-    intent: "disconnect",
-    remove: ["line-a"],
-  });
-  expect(line.phase).toBe("staged");
-  expect(line.target).toBeNull();
-  expect(target.incomingLines).toEqual([]);
-
-  // Rejected: the unchanged document still contains line-a — re-glue the
-  // SAME mirror back onto its canonical target.
-  handle.flush();
-  expect(mirror.line("line-a")).toBe(line);
-  expect(line.phase).toBe("connected");
-  expect(line.target).toBe(target);
-  expect(target.incomingLines).toEqual([line]);
-
-  // Accepted: the document drops the record — the mirror goes with it.
-  target.armSurfaceGesture({ position: pos(0, 0), event } as any, null);
-  driveDrop(source, 900, 9);
-  expect(requests).toHaveLength(2);
-  handle.setCanonicalGraph({ lines: [] });
-  handle.flush();
-  expect(mirror.line("line-a")).toBeNull();
-  expect(source.outgoingLines).toEqual([]);
-});
-
-// ---- Remaining matrix: isolation, reconnect identity, bulk load ----
-
-test("controlled graphs on sibling engines are fully isolated, gestures included", () => {
-  const { engine, global, handle, requests } = controlledHarness();
-  const sibling = createSiblingEngine(global);
-  const siblingRequests: LineChangeRequest[] = [];
-  const siblingHandle = attachControlledGraph(sibling, {
-    onLineChangeRequest: (request) => {
-      siblingRequests.push(request);
-      // The sibling document is never seeded, so it stays empty.
-      return [];
-    },
-  });
-
-  // Same connector ids on both engines: no conflict, independent settles.
-  const a = mountConnectedPair(engine);
-  const b = mountConnectedPair(sibling);
-  handle.setCanonicalGraph({
-    lines: [{ id: "iso", fromConnectorId: "out-1", toConnectorId: "in-1" }],
-  });
-  handle.flush();
-  siblingHandle.flush();
-  expect(getGraphRegistry(engine).line("iso")).not.toBeNull();
-  expect(getGraphRegistry(sibling).line("iso")).toBeNull();
-
-  // A gesture on the sibling engine cannot discover engine A's targets:
-  // A's target accepts drops near x=100, the sibling's own target does not
-  // exist at all (destroyed) — the drop finds no candidate anywhere.
-  b.target.destroy(false);
-  armGesture(b.source, 11);
-  driveGestureDrop(b.source, 100, 11);
-  expect(siblingRequests).toEqual([]);
-  expect(b.source.outgoingLines).toEqual([]);
-  expect(requests).toEqual([]);
-  void a;
-});
-
-test("a gesture reconnect preserves the line's stable id and mirror", () => {
-  const { engine, handle, requests } = controlledHarness();
-  const mirror = query(engine);
-  const { source, targetNode, target } = mountConnectedPair(engine);
-  // Second input on the same node, hit-testable only left of x=500 too but
-  // distinguished by position: in-2 accepts drops at x >= 200.
-  const secondTarget = new ConnectorMirror(engine, targetNode, {
-    id: "in-2",
-    name: "in2",
-    rules: { maxOutgoing: 0 },
-    // The policy fixture covers x < 500; include that region in the real broad phase.
-    colliderRadius: 500,
-    surfaceStrategies: [
-      {
-        targetHitTest: ({ position }: any) =>
-          position.x >= 200 && position.x < 500
-            ? { anchor: { x: position.x, y: position.y }, distance: 0 }
-            : null,
-      },
-    ],
-  });
-  secondTarget.hydrate();
-  // Restrict the first target to drops left of x=200 so the reconnect drop
-  // at x=300 lands on in-2.
-  target.updateConfig({
-    rules: { maxOutgoing: 0 },
-    // The policy fixture covers x < 500; include that region in the real broad phase.
-    colliderRadius: 500,
-    surfaceStrategies: [
-      {
-        targetHitTest: ({ position }: any) =>
-          position.x < 200
-            ? { anchor: { x: position.x, y: position.y }, distance: 0 }
-            : null,
-      },
-    ],
-  });
-
-  handle.setCanonicalGraph({
-    lines: [{ id: "line-r", fromConnectorId: "out-1", toConnectorId: "in-1" }],
-  });
-  handle.flush();
-  const line = mirror.line("line-r")!;
-
-  // Pick up from in-1, drop on in-2.
-  const event = { button: 0, pointerId: 13 } as any;
-  target.armSurfaceGesture({ position: pos(0, 0), event } as any, null);
-  driveGestureDrop(source, 300, 13);
-
-  expect(requests).toHaveLength(1);
-  expect(requests[0]).toMatchObject({
-    intent: "reconnect",
-    update: [{ id: "line-r", toConnectorId: "in-2" }],
-  });
-
-  // The app applies the endpoint update; the SAME mirror settles onto in-2.
-  handle.setCanonicalGraph({
-    lines: [{ id: "line-r", fromConnectorId: "out-1", toConnectorId: "in-2" }],
-  });
-  handle.flush();
-  expect(mirror.line("line-r")).toBe(line);
-  expect(line.target).toBe(secondTarget);
-  expect(line.phase).toBe("connected");
-});
-
-test("nested batches publish complete canonical graphs and recover after exceptions", async () => {
-  const { engine, handle } = controlledHarness();
-  const registry = getGraphRegistry(engine);
-  const graph = query(engine);
-  const outer = registry.beginBatch();
-  const inner = registry.beginBatch();
-  const lines = [
-    { id: "bulk-1", fromConnectorId: "out-1", toConnectorId: "in-1" },
-    { id: "bulk-2", fromConnectorId: "out-2", toConnectorId: "in-1" },
-  ];
-  handle.setCanonicalGraph({ lines });
-  mountConnectedPair(engine);
-  const secondSourceNode = new NodeMirror(engine, null);
-  secondSourceNode.hydrate();
-  const secondSource = new ConnectorMirror(engine, secondSourceNode, {
-    id: "out-2",
-    name: "out2",
-    rules: { maxIncoming: 0 },
-  });
-  secondSource.hydrate();
-  await Promise.resolve();
-  expect(graph.lines()).toEqual([]);
-  inner.end();
-  inner.end();
-  await Promise.resolve();
-  expect(graph.lines()).toEqual([]);
-  outer.end();
-  await Promise.resolve();
-  expect(graph.lines().map((line) => line.lineId)).toEqual(["bulk-1"]);
-  expect(graph.diagnostics().map((error) => error.code)).toEqual([
-    "capacity-exceeded",
-  ]);
-
-  await expect(
-    registry.runBatch(async () => {
-      handle.setCanonicalGraph({ lines: [] });
-      throw new Error("consumer failed");
+test("nested commits coalesce endpoint changes and still settle after a thrown application change", () => {
+  const harness = createGraphHarness();
+  const { targetNode } = mountConnectedPair(harness.engine);
+  harness.declare(savedLine);
+  expect(() =>
+    harness.graph.commit(() => {
+      harness.graph.commit(() => targetNode.destroy(false));
+      expect(harness.removals).toEqual([]);
+      throw new Error("application failed");
     }),
-  ).rejects.toThrow("consumer failed");
-  await Promise.resolve();
-  expect(graph.lines()).toEqual([]);
-
-  handle.setCanonicalGraph({ lines: [lines[0]] });
-  handle.flush();
-  expect(graph.lines().map((line) => line.lineId)).toEqual(["bulk-1"]);
+  ).toThrow("application failed");
+  expect(harness.removals).toHaveLength(1);
+  harness.graph.commit(() => harness.remove("saved"));
+  expect(harness.graph.connectedLines).toEqual([]);
 });
+
+test("missing render handlers are detected before a gesture creates runtime lines", () => {
+  const harness = createGraphHarness();
+  const { source } = mountConnectedPair(harness.engine);
+  harness.callbacks.onLineInsert = undefined;
+  armGesture(source);
+  expect(() => startGestureDrag(source)).toThrow(/onLineInsert/);
+  expect(harness.graph.query.all(LineState)).toEqual([]);
+  expect(harness.records.size).toBe(0);
+});
+
+test("a handler that does not mount the requested declaration cannot silently reject insertion", () => {
+  const harness = createGraphHarness();
+  const { source } = mountConnectedPair(harness.engine);
+  harness.callbacks.onLineInsert = () => {};
+  armGesture(source);
+  expect(() => startGestureDrag(source)).toThrow();
+  expect(harness.graph.connectedLines).toEqual([]);
+});
+
+test("a thenable render handler is rejected even when it updates declarations immediately", () => {
+  const harness = createGraphHarness();
+  const { source } = mountConnectedPair(harness.engine);
+  harness.callbacks.onLineInsert = async (event) => {
+    harness.declare({
+      id: event.lineId,
+      fromConnectorId: event.fromConnectorId,
+      toConnectorId: null,
+    });
+  };
+  armGesture(source);
+  expect(() => startGestureDrag(source)).toThrow(/synchronous|promise|async/i);
+});
+
+test("pointer candidates and connection callbacks cannot cross graph scopes in one Engine", () => {
+  const first = createGraphHarness();
+  const second = createGraphHarness(first.engine);
+  const a = mountConnectedPair(first.engine, first.graph);
+  const b = mountConnectedPair(first.engine, second.graph);
+  a.target.destroy(false);
+  expect(a.source.findCandidateAtPoint({ x: 100, y: 10 })).toBeNull();
+  armGesture(a.source);
+  driveGestureDrop(a.source, 100);
+  expect(first.connections).toEqual([]);
+  expect(first.graph.connectedLines).toEqual([]);
+  expect(first.removals).toHaveLength(1);
+  expect(second.inserts).toEqual([]);
+  expect(second.connections).toEqual([]);
+  armGesture(b.source);
+  driveGestureDrop(b.source, 100);
+  expect(second.connections).toHaveLength(1);
+  expect(second.graph.connectedLines[0]?.target).toBe(b.target);
+  expect(first.graph.connectedLines).toEqual([]);
+});
+
+test("invalid declared connections report diagnostics without changing application records or evicting admitted lines", () => {
+  const harness = createGraphHarness();
+  const { target } = mountConnectedPair(harness.engine);
+  const admitted = harness.declare(savedLine).state;
+  const other = new NodeState(harness.engine, harness.graph, {
+    id: "other",
+    initialGeometry: { x: 0, y: 0 },
+  });
+  other.hydrate();
+  const source = new ConnectorState(harness.engine, other, {
+    id: "other-out",
+    name: "out",
+    rules: { maxIncoming: 0 },
+  });
+  source.hydrate();
+  const overflow = {
+    id: "overflow",
+    fromConnectorId: "other-out",
+    toConnectorId: "in-1",
+  };
+  harness.declare(overflow);
+  expect(harness.records.get("saved")).toEqual(savedLine);
+  expect(harness.records.get("overflow")).toEqual(overflow);
+  expect(target.incomingLines).toEqual([admitted!]);
+  expect(harness.graph.connectedLines).toEqual([admitted!]);
+  expect(harness.graph.diagnostics).toEqual([
+    expect.objectContaining({ code: "capacity-exceeded", lineId: "overflow" }),
+  ]);
+  expect(harness.connections).toEqual([]);
+  expect(harness.removals).toEqual([]);
+  target.updateConfig({ rules: { maxIncoming: 2 } });
+  harness.graph.commit(() => {});
+  expect(harness.graph.connectedLines.map((line) => line.lineId)).toEqual([
+    "saved",
+    "overflow",
+  ]);
+  expect(target.incomingLines.map((line) => line.lineId)).toEqual([
+    "saved",
+    "overflow",
+  ]);
+  expect(harness.graph.diagnostics).toEqual([]);
+});
+
+for (const id of ["", "saved"]) {
+  test(`the application ID factory cannot create an invalid or occupied line ID (${JSON.stringify(id)})`, () => {
+    const harness = createGraphHarness();
+    const { source } = mountConnectedPair(harness.engine);
+    harness.declare(savedLine);
+    harness.callbacks.createLineId = () => id;
+    armGesture(source);
+    expect(() => startGestureDrag(source)).toThrow(/id/i);
+    expect(harness.inserts).toEqual([]);
+    expect(harness.engine.failure?.error).toBeInstanceOf(Error);
+    expect(harness.removals).toEqual([]);
+    expect(harness.records.get("saved")).toEqual(savedLine);
+    expect(harness.records.size).toBe(1);
+  });
+}
+
+test("final-drop policy is rechecked and refusal is distinguishable from empty space", () => {
+  const harness = createGraphHarness();
+  const { source } = mountConnectedPair(harness.engine);
+  const phases: string[] = [];
+  const outcomes: string[] = [];
+  source.callbacks.onDragEnd = ({ outcome }) => outcomes.push(outcome);
+  harness.callbacks.canConnect = ({ phase }) => {
+    phases.push(phase);
+    return phase !== "drop";
+  };
+  armGesture(source);
+  driveGestureDrop(source, 100);
+  expect(phases).toContain("candidate");
+  expect(phases).toContain("drop");
+  expect(outcomes).toEqual(["refused"]);
+  expect(harness.connections).toEqual([]);
+  expect(harness.removals).toHaveLength(1);
+  expect(harness.records.size).toBe(0);
+  armGesture(source, 8);
+  driveGestureDrop(source, 900, 8);
+  expect(outcomes).toEqual(["refused", "empty-space"]);
+});
+
+test("two active graphs can declare the same line ID without sharing runtime identity", () => {
+  const first = createGraphHarness();
+  const second = createGraphHarness(first.engine);
+  const a = mountConnectedPair(first.engine, first.graph);
+  const b = mountConnectedPair(first.engine, second.graph);
+  const firstLine = first.declare(savedLine).state;
+  const secondLine = second.declare(savedLine).state;
+  expect(firstLine).not.toBeNull();
+  expect(secondLine).not.toBeNull();
+  expect(firstLine).not.toBe(secondLine);
+  expect(firstLine?.id).not.toBe(secondLine?.id);
+  expect(firstLine?.target).toBe(a.target);
+  expect(secondLine?.target).toBe(b.target);
+  expect(first.graph.query.get(LineState)).toBe(firstLine);
+  expect(second.graph.query.get(LineState)).toBe(secondLine);
+  expect(first.graph.diagnostics).toEqual([]);
+  expect(second.graph.diagnostics).toEqual([]);
+});
+
+for (const shape of ["omitted", "repeated", "asynchronous"] as const) {
+  test(`custom adapters must acknowledge commits synchronously and exactly once (${shape})`, () => {
+    const harness = createGraphHarness();
+    let applied = 0;
+    const graph = new GraphController(harness.engine, null, {
+      adapter: {
+        commit(change) {
+          if (shape === "omitted") return;
+          change();
+          if (shape === "repeated") change();
+          if (shape === "asynchronous") return Promise.resolve();
+          return undefined;
+        },
+      },
+    });
+    graph.hydrate();
+    expect(() =>
+      graph.commit(() => {
+        applied++;
+      }),
+    ).toThrow(/once|before returning|synchronous/);
+    expect(applied).toBe(shape === "omitted" ? 0 : 1);
+  });
+}
+
+for (const operation of ["connect", "remove"] as const) {
+  test(`render handlers cannot acknowledge ${operation} without updating declarations`, () => {
+    const harness = createGraphHarness();
+    const { source } = mountConnectedPair(harness.engine);
+    if (operation === "connect") harness.callbacks.onLineConnect = () => {};
+    else harness.callbacks.onLineRemove = () => {};
+    armGesture(source);
+    expect(() =>
+      driveGestureDrop(source, operation === "connect" ? 100 : 900),
+    ).toThrow(/synchronously/);
+    expect(harness.engine.failure?.error).toBeInstanceOf(Error);
+  });
+}

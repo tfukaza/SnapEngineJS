@@ -6,12 +6,12 @@ import type {
   PointerUpEventPayload,
 } from "@snap-engine/core";
 import { RectCollider, Collider } from "@snap-engine/core/collision";
-import { NodeMirror, type SelectionMode } from "./node";
-import { getGraphRegistry } from "./internal/shared-data";
+import { NodeState, type SelectionMode } from "./node";
+import { getGraphOwner, getGraphRegistry } from "./internal/shared-data";
 import type { GeometryWriter } from "./types";
 
 /** World-space rectangle delivered to the registered geometry writer. */
-export interface SelectRect extends Rect {
+export interface SelectionGeometrySnapshot extends Rect {
   readonly visible: boolean;
 }
 
@@ -23,7 +23,7 @@ export interface SelectStartEvent {
 
 export interface SelectChangeEvent {
   select: RectSelectController;
-  selection: readonly NodeMirror[];
+  selection: readonly NodeState[];
 }
 
 export interface SelectCallbacks {
@@ -35,7 +35,7 @@ export interface SelectCallbacks {
    * through `bindGeometryWriter`; this callback is for application behavior,
    * logging, and persistence rather than per-frame framework rendering.
    */
-  onRectChange?: (rect: SelectRect) => void;
+  onRectChange?: (rect: SelectionGeometrySnapshot) => void;
   onSelectionChange?: (event: SelectChangeEvent) => void;
 }
 
@@ -48,8 +48,8 @@ class RectSelectController extends ElementObject {
   #selectionOrigin: Point = { x: 0, y: 0 };
   #selectHitBox: Collider;
   #callbacks: SelectCallbacks;
-  #geometryWriter: GeometryWriter<SelectRect> | null = null;
-  #rect: SelectRect = {
+  #geometryWriter: GeometryWriter<SelectionGeometrySnapshot> | null = null;
+  #rect: SelectionGeometrySnapshot = {
     x: 0,
     y: 0,
     width: 0,
@@ -57,9 +57,9 @@ class RectSelectController extends ElementObject {
     visible: false,
   };
   #selectionMode: SelectionMode = "replace";
-  #baselineSelection = new Set<NodeMirror>();
+  #baselineSelection = new Set<NodeState>();
 
-  /** Creates an engine-scoped rectangle selector and resets that engine’s existing selection. */
+  /** Creates an inert rectangle selector within its parent's explicit graph scope. */
   constructor(
     engine: Engine,
     parent: BaseObject | null,
@@ -68,9 +68,9 @@ class RectSelectController extends ElementObject {
     super(engine, parent);
 
     this.#state = "none";
-    this.event.global.pointerDown = this.onGlobalCursorDown;
-    this.event.global.pointerMove = this.onGlobalCursorMove;
-    this.event.global.pointerUp = this.onGlobalCursorUp;
+    this.event.global.pointerDown = this.handleGlobalPointerDown;
+    this.event.global.pointerMove = this.handleGlobalPointerMove;
+    this.event.global.pointerUp = this.handleGlobalPointerUp;
 
     this.#selectHitBox = new RectCollider(engine, this, 0, 0, 0, 0);
     this.#selectHitBox.localTransform = { x: 0, y: 0 };
@@ -84,14 +84,21 @@ class RectSelectController extends ElementObject {
     return this.#callbacks;
   }
 
-  get rect(): Readonly<SelectRect> {
-    return this.#rect;
+  get geometrySnapshot(): Readonly<SelectionGeometrySnapshot> {
+    return Object.freeze({ ...this.#rect });
   }
 
   /** Replaces and primes the single selection-rectangle painter. */
-  bindGeometryWriter(writer: GeometryWriter<SelectRect>): () => void {
+  bindGeometryWriter(
+    writer: GeometryWriter<SelectionGeometrySnapshot>,
+  ): () => void {
     this.#geometryWriter = writer;
-    writer({ ...this.#rect });
+    try {
+      writer(Object.freeze({ ...this.#rect }));
+    } catch (error) {
+      if (this.#geometryWriter === writer) this.#geometryWriter = null;
+      throw error;
+    }
     return () => {
       if (this.#geometryWriter === writer) this.#geometryWriter = null;
     };
@@ -106,15 +113,28 @@ class RectSelectController extends ElementObject {
       height,
       visible,
     };
-    this.#callbacks.onRectChange?.({ ...this.#rect });
-    this.schedule(() => this.#geometryWriter?.({ ...this.#rect }), {
-      stage: "WRITE_2",
-      taskId: `${this.id}-geometry`,
-    });
+    this.#callbacks.onRectChange?.(Object.freeze({ ...this.#rect }));
+    this.schedule(
+      () => this.#geometryWriter?.(Object.freeze({ ...this.#rect })),
+      {
+        stage: "WRITE_2",
+        taskId: `${this.id}-geometry`,
+      },
+    );
   }
 
   /** Begins primary-button selection when application policy permits the gesture. */
-  onGlobalCursorDown(prop: PointerDownEventPayload): void {
+  handleGlobalPointerDown(prop: PointerDownEventPayload): void {
+    const graph = getGraphOwner(this);
+    if (graph.element) {
+      const path = prop.event.composedPath();
+      const nearest = path.find(
+        (entry) =>
+          entry instanceof Element &&
+          entry.getAttribute("data-snapline-type") === "graph",
+      );
+      if (nearest !== graph.element) return;
+    }
     if (prop.event.button !== 0) {
       return;
     }
@@ -126,10 +146,10 @@ class RectSelectController extends ElementObject {
     if (this.#callbacks.canStart?.(startEvent) === false) return;
     this.#selectionMode =
       this.#callbacks.resolveSelectionMode?.(startEvent) ?? "replace";
-    this.#baselineSelection = new Set(getGraphRegistry(this.engine).selection);
+    this.#baselineSelection = new Set(getGraphRegistry(this).selection);
     if (this.#selectionMode === "replace") {
       // setSelected(false) removes each node from the engine's selection.
-      for (const node of [...getGraphRegistry(this.engine).selection]) {
+      for (const node of [...getGraphRegistry(this).selection]) {
         node.setSelected(false);
       }
     }
@@ -144,14 +164,17 @@ class RectSelectController extends ElementObject {
     this.#fireRect(0, 0, true);
     this.#callbacks.onSelectionChange?.({
       select: this,
-      selection: [...getGraphRegistry(this.engine).selection],
+      selection: [...getGraphRegistry(this).selection],
     });
 
     this.#selectHitBox.event.collider.contactStarted = (
       _: Collider,
       otherObject: Collider,
     ) => {
-      if (otherObject.parent instanceof NodeMirror) {
+      if (
+        otherObject.parent instanceof NodeState &&
+        getGraphOwner(otherObject.parent) === getGraphOwner(this)
+      ) {
         const node = otherObject.parent;
         node.setSelected(
           this.#selectionMode === "toggle"
@@ -160,7 +183,7 @@ class RectSelectController extends ElementObject {
         );
         this.#callbacks.onSelectionChange?.({
           select: this,
-          selection: [...getGraphRegistry(this.engine).selection],
+          selection: [...getGraphRegistry(this).selection],
         });
       }
     };
@@ -168,19 +191,22 @@ class RectSelectController extends ElementObject {
       _thisObject: Collider,
       otherObject: Collider,
     ) => {
-      if (otherObject.parent instanceof NodeMirror) {
+      if (
+        otherObject.parent instanceof NodeState &&
+        getGraphOwner(otherObject.parent) === getGraphOwner(this)
+      ) {
         const node = otherObject.parent;
         node.setSelected(this.#baselineSelection.has(node));
         this.#callbacks.onSelectionChange?.({
           select: this,
-          selection: [...getGraphRegistry(this.engine).selection],
+          selection: [...getGraphRegistry(this).selection],
         });
       }
     };
   }
 
   /** Updates the world-space selection rectangle and its collision footprint. */
-  onGlobalCursorMove(prop: PointerMoveEventPayload): void {
+  handleGlobalPointerMove(prop: PointerMoveEventPayload): void {
     if (this.#state !== "dragging") return;
     const origin = this.#selectionOrigin;
     const width = Math.abs(prop.position.x - origin.x);
@@ -196,7 +222,7 @@ class RectSelectController extends ElementObject {
   }
 
   /** Hides the rectangle and releases the active selection gesture. */
-  onGlobalCursorUp(_prop: PointerUpEventPayload): void {
+  handleGlobalPointerUp(_prop: PointerUpEventPayload): void {
     const wasDragging = this.#state === "dragging";
     this.#state = "none";
 

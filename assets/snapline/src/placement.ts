@@ -1,15 +1,17 @@
+import type { GraphController } from "./controlled-graph";
+import { BaseObject } from "@snap-engine/core";
 import type { Point, Size } from "@snap-engine/core/geometry";
 import type { GeometryWriter } from "./types";
 
 export interface PlacementSnapshot<T> {
-  active: boolean;
-  payload: T | null;
-  screen: Point | null;
-  world: Point | null;
-  position: Point | null;
-  size: Size | null;
-  anchor: Point;
-  allowed: boolean;
+  readonly active: boolean;
+  readonly payload: T | null;
+  readonly screen: Readonly<Point> | null;
+  readonly world: Readonly<Point> | null;
+  readonly position: Readonly<Point> | null;
+  readonly size: Readonly<Size> | null;
+  readonly anchor: Readonly<Point>;
+  readonly allowed: boolean;
 }
 
 export interface PlacementGeometrySnapshot {
@@ -57,31 +59,42 @@ export interface PlacementConfig<T> {
  * listens to the DOM: adapters feed it pointer positions and consumers decide
  * whether a surface is valid and what a committed payload means.
  */
-export class PlacementController<T> {
+export class PlacementController<T = unknown> extends BaseObject {
   #config: PlacementConfig<T>;
   #callbacks: PlacementCallbacks<T>;
-  #snapshot: PlacementSnapshot<T>;
+  #snapshot!: PlacementSnapshot<T>;
+  #lastEmittedSnapshot: PlacementSnapshot<T> | null = null;
   #geometryWriter: GeometryWriter<PlacementGeometrySnapshot> | null = null;
   #stateCallbacks = new Set<(snapshot: PlacementSnapshot<T>) => void>();
 
   /** Creates an inactive placement controller with application-owned conversion and placement policy. */
-  constructor(config: PlacementConfig<T>) {
+  constructor(graph: GraphController, config: PlacementConfig<T>) {
+    super(graph.engine, graph);
     this.#config = config;
     this.#callbacks = config.callbacks ?? {};
-    this.#snapshot = {
-      active: false,
-      payload: null,
-      screen: null,
-      world: null,
-      position: null,
-      size: null,
-      anchor: config.anchor ?? { x: 0.5, y: 0.5 },
-      allowed: false,
-    };
+    this.#snapshot = copyPlacementSnapshot<T>(
+      {
+        active: false,
+        payload: null,
+        screen: null,
+        world: null,
+        position: null,
+        size: null,
+        anchor: config.anchor ?? { x: 0.5, y: 0.5 },
+        allowed: false,
+      },
+      this.#snapshot,
+    );
   }
 
   get snapshot(): PlacementSnapshot<T> {
     return this.#snapshot;
+  }
+
+  /** Replaces application placement policy without changing an active payload. */
+  set config(config: PlacementConfig<T>) {
+    this.#config = config;
+    this.#callbacks = config.callbacks ?? {};
   }
 
   get callbacks(): PlacementCallbacks<T> {
@@ -93,18 +106,28 @@ export class PlacementController<T> {
     writer: GeometryWriter<PlacementGeometrySnapshot>,
   ): () => void {
     this.#geometryWriter = writer;
-    writer(this.#geometrySnapshot());
+    try {
+      writer(this.#geometrySnapshot());
+    } catch (error) {
+      if (this.#geometryWriter === writer) this.#geometryWriter = null;
+      throw error;
+    }
     return () => {
       if (this.#geometryWriter === writer) this.#geometryWriter = null;
     };
   }
 
   /** Subscribes to placement snapshots and immediately delivers the current state. */
-  onStateChange(
+  subscribeSnapshot(
     callback: (snapshot: PlacementSnapshot<T>) => void,
   ): () => void {
     this.#stateCallbacks.add(callback);
-    callback(this.#snapshot);
+    try {
+      callback(this.#snapshot);
+    } catch (error) {
+      this.#stateCallbacks.delete(callback);
+      throw error;
+    }
     return () => this.#stateCallbacks.delete(callback);
   }
 
@@ -114,16 +137,19 @@ export class PlacementController<T> {
     size: Size,
     options: { anchor?: Point; screen?: Point } = {},
   ): void {
-    this.#snapshot = {
-      active: true,
-      payload,
-      screen: null,
-      world: null,
-      position: null,
-      size,
-      anchor: options.anchor ?? this.#config.anchor ?? { x: 0.5, y: 0.5 },
-      allowed: false,
-    };
+    this.#snapshot = copyPlacementSnapshot<T>(
+      {
+        active: true,
+        payload,
+        screen: null,
+        world: null,
+        position: null,
+        size,
+        anchor: options.anchor ?? this.#config.anchor ?? { x: 0.5, y: 0.5 },
+        allowed: false,
+      },
+      this.#snapshot,
+    );
     this.#emitChange();
     if (options.screen) this.update(options.screen);
   }
@@ -149,7 +175,10 @@ export class PlacementController<T> {
     };
     const event = this.#event(base, originalEvent);
     const allowed = this.callbacks.canPlace?.(event) !== false;
-    this.#snapshot = { ...base, allowed };
+    this.#snapshot = copyPlacementSnapshot<T>(
+      { ...base, allowed },
+      this.#snapshot,
+    );
     const finalEvent = this.#event(this.#snapshot, originalEvent);
     this.callbacks.onPreview?.(finalEvent);
     this.#emitChange();
@@ -171,7 +200,10 @@ export class PlacementController<T> {
       return false;
     }
     const event = this.#event(current, originalEvent);
-    this.#snapshot = { ...current, active: false };
+    this.#snapshot = copyPlacementSnapshot<T>(
+      { ...current, active: false },
+      this.#snapshot,
+    );
     this.callbacks.onCommit?.(event);
     this.#emitChange();
     return true;
@@ -184,7 +216,10 @@ export class PlacementController<T> {
   ): boolean {
     if (!this.#snapshot.active || this.#snapshot.payload == null) return false;
     const payload = this.#snapshot.payload;
-    this.#snapshot = { ...this.#snapshot, active: false, allowed: false };
+    this.#snapshot = copyPlacementSnapshot<T>(
+      { ...this.#snapshot, active: false, allowed: false },
+      this.#snapshot,
+    );
     this.callbacks.onCancel?.({
       controller: this,
       payload,
@@ -193,6 +228,19 @@ export class PlacementController<T> {
     });
     this.#emitChange();
     return true;
+  }
+
+  /** Cancels an active preview before releasing its engine-scoped lifetime. */
+  protected override dehydrateResources(): void {
+    this.cancel();
+    super.dehydrateResources();
+  }
+
+  /** Releases terminal observer and painter closures. */
+  protected override destroyResources(removeElement: boolean): void {
+    this.#stateCallbacks.clear();
+    this.#geometryWriter = null;
+    super.destroyResources(removeElement);
   }
 
   /** Builds a complete placement event after the caller has established its required geometry. */
@@ -213,22 +261,64 @@ export class PlacementController<T> {
 
   /** Notifies semantic subscribers before painting a copied geometry snapshot. */
   #emitChange(): void {
-    this.callbacks.onChange?.(this.#snapshot);
-    for (const callback of this.#stateCallbacks) callback(this.#snapshot);
+    if (this.#lastEmittedSnapshot !== this.#snapshot) {
+      this.#lastEmittedSnapshot = this.#snapshot;
+      this.callbacks.onChange?.(this.#snapshot);
+      for (const callback of [...this.#stateCallbacks])
+        if (this.#stateCallbacks.has(callback)) callback(this.#snapshot);
+    }
     this.#geometryWriter?.(this.#geometrySnapshot());
   }
 
   /** Copies the geometric preview state while excluding application payload from the painter contract. */
   #geometrySnapshot(): PlacementGeometrySnapshot {
     const snapshot = this.#snapshot;
-    return {
+    return Object.freeze({
       active: snapshot.active,
       visible: snapshot.active && snapshot.position !== null,
-      screen: snapshot.screen ? { ...snapshot.screen } : null,
-      world: snapshot.world ? { ...snapshot.world } : null,
-      position: snapshot.position ? { ...snapshot.position } : null,
-      size: snapshot.size ? { ...snapshot.size } : null,
+      screen: snapshot.screen ? Object.freeze({ ...snapshot.screen }) : null,
+      world: snapshot.world ? Object.freeze({ ...snapshot.world }) : null,
+      position: snapshot.position
+        ? Object.freeze({ ...snapshot.position })
+        : null,
+      size: snapshot.size ? Object.freeze({ ...snapshot.size }) : null,
       allowed: snapshot.allowed,
-    };
+    });
   }
+}
+
+/** Captures engine-owned values while keeping application payload identity untouched. */
+function copyPlacementSnapshot<T>(
+  snapshot: PlacementSnapshot<T>,
+  previous?: PlacementSnapshot<T>,
+): PlacementSnapshot<T> {
+  const samePoint = (
+    left: Readonly<Point> | null,
+    right: Readonly<Point> | null,
+  ) =>
+    left === right ||
+    (!!left && !!right && left.x === right.x && left.y === right.y);
+  if (
+    previous &&
+    snapshot.active === previous.active &&
+    snapshot.payload === previous.payload &&
+    snapshot.allowed === previous.allowed &&
+    samePoint(snapshot.screen, previous.screen) &&
+    samePoint(snapshot.world, previous.world) &&
+    samePoint(snapshot.position, previous.position) &&
+    samePoint(snapshot.anchor, previous.anchor) &&
+    snapshot.size?.width === previous.size?.width &&
+    snapshot.size?.height === previous.size?.height
+  )
+    return previous;
+  return Object.freeze({
+    ...snapshot,
+    screen: snapshot.screen ? Object.freeze({ ...snapshot.screen }) : null,
+    world: snapshot.world ? Object.freeze({ ...snapshot.world }) : null,
+    position: snapshot.position
+      ? Object.freeze({ ...snapshot.position })
+      : null,
+    size: snapshot.size ? Object.freeze({ ...snapshot.size }) : null,
+    anchor: Object.freeze({ ...snapshot.anchor }),
+  });
 }

@@ -72,15 +72,15 @@ object.hydrate();
   }));
 
   onDestroy(() => {
-    if (object.animation) {
-      object.animation.cancel();
+    if (object.latestAnimation) {
+      object.latestAnimation.cancel();
     }
     object.destroy(false);
   });
 
   function handleInput(event: Event) {
     const input = event.target as HTMLInputElement;
-    object.animation!.progress = parseFloat(input.value);
+    object.latestAnimation!.progress = parseFloat(input.value);
   }
 </script>
 

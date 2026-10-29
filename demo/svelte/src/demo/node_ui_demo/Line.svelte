@@ -1,11 +1,12 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import type { LineRenderEntry, LineGeometrySnapshot } from "@snap-engine/snapline";
+  import { Line } from "@snap-engine/snapline/svelte";
+  import type { LineRecord, LineGeometrySnapshot } from "@snap-engine/snapline";
   import {blur} from "svelte/transition";
 
-  let { line }: { line: LineRenderEntry } = $props();
+  let { line, initialGeometry = null }: { line: LineRecord; initialGeometry?: import("@snap-engine/snapline").SavedLineGeometry | null } = $props();
 
-  const initial = untrack(() => line.initialGeometry);
+  const initial = untrack(() => initialGeometry ? { start: initialGeometry.start, end: initialGeometry.end, delta: { x: initialGeometry.end.x-initialGeometry.start.x, y: initialGeometry.end.y-initialGeometry.start.y } } : null);
   const radius = 10;
   let svgDOM: SVGSVGElement;
   let pathDOM: SVGPathElement;
@@ -20,9 +21,7 @@
     return `M 0,0 h ${x1 - radius} ${arc_1} v ${dy - 2 * (dy > 0 ? radius : -radius)} ${arc_2} h ${dx > 0 ? dx / 2 - radius : dx - radius} `;
   }
 
-  $effect(() => {
-    return line.mirror?.bindGeometryWriter((geometry) => {
-      if (!line.mirror?.geometryReady) return;
+  function paint(geometry: LineGeometrySnapshot): void {
       svgDOM.style.visibility = "visible";
       svgDOM.style.transform = `translate3d(${geometry.start.x}px, ${geometry.start.y}px, 0)`;
       pathDOM.setAttribute("d", pathForGeometry(geometry));
@@ -30,10 +29,11 @@
       endRectDOM.setAttribute("y", String(geometry.delta.y - 1.5));
       endCircleDOM.setAttribute("cx", String(geometry.delta.x));
       endCircleDOM.setAttribute("cy", String(geometry.delta.y));
-    });
-  });
+
+  }
 </script>
 
+<Line {...line} {initialGeometry} geometryWriter={paint}>
 <svg
   data-snapline-type="connector-line"
   data-line-id={line.id}
@@ -66,6 +66,7 @@
   <circle cx={0} cy={0} r="6" />
   <circle bind:this={endCircleDOM} cx={initial?.delta.x ?? 0} cy={initial?.delta.y ?? 0} r="6" />
 </svg>
+</Line>
 
 <!-- <svg
   data-snapline-type="connector-line"

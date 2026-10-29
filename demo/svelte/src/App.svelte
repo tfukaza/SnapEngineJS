@@ -1,4 +1,5 @@
 <script lang="ts">
+  import "@snap-engine/snapline/styles.css";
   import DemoRouter from "./DemoRouter.svelte";
 </script>
 

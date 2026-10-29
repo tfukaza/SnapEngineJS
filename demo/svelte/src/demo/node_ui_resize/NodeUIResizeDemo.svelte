@@ -14,8 +14,8 @@ import { Camera } from "@snap-engine/snapzap/svelte";
 
 {#snippet graph()}
   <div id="node-ui-resize">
-    <div id="sl-background"></div>
     <DemoGraph>
+      <div id="sl-background"></div>
     <!-- Node A has explicit DOM resize regions; Node B is a plain fixed node. Connect
          A's output to B's input, then resize A: its output connector moves and
          the line must stay glued. -->

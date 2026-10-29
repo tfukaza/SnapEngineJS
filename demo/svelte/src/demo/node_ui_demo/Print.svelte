@@ -1,28 +1,22 @@
 <script lang="ts">
-  import { NodeMirror } from "@snap-engine/snapline";
+  const domainId = $props.id();
   import { Connector, Node } from "@snap-engine/snapline/svelte";
 
-  import { onMount } from "svelte";
 
-  let node: any = $state(null);
   let text: string = $state("Hello World");
   let fontSize: number = $state(20);
-  let { nodeObject }: { nodeObject?: NodeMirror | null } = $props();
 
   // Dataflow is application-owned now: SnapLine no longer propagates values
   // through connectors; this demo shows its local defaults.
-  onMount(() => {
-    nodeObject = (node as any).getNodeObject();
-  });
 </script>
 
-<Node bind:this={node} className="node card" nodeObject={nodeObject}>
+<Node id={domainId} initialGeometry={{ x: 0, y: 0 }} className="node card">
   <div class="row-container">
-    <Connector name="text" rules={{ maxOutgoing: 0, maxIncoming: 1, onFull: "replace-oldest" }} />
+    <Connector id={`${domainId}:text`} name="text" rules={{ maxOutgoing: 0, maxIncoming: 1, onFull: "replace-oldest" }} />
     <p>Text</p>
   </div>
   <div class="row-container">
-    <Connector name="font-size" rules={{ maxOutgoing: 0, maxIncoming: 1, onFull: "replace-oldest" }} />
+    <Connector id={`${domainId}:font-size`} name="font-size" rules={{ maxOutgoing: 0, maxIncoming: 1, onFull: "replace-oldest" }} />
     <p>Font Size</p>
   </div>
   <hr/>
@@ -32,7 +26,7 @@
 </Node>
 
 <style lang="scss">
-  
+
   h1 {
     font-size: 20px;
     grid-column: 2/3;
@@ -49,7 +43,7 @@
     font-size: x-small;
     width: 100%;
     text-align: left;
-  
+
   }
 
   .row-container {

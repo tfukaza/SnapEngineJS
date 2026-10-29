@@ -2,83 +2,177 @@ import { testEnvironment, useEngineEnvironment } from "../../_support/engine";
 import { expect, test } from "bun:test";
 import { pointerEvent, trackPointerCapture } from "../../core/_support/input";
 import {
-  ConnectorMirror,
-  GroupNodeMirror,
-  LineMirror,
-  NodeMirror,
-  query,
-  ResizeRegionMirror,
+  ConnectorState,
+  GroupState,
+  NodeState,
+  GraphController,
+  ResizeRegionState,
 } from "@snap-engine/snapline";
 import {
-  armGesture,
-  createControlledHarness,
-  createEngineHarness,
-  createSiblingEngine,
-  driveGestureDrop,
-  installObserverStubs,
-  mountConnectedPair,
+  graphFor,
+  findConnectedLine,
+  createGraphHarness,
 } from "../_support/graph";
 
 useEngineEnvironment();
 
-test("mirrors mint domain ids when none is supplied and honor supplied ids", () => {
-  const { engine } = createEngineHarness();
-  const minted = new NodeMirror(engine, null);
-  minted.hydrate();
-  const named = new NodeMirror(engine, null, { id: "app-node" });
-  named.hydrate();
-  const connector = new ConnectorMirror(engine, named, { name: "out" });
-  connector.hydrate();
-  const namedConnector = new ConnectorMirror(engine, named, {
-    id: "app-port",
-    name: "in",
-  });
-  namedConnector.hydrate();
-
-  expect(minted.nodeId).toBeTruthy();
-  const anotherMintedNode = new NodeMirror(engine, null);
-  anotherMintedNode.hydrate();
-  expect(anotherMintedNode.nodeId).not.toBe(minted.nodeId);
-  expect(named.nodeId).toBe("app-node");
-  expect(connector.connectorId).toBeTruthy();
-  expect(namedConnector.connectorId).toBe("app-port");
-
-  const line = new LineMirror(engine, connector);
-  line.hydrate();
-  expect(line.lineId).toBeTruthy();
-});
-
 test("the graph mirror indexes registrations and drops them on destroy", () => {
-  const { engine } = createEngineHarness();
-  const mirror = query(engine);
-  const node = new NodeMirror(engine, null, { id: "n1" });
+  const { engine } = createGraphHarness();
+  const node = new NodeState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: "n1",
+  });
   node.hydrate();
-  const connector = new ConnectorMirror(engine, node, {
+  const connector = new ConnectorState(engine, node, {
     id: "c1",
     name: "out",
   });
   connector.hydrate();
 
-  expect(mirror.node("n1")).toBe(node);
-  expect(mirror.connector("c1")).toBe(connector);
-  expect(mirror.nodes()).toContain(node);
-  expect(mirror.connectors()).toContain(connector);
+  expect(
+    engine.query.all(NodeState).find((value) => value.nodeId === "n1") ?? null,
+  ).toBe(node);
+  expect(
+    engine.query
+      .all(ConnectorState)
+      .find((value) => value.connectorId === "c1") ?? null,
+  ).toBe(connector);
+  expect(engine.query.all(NodeState)).toContain(node);
+  expect(engine.query.all(ConnectorState)).toContain(connector);
 
   connector.destroy(false);
   node.destroy(false);
-  expect(mirror.node("n1")).toBeNull();
-  expect(mirror.connector("c1")).toBeNull();
-  expect(mirror.nodes()).not.toContain(node);
-  expect(mirror.connectors()).not.toContain(connector);
+  expect(
+    engine.query.all(NodeState).find((value) => value.nodeId === "n1") ?? null,
+  ).toBeNull();
+  expect(
+    engine.query
+      .all(ConnectorState)
+      .find((value) => value.connectorId === "c1") ?? null,
+  ).toBeNull();
+  expect(engine.query.all(NodeState)).not.toContain(node);
+  expect(engine.query.all(ConnectorState)).not.toContain(connector);
+});
+
+test("connector names are ordinary keys even when they match object prototype properties", () => {
+  const { engine } = createGraphHarness();
+  const node = new NodeState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: `node-${engine.createId()}`,
+  });
+  node.hydrate();
+  for (const name of ["constructor", "toString", "__proto__"]) {
+    const connector = new ConnectorState(engine, node, {
+      id: `port-${engine.createId()}`,
+      name,
+    });
+    expect(() => connector.hydrate()).not.toThrow();
+    expect(node.getConnector(name)).toBe(connector);
+  }
+  node.destroy(false);
+});
+
+test("a middle node updates all attached ports independently of named lookup replacement", async () => {
+  const { engine, graph, declare } = createGraphHarness();
+  const source = new NodeState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: "source",
+  });
+  const middle = new NodeState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: "middle",
+  });
+  const target = new NodeState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: "target",
+  });
+  for (const [index, node] of [source, middle, target].entries()) {
+    const element = document.createElement("div");
+    element.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100);
+    node.element = element;
+    node.worldTransform = { x: index * 200, y: 0 };
+    node.setSizeState(100, 100);
+    node.hydrate();
+  }
+  const ports = [
+    new ConnectorState(engine, source, {
+      id: "source:out",
+      name: "out",
+      rules: { maxIncoming: 0 },
+    }),
+    new ConnectorState(engine, middle, {
+      id: "middle:in",
+      name: "value",
+      rules: { maxOutgoing: 0 },
+    }),
+    new ConnectorState(engine, middle, {
+      id: "middle:out",
+      name: "value",
+      rules: { maxIncoming: 0 },
+    }),
+    new ConnectorState(engine, target, {
+      id: "target:in",
+      name: "in",
+      rules: { maxOutgoing: 0 },
+    }),
+  ];
+  for (const port of ports) port.hydrate();
+  graph.commit(() => {
+    for (const record of {
+      lines: [
+        {
+          id: "incoming",
+          fromConnectorId: "source:out",
+          toConnectorId: "middle:in",
+        },
+        {
+          id: "outgoing",
+          fromConnectorId: "middle:out",
+          toConnectorId: "target:in",
+        },
+      ],
+    }.lines)
+      declare(record);
+  });
+
+  const incoming = findConnectedLine(engine, "incoming")!;
+  const outgoing = findConnectedLine(engine, "outgoing")!;
+  expect(middle.getConnector("value")).toBe(ports[2]);
+  expect(middle.getAllIncomingLines()).toEqual([incoming]);
+  expect(middle.getAllOutgoingLines()).toEqual([outgoing]);
+
+  middle.worldTransform = { x: 300, y: 200 };
+  middle.scheduleTransformAndLines();
+  await testEnvironment().runFrame();
+  expect(incoming.geometrySnapshot.end).toEqual({ x: 350, y: 250 });
+  expect(outgoing.geometrySnapshot.start).toEqual({ x: 350, y: 250 });
+  expect(incoming.geometrySnapshot.start).toEqual({ x: 50, y: 50 });
+  expect(outgoing.geometrySnapshot.end).toEqual({ x: 450, y: 50 });
+
+  middle.addConnectorObject(ports[1]);
+  expect(middle.getConnector("value")).toBe(ports[1]);
+  middle.worldTransform = { x: 400, y: 300 };
+  middle.scheduleTransformAndLines();
+  await testEnvironment().runFrame();
+  expect(incoming.geometrySnapshot.end).toEqual({ x: 450, y: 350 });
+  expect(outgoing.geometrySnapshot.start).toEqual({ x: 450, y: 350 });
+
+  middle.destroy(false);
+  expect(findConnectedLine(engine, "incoming")).toBeNull();
+  expect(findConnectedLine(engine, "outgoing")).toBeNull();
+  graph.destroy(false);
 });
 
 test("resize regions are ordinary child objects with node-owned teardown", () => {
-  const { engine } = createEngineHarness();
-  const node = new NodeMirror(engine, null);
+  const { engine } = createGraphHarness();
+  const node = new NodeState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: `node-${engine.createId()}`,
+  });
   node.hydrate();
-  const east = new ResizeRegionMirror(engine, node, "e");
+  const east = new ResizeRegionState(engine, node, "e");
   east.hydrate();
-  const secondEast = new ResizeRegionMirror(engine, node, "e");
+  const secondEast = new ResizeRegionState(engine, node, "e");
   secondEast.hydrate();
 
   expect(east.parent).toBe(node);
@@ -90,16 +184,23 @@ test("resize regions are ordinary child objects with node-owned teardown", () =>
   expect(secondEast.destroyed).toBe(true);
 });
 
-test("duplicate ids never steal the index: first wins, diagnostic until resolved", () => {
-  const { engine } = createEngineHarness();
-  const mirror = query(engine);
-  const first = new NodeMirror(engine, null, { id: "dup" });
+test("duplicate domain ids never steal the index: first wins, diagnostic until resolved", () => {
+  const { engine } = createGraphHarness();
+  const first = new NodeState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: "dup",
+  });
   first.hydrate();
-  const second = new NodeMirror(engine, null, { id: "dup" });
+  const second = new NodeState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: "dup",
+  });
   second.hydrate();
 
-  expect(mirror.node("dup")).toBe(first);
-  const errors = mirror.diagnostics();
+  expect(
+    engine.query.all(NodeState).find((value) => value.nodeId === "dup") ?? null,
+  ).toBe(first);
+  const errors = engine.query.get(GraphController)!.diagnostics;
   expect(errors).toHaveLength(1);
   expect(errors[0].code).toBe("duplicate-id");
   expect(errors[0].nodeId).toBe("dup");
@@ -107,138 +208,28 @@ test("duplicate ids never steal the index: first wins, diagnostic until resolved
   // The conflict resolves when the indexed mirror leaves: the survivor takes
   // over the entry and its diagnostic clears.
   first.destroy(false);
-  expect(mirror.node("dup")).toBe(second);
-  expect(mirror.diagnostics()).toHaveLength(0);
+  expect(
+    engine.query.all(NodeState).find((value) => value.nodeId === "dup") ?? null,
+  ).toBe(second);
+  expect(engine.query.get(GraphController)!.diagnostics).toHaveLength(0);
 
   second.destroy(false);
-  expect(mirror.node("dup")).toBeNull();
-});
-
-test("lines move preview -> settled -> preview and unregister on destroy", () => {
-  const restore = installObserverStubs();
-  try {
-    const { engine, handle } = createControlledHarness();
-    const mirror = query(engine);
-    const { source } = mountConnectedPair(engine);
-
-    // A freshly minted line is a preview, not part of the settled graph.
-    const preview = new LineMirror(engine, source);
-    preview.hydrate();
-    expect(mirror.lines()).not.toContain(preview);
-    expect(mirror.line(preview.lineId)).toBeNull();
-    preview.destroy(false);
-
-    // A canonical record settles into the id index...
-    handle.setCanonicalGraph({
-      lines: [{ id: "l1", fromConnectorId: "out-1", toConnectorId: "in-1" }],
-    });
-    handle.flush();
-    const line = mirror.line("l1")!;
-
-    // ...a reconnect pickup unsettles it back to a preview...
-    line.clearTarget();
-    expect(mirror.line("l1")).toBeNull();
-
-    // ...and destroy unregisters it entirely.
-    line.destroy(false);
-  } finally {
-    restore();
-  }
-});
-
-test("each engine on a shared GlobalManager gets its own isolated registry", () => {
-  const { engine, global } = createEngineHarness();
-  const sibling = createSiblingEngine(global);
-
-  const nodeA = new NodeMirror(engine, null, { id: "shared-id" });
-  nodeA.hydrate();
-  const nodeB = new NodeMirror(sibling, null, { id: "shared-id" });
-  nodeB.hydrate();
-
-  const mirrorA = query(engine);
-  const mirrorB = query(sibling);
-  // Same domain id on different engines is not a conflict.
-  expect(mirrorA.node("shared-id")).toBe(nodeA);
-  expect(mirrorB.node("shared-id")).toBe(nodeB);
-  expect(mirrorA.diagnostics()).toHaveLength(0);
-  expect(mirrorB.diagnostics()).toHaveLength(0);
-  expect(mirrorA.nodes()).not.toContain(nodeB);
-  expect(mirrorB.nodes()).not.toContain(nodeA);
-});
-
-test("selection is engine-scoped and removal is identity-based", () => {
-  const { engine, global } = createEngineHarness();
-  const sibling = createSiblingEngine(global);
-  const nodeA = new NodeMirror(engine, null, { id: "same" });
-  nodeA.hydrate();
-  const nodeB = new NodeMirror(sibling, null, { id: "same" });
-  nodeB.hydrate();
-
-  nodeA.setSelected(true);
-  nodeB.setSelected(true);
-  expect(query(engine).selection()).toEqual([nodeA]);
-  expect(query(sibling).selection()).toEqual([nodeB]);
-
-  // Identity-based removal: deselecting A must not evict the same-id node on
-  // the sibling engine (the old shared list filtered by id).
-  nodeA.setSelected(false);
-  expect(query(engine).selection()).toEqual([]);
-  expect(query(sibling).selection()).toEqual([nodeB]);
-});
-
-test("group registries are engine-scoped", () => {
-  const restore = installObserverStubs();
-  try {
-    const { engine, global } = createEngineHarness();
-    const sibling = createSiblingEngine(global);
-    const groupA = new GroupNodeMirror(engine, null);
-    groupA.hydrate();
-    const groupB = new GroupNodeMirror(sibling, null);
-    groupB.hydrate();
-
-    expect(query(engine).groups()).toEqual([groupA]);
-    expect(query(sibling).groups()).toEqual([groupB]);
-
-    groupA.destroy(false);
-    expect(query(engine).groups()).toEqual([]);
-    expect(query(sibling).groups()).toEqual([groupB]);
-    groupB.destroy(false);
-  } finally {
-    restore();
-  }
-});
-
-test("a gesture without a graph owner warns and discards the preview", () => {
-  const { engine } = createEngineHarness();
-  const { source, target } = mountConnectedPair(engine);
-  const warnings: string[] = [];
-  const originalWarn = console.warn;
-  console.warn = (message: unknown) => {
-    warnings.push(String(message));
-  };
-  try {
-    armGesture(source, 5);
-    driveGestureDrop(source, 100, 5);
-  } finally {
-    console.warn = originalWarn;
-  }
-  // Topology is always controlled: with no document to propose to, the
-  // gesture cannot produce a line.
-  expect(source.outgoingLines).toEqual([]);
-  expect(target.incomingLines).toEqual([]);
   expect(
-    warnings.some((message) => message.includes("no ControlledGraph attached")),
-  ).toBe(true);
+    engine.query.all(NodeState).find((value) => value.nodeId === "dup") ?? null,
+  ).toBeNull();
 });
 
 for (const teardown of ["dehydrate", "destroy"] as const) {
   test(`group ${teardown} returns temporarily carried nodes to independent interaction`, () => {
-    const { engine } = createEngineHarness();
-    const group = new GroupNodeMirror(engine, null, {
-      width: 200,
-      height: 200,
+    const { engine } = createGraphHarness();
+    const group = new GroupState(engine, graphFor(engine), {
+      initialGeometry: { x: 0, y: 0, width: 200, height: 200 },
+      id: `node-${engine.createId()}`,
     });
-    const node = new NodeMirror(engine, null, { id: "independent" });
+    const node = new NodeState(engine, graphFor(engine), {
+      initialGeometry: { x: 0, y: 0 },
+      id: "independent",
+    });
     group.setSizeState(200, 200);
     group.hydrate();
     node.setSizeState(20, 20);
@@ -256,7 +247,7 @@ for (const teardown of ["dehydrate", "destroy"] as const) {
       pointerId: 1,
       target: null,
     } as unknown as PointerEvent;
-    group.onCursorDown({ objectId: group.id, position, event } as never);
+    group.handlePointerDown({ objectId: group.id, position, event } as never);
     group.onDragStart({
       pointerId: 1,
       start: position,
@@ -269,7 +260,11 @@ for (const teardown of ["dehydrate", "destroy"] as const) {
     expect(node.destroyed).toBe(false);
     expect(node.hydrated).toBe(true);
     expect(node.transformParent).toBeNull();
-    expect(query(engine).node("independent")).toBe(node);
+    expect(
+      engine.query
+        .all(NodeState)
+        .find((value) => value.nodeId === "independent") ?? null,
+    ).toBe(node);
     node.worldTransform = { x: 90, y: 70 };
     expect(node.worldTransform.x).toBe(90);
   });
@@ -277,10 +272,19 @@ for (const teardown of ["dehydrate", "destroy"] as const) {
 
 test("deactivating a selection drag owner releases carried groups for independent interaction", () => {
   const environment = testEnvironment();
-  const { engine } = createEngineHarness();
-  const group = new GroupNodeMirror(engine, null, { id: "group" });
-  const member = new NodeMirror(engine, null, { id: "member" });
-  const initiator = new NodeMirror(engine, null, { id: "initiator" });
+  const { engine } = createGraphHarness();
+  const group = new GroupState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: "group",
+  });
+  const member = new NodeState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: "member",
+  });
+  const initiator = new NodeState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: "initiator",
+  });
   for (const node of [group, member, initiator]) {
     const element = environment.document.createElement("div");
     engine.containerElement!.appendChild(element);
@@ -298,7 +302,7 @@ test("deactivating a selection drag owner releases carried groups for independen
   initiator.setSelected(true);
 
   const send = (
-    node: NodeMirror,
+    node: NodeState,
     type: "pointerdown" | "pointermove" | "pointerup",
     pointerId: number,
     x: number,
@@ -334,4 +338,174 @@ test("deactivating a selection drag owner releases carried groups for independen
   expect(member.worldTransform.y).toBe(memberY + 20);
   expect(group.worldTransform.x).toBe(groupX);
   expect(capture.captures.size).toBe(0);
+});
+
+test("required domain IDs and explicit graph ownership fail before activation", () => {
+  const { engine, graph } = createGraphHarness();
+  expect(
+    () =>
+      new NodeState(engine, graph, {
+        initialGeometry: { x: 0, y: 0 },
+      } as never),
+  ).toThrow(/id/i);
+  expect(
+    () =>
+      new NodeState(engine, graph, { initialGeometry: { x: 0, y: 0 }, id: "" }),
+  ).toThrow(/id/i);
+  expect(() =>
+    new NodeState(engine, null, {
+      initialGeometry: { x: 0, y: 0 },
+      id: "unowned",
+    }).hydrate(),
+  ).toThrow(/graph/i);
+  const node = new NodeState(engine, graph, {
+    initialGeometry: { x: 0, y: 0 },
+    id: "node",
+  });
+  node.hydrate();
+  expect(
+    () => new ConnectorState(engine, node, { name: "port" } as never),
+  ).toThrow(/id/i);
+  expect(graph.query.all(ConnectorState)).toEqual([]);
+});
+
+test("two graphs in one Engine isolate reused domain IDs, typed queries, selection, and teardown", async () => {
+  const first = createGraphHarness();
+  const second = createGraphHarness(first.engine);
+  class ApplicationNode extends NodeState {}
+  const a = new ApplicationNode(first.engine, first.graph, {
+    initialGeometry: { x: 0, y: 0 },
+    id: "same",
+  });
+  const b = new ApplicationNode(first.engine, second.graph, {
+    initialGeometry: { x: 0, y: 0 },
+    id: "same",
+  });
+  a.hydrate();
+  b.hydrate();
+  expect(first.engine.query.all(ApplicationNode)).toEqual([a, b]);
+  expect(first.graph.query.all(NodeState)).toEqual([a]);
+  expect(second.graph.query.all(NodeState)).toEqual([b]);
+  expect(first.graph.query.get(NodeState, b.id)).toBeNull();
+  expect(first.graph.query.get(ApplicationNode)).toBe(a);
+  expect(second.graph.query.get(ApplicationNode)).toBe(b);
+  expect(first.graph.diagnostics).toEqual([]);
+  expect(second.graph.diagnostics).toEqual([]);
+  const received: NodeState[][] = [];
+  const stop = first.graph.query.subscribe(NodeState, (nodes) =>
+    received.push([...nodes]),
+  );
+  a.setSelected(true);
+  b.setSelected(true);
+  expect(first.graph.selection).toEqual([a]);
+  expect(second.graph.selection).toEqual([b]);
+  second.graph.destroy(false);
+  await Promise.resolve();
+  expect(first.graph.query.all(NodeState)).toEqual([a]);
+  expect(first.graph.selection).toEqual([a]);
+  expect(second.removals).toEqual([]);
+  expect(received).toEqual([[a]]);
+  stop();
+});
+
+test("scoped query subscriptions report only completed changes in their own graph", async () => {
+  const first = createGraphHarness();
+  const second = createGraphHarness(first.engine);
+  const received: NodeState[][] = [];
+  const stop = first.graph.query.subscribe(NodeState, (nodes) =>
+    received.push([...nodes]),
+  );
+  const a = new NodeState(first.engine, first.graph, {
+    initialGeometry: { x: 0, y: 0 },
+    id: "a",
+  });
+  const b = new NodeState(first.engine, second.graph, {
+    initialGeometry: { x: 0, y: 0 },
+    id: "b",
+  });
+  b.hydrate();
+  await Promise.resolve();
+  expect(received).toEqual([[]]);
+  a.hydrate();
+  await Promise.resolve();
+  expect(received).toEqual([[], [a]]);
+  a.destroy(false);
+  await Promise.resolve();
+  expect(received).toEqual([[], [a], []]);
+  stop();
+  const replacement = new NodeState(first.engine, first.graph, {
+    initialGeometry: { x: 0, y: 0 },
+    id: "a",
+  });
+  replacement.hydrate();
+  await Promise.resolve();
+  expect(received).toHaveLength(3);
+});
+
+test("scoped ambiguity diagnostics refresh runtime IDs while the query remains ambiguous", () => {
+  const harness = createGraphHarness();
+  const first = new NodeState(harness.engine, harness.graph, {
+    id: "first",
+    initialGeometry: { x: 0, y: 0 },
+  });
+  const second = new NodeState(harness.engine, harness.graph, {
+    id: "second",
+    initialGeometry: { x: 0, y: 0 },
+  });
+  first.hydrate();
+  second.hydrate();
+  expect(() => harness.graph.query.get(NodeState)).toThrow(/ambiguous/i);
+  expect(harness.graph.query.diagnostics).toEqual([
+    { code: "ambiguous-type", type: "NodeState", ids: [first.id, second.id] },
+  ]);
+  const third = new NodeState(harness.engine, harness.graph, {
+    id: "third",
+    initialGeometry: { x: 0, y: 0 },
+  });
+  harness.graph.commit(() => {
+    first.destroy(false);
+    third.hydrate();
+  });
+  expect(harness.graph.query.diagnostics).toEqual([
+    { code: "ambiguous-type", type: "NodeState", ids: [second.id, third.id] },
+  ]);
+  second.destroy(false);
+  expect(harness.graph.query.diagnostics).toEqual([]);
+  expect(harness.graph.query.get(NodeState)).toBe(third);
+});
+
+test("graph roots, nodes, and connectors cannot borrow ownership from another Engine", () => {
+  const first = createGraphHarness();
+  const second = createGraphHarness();
+  const foreignNode = new NodeState(second.engine, second.graph, {
+    id: "foreign",
+    initialGeometry: { x: 0, y: 0 },
+  });
+  foreignNode.hydrate();
+  expect(
+    () =>
+      new GraphController(first.engine, second.graph, {
+        adapter: { commit: (change) => change() },
+      }),
+  ).toThrow(/Engine/i);
+  expect(
+    () =>
+      new NodeState(first.engine, second.graph, {
+        id: "wrong-engine",
+        initialGeometry: { x: 0, y: 0 },
+      }),
+  ).toThrow(/Engine/i);
+  expect(
+    () =>
+      new ConnectorState(first.engine, foreignNode, {
+        id: "wrong-port",
+        name: "port",
+      }),
+  ).toThrow(/Engine/i);
+  expect(first.graph.query.all(NodeState)).toEqual([]);
+  expect(second.graph.query.all(NodeState)).toEqual([foreignNode]);
+  expect(first.engine.query.all(GraphController)).toEqual([first.graph]);
+  expect(second.engine.query.all(GraphController)).toEqual([second.graph]);
+  expect(first.engine.query.all(ConnectorState)).toEqual([]);
+  expect(second.engine.query.all(ConnectorState)).toEqual([]);
 });

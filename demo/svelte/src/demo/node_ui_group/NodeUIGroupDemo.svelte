@@ -1,9 +1,10 @@
 <script lang="ts">
+  import DemoGraph from "../node_ui_demo/DemoGraph.svelte";
   import { Engine } from "@snap-engine/core/svelte";
   import { Group, ResizeRegion } from "@snap-engine/snapline/svelte";
   import SimpleNode from "../node_ui_demo/SimpleNode.svelte";
 
-  // The framework hands the member NodeMirror to these callbacks; a consumer
+  // The framework hands the member NodeState to these callbacks; a consumer
   // hangs any visual cue off them. Here we tag the member's element so the e2e
   // (and the eye) can see which nodes belong to the group.
   function onMembershipChange(event: {
@@ -20,15 +21,15 @@
 </script>
 
 <Engine id="node-ui-group-canvas">
+<DemoGraph>
+
   <div id="node-ui-group">
     <div id="sl-background"></div>
-    <Group
+    <Group id="nodeuigroupdemo-0" initialGeometry={{ x: 60, y: 60, width: 520, height: 460 }}
       title="Group A"
-      x={60}
-      y={60}
-      width={520}
-      height={460}
-      {onMembershipChange}
+
+
+      groupCallbacks={{ onMembershipChange }}
     >
       <ResizeRegion handle="se" class="group-resize-region" />
     </Group>
@@ -36,6 +37,7 @@
     <SimpleNode title="Node C" x={100} y={300} />
     <SimpleNode title="Node B" x={640} y={120} />
   </div>
+</DemoGraph>
 </Engine>
 
 <style>

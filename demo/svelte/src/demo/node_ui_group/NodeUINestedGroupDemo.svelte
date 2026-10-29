@@ -1,7 +1,8 @@
 <script lang="ts">
+  import DemoGraph from "../node_ui_demo/DemoGraph.svelte";
   import { Engine } from "@snap-engine/core/svelte";
   import { Group } from "@snap-engine/snapline/svelte";
-  import { GroupNodeMirror } from "@snap-engine/snapline";
+  import { GroupState } from "@snap-engine/snapline";
   import SimpleNode from "../node_ui_demo/SimpleNode.svelte";
 
   function markMembership(
@@ -17,41 +18,38 @@
 </script>
 
 <Engine id="node-ui-nested-group-canvas">
+<DemoGraph>
+
   <div id="node-ui-nested-group">
     <div id="sl-background"></div>
-    <Group
+    <Group id="nodeuinestedgroupdemo-0" initialGeometry={{ x: 60, y: 60, width: 520, height: 400 }}
       title="Outer Group"
-      x={60}
-      y={60}
-      width={520}
-      height={400}
-      onMembershipChange={(event) => markMembership("data-outer-member", event)}
+
+
+      groupCallbacks={{ onMembershipChange: (event) => markMembership("data-outer-member", event) }}
     />
     <!-- Nested groups require full-bounds containment. -->
-    <Group
+    <Group id="nodeuinestedgroupdemo-1" initialGeometry={{ x: 240, y: 160, width: 300, height: 220 }}
       title="Inner Group"
-      x={240}
-      y={160}
-      width={300}
-      height={220}
-      onMembershipChange={(event) => markMembership("data-inner-member", event)}
+
+
+      groupCallbacks={{ onMembershipChange: (event) => markMembership("data-inner-member", event) }}
     />
     <SimpleNode title="Direct Node" x={100} y={120} />
     <SimpleNode title="Nested Node" x={400} y={250} />
     <SimpleNode title="Outside Node" x={850} y={120} />
-    <Group
+    <Group id="nodeuinestedgroupdemo-2" initialGeometry={{ x: 760, y: 500, width: 450, height: 300 }}
       title="Opt-out Group"
-      x={760}
-      y={500}
-      width={450}
-      height={300}
+
+
       canContain={({ node, centerContained }) =>
-        !(node instanceof GroupNodeMirror) && centerContained}
-      onMembershipChange={(event) => markMembership("data-optout-member", event)}
+        !(node instanceof GroupState) && centerContained}
+      groupCallbacks={{ onMembershipChange: (event) => markMembership("data-optout-member", event) }}
     />
-    <Group title="Rejected Group" x={780} y={560} width={180} height={180} />
+    <Group id="nodeuinestedgroupdemo-3" initialGeometry={{ x: 780, y: 560, width: 180, height: 180 }} title="Rejected Group"     />
     <SimpleNode title="Opt-in Node" x={1000} y={620} />
   </div>
+</DemoGraph>
 </Engine>
 
 <style>

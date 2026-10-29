@@ -1,8 +1,12 @@
 import { useEngineEnvironment } from "../../_support/engine";
 import { expect, test } from "bun:test";
 import { ZERO_EDGES, type ElementBox } from "@snap-engine/core/geometry";
-import { NodeMirror } from "@snap-engine/snapline";
-import { createEngineHarness, installObserverStubs } from "../_support/graph";
+import { ConnectorState, NodeState } from "@snap-engine/snapline";
+import {
+  graphFor,
+  createGraphHarness,
+  installObserverStubs,
+} from "../_support/graph";
 
 useEngineEnvironment();
 
@@ -27,7 +31,7 @@ function drain(global: any, stage: string): void {
 
 /** A node whose DOM reads report a size we control, standing in for whatever
  *  the browser last rendered. */
-class StubbedNode extends NodeMirror {
+class StubbedNode extends NodeState {
   measuredWidth = 0;
   measuredHeight = 0;
 
@@ -50,8 +54,11 @@ class StubbedNode extends NodeMirror {
 
 test("a size write paints the size its own tick authored, not a stale measurement", () => {
   const restoreObservers = installObserverStubs();
-  const { engine, global } = createEngineHarness();
-  const node = new StubbedNode(engine, null);
+  const { engine, global } = createGraphHarness();
+  const node = new StubbedNode(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: `node-${engine.createId()}`,
+  });
   const element = { style: {} as Record<string, string> };
   node.element = element as unknown as HTMLElement;
   node.hydrate();
@@ -66,7 +73,7 @@ test("a size write paints the size its own tick authored, not a stale measuremen
   // queues a READ_1 for the next frame.
   node.measuredWidth = 180;
   node.measuredHeight = 100;
-  node.remeasureDomGeometry();
+  node.scheduleGeometryUpdate();
 
   // Frame N+1, at IDLE: the gesture advances BOTH properties together — the
   // top edge moves up 20px and the box grows 20px, so the bottom edge is
@@ -89,8 +96,11 @@ test("a size write paints the size its own tick authored, not a stale measuremen
 
 test("outside a gesture, a measurement still reconciles the collision box", () => {
   const restoreObservers = installObserverStubs();
-  const { engine, global } = createEngineHarness();
-  const node = new StubbedNode(engine, null);
+  const { engine, global } = createGraphHarness();
+  const node = new StubbedNode(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: `node-${engine.createId()}`,
+  });
   const element = { style: {} as Record<string, string> };
   node.element = element as unknown as HTMLElement;
   node.hydrate();
@@ -99,7 +109,7 @@ test("outside a gesture, a measurement still reconciles the collision box", () =
   // The stylesheet refused the authored height and rendered 140 instead.
   node.measuredWidth = 180;
   node.measuredHeight = 140;
-  node.remeasureDomGeometry();
+  node.scheduleGeometryUpdate();
   drain(global, "READ_1");
 
   expect(node.hitBox.height).toBe(140);
@@ -110,7 +120,7 @@ test("outside a gesture, a measurement still reconciles the collision box", () =
 
 test("a scaled node's collision box keeps its unscaled local size", () => {
   const restoreObservers = installObserverStubs();
-  const { engine, global } = createEngineHarness();
+  const { engine, global } = createGraphHarness();
   // A real DOM read: core measures the rendered rect and computed style.
   const windowDescriptor = Object.getOwnPropertyDescriptor(
     globalThis,
@@ -122,7 +132,10 @@ test("a scaled node's collision box keeps its unscaled local size", () => {
       getComputedStyle: () => ({ transformOrigin: "0px 0px" }),
     },
   });
-  const node = new NodeMirror(engine, null);
+  const node = new NodeState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: `node-${engine.createId()}`,
+  });
   node.hydrate();
   // 180x100 in CSS, rendered at 2x by the node's own transform.
   const element = {
@@ -133,7 +146,7 @@ test("a scaled node's collision box keeps its unscaled local size", () => {
   node.hydrate();
   node.worldTransform = { x: 0, y: 0, scaleX: 2, scaleY: 2 };
 
-  node.remeasureDomGeometry();
+  node.scheduleGeometryUpdate();
   drain(global, "READ_1");
 
   // The collider scales with its node, so its local size must be unscaled.
@@ -148,3 +161,71 @@ test("a scaled node's collision box keeps its unscaled local size", () => {
   }
   restoreObservers();
 });
+
+for (const externalPort of [false, true]) {
+  for (const scale of [1, 2]) {
+    test(`connector measurement retains its local offset before a pending move (scale ${scale}, external ${externalPort})`, () => {
+      const { engine, global } = createGraphHarness();
+      const node = new NodeState(engine, graphFor(engine), {
+        initialGeometry: { x: 0, y: 0 },
+        id: `node-${engine.createId()}`,
+      });
+      const element = document.createElement("div");
+      const port = document.createElement("span");
+      engine.containerElement!.appendChild(element);
+      (externalPort ? engine.containerElement! : element).appendChild(port);
+      element.style.transform = `translate3d(100px, 100px, 0px) scale(${scale}, ${scale})`;
+      element.style.transformOrigin = "0px 0px";
+      element.getBoundingClientRect = () =>
+        new DOMRect(100, 100, 200 * scale, 100 * scale);
+      port.getBoundingClientRect = () =>
+        new DOMRect(
+          100 + 190 * scale,
+          100 + 50 * scale,
+          10 * scale,
+          10 * scale,
+        );
+      node.element = element;
+      node.worldTransform = { x: 100, y: 100, scaleX: scale, scaleY: scale };
+      node.hydrate();
+      const connector = new ConnectorState(engine, node, {
+        id: `port-${engine.createId()}`,
+        name: "out",
+      });
+      connector.bindElement(port);
+      connector.hydrate();
+      drain(global, "READ_1");
+      expect(connector.center).toEqual(
+        scale === 1 ? { x: 295, y: 155 } : { x: 490, y: 210 },
+      );
+
+      node.scheduleGeometryUpdate();
+      const pendingScale = scale === 1 ? 1 : 3;
+      node.worldTransform = {
+        x: 110,
+        y: 105,
+        scaleX: pendingScale,
+        scaleY: pendingScale,
+      };
+      drain(global, "READ_1");
+      expect(node.worldTransform).toMatchObject({
+        x: 110,
+        y: 105,
+        scaleX: pendingScale,
+        scaleY: pendingScale,
+      });
+      node.worldTransform = {
+        x: 180,
+        y: 140,
+        scaleX: pendingScale,
+        scaleY: pendingScale,
+      };
+      node.writeTransform();
+
+      expect(connector.center).toEqual(
+        scale === 1 ? { x: 375, y: 195 } : { x: 765, y: 305 },
+      );
+      node.destroy(false);
+    });
+  }
+}

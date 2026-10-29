@@ -1,31 +1,32 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { Engine } from "@snap-engine/core/svelte";
-  import { ControlledGraph, Select } from "@snap-engine/snapline/svelte";
-  import { applyLineChange, query } from "@snap-engine/snapline";
+  import { NodeGraph, Select } from "@snap-engine/snapline/svelte";
+  import { applyLineConnect, applyLineRemove, GraphController, NodeState, LineState } from "@snap-engine/snapline";
   import type {
-    LineChangeRequest,
-    LineMirror,
+    NodeGraphCallbacks,
     LineRecord,
   } from "@snap-engine/snapline";
   import type { Engine as CoreEngine } from "@snap-engine/core";
   import EdgeNode from "./EdgeNode.svelte";
   import LineLabel from "./LineLabel.svelte";
+  import AppLine from "./AppLine.svelte";
 
-  // The application-owned line document: the single source of truth.
-  // Connector ids are `${node}:${port}`; line ids are stable.
-  let lines = $state.raw<LineRecord[]>([]);
-  let graph: ControlledGraph;
+  // Application records own topology; keyed Line components declare their connections.
+  let lines = $state.raw<readonly LineRecord[]>([]);
   let engine = $state<CoreEngine | null>(null);
   // An overlay library discovers lines through the read-only query facade
-  // rather than holding records. Settled mirrors appear one reconciliation
+  // rather than holding records. Connected states appear one reconciliation
   // pass after the document changes, hence the microtask.
-  let lineMirrors = $state<LineMirror[]>([]);
+  let lineStates = $state<LineState[]>([]);
 
-  // Changes with no originating request (toolbar buttons, the test hook) have
-  // to be pushed; only a gesture's return value reaches SnapLine on its own.
-  function commit(next: LineRecord[]): void {
-    lines = next;
-    graph?.setCanonicalGraph({ lines: next });
+  // Application actions update their own records; mounted Lines declare them to SnapLine.
+  function commit(next: readonly LineRecord[]): void {
+    const graph = engine?.query.get(GraphController);
+    historyGrouping = true;
+    try { if (graph) graph.commit(() => { lines = next; }); else lines = next; }
+    finally { historyGrouping = false; }
+    checkpoint();
   }
   let connectIntents = $state(0);
   let disconnectIntents = $state(0);
@@ -33,51 +34,77 @@
   let rejectConnects = $state(false);
   let showNodeC = $state(true);
 
-  function label(record: { fromConnectorId: string; toConnectorId: string }) {
+  function label(record: { fromConnectorId: string; toConnectorId: string | null }) {
     const node = (connectorId: string) => connectorId.split(":")[0];
-    return `${node(record.fromConnectorId)}->${node(record.toConnectorId)}`;
+    return `${node(record.fromConnectorId)}->${node(record.toConnectorId ?? "?")}`;
   }
 
-  function describe(request: LineChangeRequest): string {
-    const byId = new Map(lines.map((record) => [record.id, record]));
-    const removed = request.remove
-      .map((id) => {
-        const record = byId.get(id);
-        return record ? label(record) : id;
-      })
-      .join(",");
-    const added = request.add.map(label).join(",");
-    const updated = request.update
-      .map((update) => {
-        const record = byId.get(update.id);
-        return record
-          ? label({ ...record, toConnectorId: update.toConnectorId })
-          : update.id;
-      })
-      .join(",");
-    switch (request.intent) {
-      case "connect":
-        return `connect:${added}`;
-      case "disconnect":
-        return `disconnect:${removed}`;
-      case "reconnect":
-        return `reconnect:${updated}`;
-      case "replace":
-        return `replace:-${removed}+${added || updated}`;
-    }
+  type Checkpoint = { document: { lines: readonly LineRecord[]; showNodeC: boolean }; geometry: import("@snap-engine/snapline").GraphGeometrySnapshot };
+  let historyEntries: Checkpoint[] = [];
+  let historyIndex = $state(-1);
+  let historyGrouping = false;
+
+  /** Records only completed application topology and engine geometry. */
+  function checkpoint(): void {
+    const graph = engine?.query.get(GraphController);
+    if (!graph || historyGrouping) return;
+    const document = structuredClone({ lines: lines.filter(line => line.toConnectorId !== null), showNodeC });
+    historyEntries = [...historyEntries.slice(0, historyIndex + 1), { document, geometry: graph.captureGeometry() }];
+    historyIndex = historyEntries.length - 1;
   }
 
-  function handleRequest(request: LineChangeRequest): readonly LineRecord[] {
-    intentLog = [...intentLog, describe(request)];
-    if (request.add.length > 0) connectIntents += 1;
-    if (request.intent === "disconnect") disconnectIntents += 1;
-    // Rejection is returning the document unchanged — explicit, and no longer
-    // spelled the same way as forgetting to return at all.
-    if (rejectConnects && request.add.length > 0) return lines;
-    // Accept the atomic proposal — adopting the proposed ids settles the
-    // staged lines in place.
-    return (lines = applyLineChange(lines, request));
+  /** Restores application records and queued geometry as one synchronous projection. */
+  function restoreHistory(delta: number): void {
+    const entry = historyEntries[historyIndex + delta];
+    const graph = engine?.query.get(GraphController);
+    if (!entry || !graph) return;
+    historyGrouping = true;
+    try {
+      graph.commit(() => {
+        lines = structuredClone(entry.document.lines);
+        showNodeC = entry.document.showNodeC;
+        graph.restoreGeometry(entry.geometry);
+      });
+      historyIndex += delta;
+    } finally { historyGrouping = false; }
   }
+
+  /** Includes component removal and its incident-line requests in one history action. */
+  function toggleNodeC(): void {
+    const graph = engine?.query.get(GraphController);
+    historyGrouping = true;
+    try { if (graph) graph.commit(() => { showNodeC = !showNodeC; }); else showNodeC = !showNodeC; }
+    finally { historyGrouping = false; }
+    checkpoint();
+  }
+
+  $effect(() => {
+    if (!engine) return;
+    return untrack(() => engine!.query.subscribe(GraphController, () => { if (historyIndex < 0) checkpoint(); }));
+  });
+
+  const callbacks: NodeGraphCallbacks = {
+    createLineId: () => crypto.randomUUID(),
+    onGeometryCommit: checkpoint,
+    canConnect: () => !rejectConnects,
+    onLineInsert: event => { lines = [...lines, { id: event.lineId, fromConnectorId: event.fromConnectorId, toConnectorId: null, payload: { kind: "execution" } }]; },
+    onLineConnect: event => {
+      const next = label(event.nextEndpoints);
+      const description = event.displacedLines.length
+        ? `replace:-${event.displacedLines.map(label).join(",")}+${next}`
+        : `${event.previousEndpoints ? "reconnect" : "connect"}:${next}`;
+      intentLog = [...intentLog, description];
+      if (!event.previousEndpoints) connectIntents++;
+      lines = applyLineConnect(lines, event);
+      checkpoint();
+    },
+    onLineRemove: event => {
+      const committed = event.lines.filter(line => line.toConnectorId !== null);
+      if (committed.length) { disconnectIntents++; intentLog = [...intentLog, `disconnect:${committed.map(label).join(",")}`]; }
+      lines = applyLineRemove(lines, event);
+      if (committed.length) checkpoint();
+    },
+  };
 
   function addDocLine(record: LineRecord): void {
     if (lines.some((existing) => existing.id === record.id)) return;
@@ -91,13 +118,28 @@
     ]);
   }
 
+  /** Replaces only presentation data, retaining each connection's identity. */
+  function setLineKind(kind: "execution" | "data"): void {
+    commit(lines.map((line) => ({ ...line, payload: { kind } })));
+  }
+
   $effect(() => {
     void lines;
     queueMicrotask(() => {
-      if (engine) lineMirrors = [...query(engine).lines()];
+      if (engine) lineStates = engine.query.all(LineState).filter(line => line.phase === "connected");
     });
   });
 
+  $effect(() => {
+    if (!engine) return;
+    const currentEngine = engine;
+    const target = window as unknown as { __snaplineTest?: unknown };
+    target.__snaplineTest = {
+      nodeRuntimeId: (element: Element) => currentEngine.query.all(NodeState).find(node => node.element === element)?.id,
+      lineRuntimeId: (id: string) => currentEngine.query.all(LineState).find(line => line.lineId === id)?.id,
+    };
+    return () => { delete target.__snaplineTest; };
+  });
   // Test hook: lets the e2e mutate the document mid-drag without a second
   // pointer interaction breaking the gesture.
   $effect(() => {
@@ -121,8 +163,11 @@
         id: "doc-a-c",
         fromConnectorId: "a:output",
         toConnectorId: "c:input",
+        payload: { kind: "execution" },
       })}
   >Add A→C</button>
+  <button onclick={() => setLineKind("execution")}>Execution lines</button>
+  <button onclick={() => setLineKind("data")}>Data lines</button>
   <button
     data-testid="remove-edge"
     onclick={() => commit(lines.slice(0, -1))}
@@ -136,8 +181,12 @@
   <button
     data-testid="show-node-c"
     aria-pressed={showNodeC}
-    onclick={() => (showNodeC = !showNodeC)}
+    onclick={toggleNodeC}
   >Node C: {showNodeC ? "on" : "off"}</button>
+  <button onclick={() => restoreHistory(-1)} disabled={historyIndex <= 0}>Undo</button>
+  <button onclick={() => restoreHistory(1)} disabled={historyIndex + 1 >= historyEntries.length}>Redo</button>
+  <button onclick={checkpoint}>Save checkpoint</button>
+  <output data-testid="history-position">{historyIndex}</output>
   <span data-testid="connect-intents">{connectIntents}</span>
   <span data-testid="disconnect-intents">{disconnectIntents}</span>
   <span data-testid="edge-count">{lines.length}</span>
@@ -145,13 +194,14 @@
 </div>
 
 <Engine bind:engine id="node-ui-edges-canvas">
+  <NodeGraph {callbacks}>
   <div id="node-ui-edges">
     <div id="sl-background"></div>
     <Select />
-    {#each lineMirrors as mirror (mirror.lineId)}
-      <LineLabel line={mirror} />
+    {#each lineStates as lineState (lineState.lineId)}
+      <LineLabel line={lineState} />
     {/each}
-    <ControlledGraph bind:this={graph} onLineChangeRequest={handleRequest}>
+    {#each lines as line (line.id)}<AppLine {line} />{/each}
     <EdgeNode nodeId="a" title="Node A" x={120} y={120} />
     <EdgeNode
       nodeId="b"
@@ -164,8 +214,9 @@
     {#if showNodeC}
       <EdgeNode nodeId="c" title="Node C" x={280} y={380} />
     {/if}
-    </ControlledGraph>
+
   </div>
+  </NodeGraph>
 </Engine>
 
 <style>

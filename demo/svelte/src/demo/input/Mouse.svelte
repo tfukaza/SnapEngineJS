@@ -15,7 +15,6 @@
     //     }
     // }
     // onMount(() => {
-    //     engine.input.subscribeGlobalCursorEvent("pointerMove", "100", updateMousePosition, engine);
     // });
 
 

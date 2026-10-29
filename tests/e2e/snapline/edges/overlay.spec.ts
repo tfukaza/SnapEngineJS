@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 // An overlay outside SnapLine keeps a marker glued to a line's midpoint using
-// onGeometryInvalidated + its own WRITE_3 task. The point of these tests is
+// subscribeGeometryUpdateRequests + its own WRITE_3 task. The point of these tests is
 // that it tracks *per frame*, not just once the gesture settles — a
 // settle-only assertion would pass even if the channel fired once at the end.
 

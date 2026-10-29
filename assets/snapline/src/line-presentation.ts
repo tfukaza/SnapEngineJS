@@ -1,9 +1,5 @@
 import type { ConnectorAnchor } from "./connector";
-import {
-  cloneAnchor,
-  type LineGeometrySnapshot,
-  type LineMirror,
-} from "./line";
+import { cloneAnchor, type LineGeometrySnapshot } from "./line";
 
 /** Optional persisted world-space anchors, valid only for these exact endpoints. */
 export interface SavedLineGeometry {
@@ -12,16 +8,6 @@ export interface SavedLineGeometry {
   toConnectorId: string;
   start: ConnectorAnchor;
   end: ConnectorAnchor;
-}
-
-/** Framework rendering data available before a browser mirror exists. */
-export interface LineRenderEntry {
-  id: string;
-  fromConnectorId: string;
-  toConnectorId: string | null;
-  payload?: unknown;
-  initialGeometry: LineGeometrySnapshot | null;
-  mirror: LineMirror | null;
 }
 
 /** Builds the stock curve in coordinates relative to its source anchor. */
@@ -49,9 +35,13 @@ export function savedLineSnapshot(
     y: saved.end.y - saved.start.y,
   };
   if (!Number.isFinite(delta.x) || !Number.isFinite(delta.y)) return null;
-  return {
-    start: cloneAnchor(saved.start),
-    end: cloneAnchor(saved.end),
-    delta,
-  };
+  const start = cloneAnchor(saved.start);
+  const end = cloneAnchor(saved.end);
+  if (start.normal) Object.freeze(start.normal);
+  if (end.normal) Object.freeze(end.normal);
+  return Object.freeze({
+    start: Object.freeze(start),
+    end: Object.freeze(end),
+    delta: Object.freeze(delta),
+  });
 }

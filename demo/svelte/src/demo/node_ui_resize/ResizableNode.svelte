@@ -7,11 +7,11 @@
     let nodeComponent: any = $state(null);
 </script>
 
-<Node
+<Node id={id} initialGeometry={{ x: x, y: y }}
     bind:this={nodeComponent}
     className="rnode"
-    {x}
-    {y}
+
+
     minWidth={140}
     minHeight={90}
 >

@@ -1,10 +1,12 @@
 <script lang="ts">
   import { Engine } from "@snap-engine/core/svelte";
 import { Camera } from "@snap-engine/snapzap/svelte";
-  import type { CameraControl } from "@snap-engine/snapzap";
+  import { CameraControl } from "@snap-engine/snapzap";
 
   let browserScrollEnabled = $state(false);
-  let cameraControl: CameraControl | null = $state(null);
+  let engine = $state<import("@snap-engine/core").Engine | null>(null);
+  let cameraControl = $state.raw<CameraControl | null>(null);
+  $effect(() => { if (!engine) return; return engine.query.subscribe(CameraControl, () => { cameraControl = engine?.query.get(CameraControl) ?? null; }); });
   let cameraInitialized = false;
 
   function initializeCamera() {
@@ -37,7 +39,7 @@ import { Camera } from "@snap-engine/snapzap/svelte";
   });
 </script>
 
-<Engine id="camera-control-demo-canvas" data-testid="camera-engine">
+<Engine bind:engine id="camera-control-demo-canvas" data-testid="camera-engine">
   <div class:scroll-enabled={browserScrollEnabled} class="camera-control-demo">
     <div
       class="camera-toolbar"
@@ -49,7 +51,7 @@ import { Camera } from "@snap-engine/snapzap/svelte";
       </label>
     </div>
 
-    <Camera bind:cameraControl>
+    <Camera >
       <div class="camera-world">
         <div class="origin-axis x"></div>
         <div class="origin-axis y"></div>

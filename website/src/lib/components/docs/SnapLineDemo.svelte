@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { Line } from "@snap-engine/snapline/svelte";
+  import { applyLineRemove, type NodeGraphCallbacks } from "@snap-engine/snapline";
   import { Engine } from "@snap-engine/core/svelte";
   import {
     pointerPositionFromScreen,
     type Engine as CoreEngine,
   } from "@snap-engine/core";
-  import { PlacementController, RESIZE_HANDLES, applyLineChange } from "@snap-engine/snapline";
+  import { PlacementController, RESIZE_HANDLES, applyLineConnect } from "@snap-engine/snapline";
   import {
     Connector,
     Group,
@@ -13,7 +15,7 @@
     ResizeRegion,
     Select,
   } from "@snap-engine/snapline/svelte";
-  import { ControlledGraph } from "@snap-engine/snapline/svelte";
+  import { NodeGraph } from "@snap-engine/snapline/svelte";
   import type { LineRecord } from "@snap-engine/snapline";
   import ClientDemoFrame from "$lib/components/ClientDemoFrame.svelte";
 
@@ -27,14 +29,11 @@
   let engine = $state<CoreEngine | null>(null);
   // Topology is always controlled: the demo owns its line document and
   // accepts every atomic proposal.
-  let lines = $state.raw<LineRecord[]>([]);
-  let placement = $state<PlacementController<string> | null>(null);
+  let lines = $state.raw<readonly LineRecord[]>([]);
   let placedNodes = $state<Array<{ id: number; x: number; y: number }>>([]);
   let nextPlacedId = 1;
 
-  $effect(() => {
-    if (!engine || placement) return;
-    placement = new PlacementController<string>({
+  const placementConfig: import("@snap-engine/snapline").PlacementConfig<string> = {
       screenToWorld(screen) {
         if (!engine?.camera) return null;
         return pointerPositionFromScreen(engine.camera, screen.x, screen.y);
@@ -61,14 +60,20 @@
           ];
         },
       },
-    });
-  });
+  };
 
   function beginPlacement(event: MouseEvent): void {
-    placement?.begin("Node", { width: 108, height: 54 }, {
+    engine?.query.get(PlacementController<string>)?.begin("Node", { width: 108, height: 54 }, {
       screen: { x: event.clientX, y: event.clientY },
     });
   }
+
+  const graphCallbacks: NodeGraphCallbacks = {
+    createLineId: () => crypto.randomUUID(),
+    onLineInsert: event => { lines = [...lines, { id: event.lineId, fromConnectorId: event.fromConnectorId, toConnectorId: null }]; },
+    onLineConnect: event => { lines = applyLineConnect(lines, event); },
+    onLineRemove: event => { lines = applyLineRemove(lines, event); },
+  };
 </script>
 
 {#snippet resizeRegions()}
@@ -86,57 +91,58 @@
         </button>
       {/if}
       <Engine bind:engine id={`snapline-doc-${mode}`} className="demo-engine">
+<NodeGraph callbacks={graphCallbacks}>
+
         <div class="grid" data-demo-background aria-hidden="true">
           {#each plusGridCells as cell (cell)}
             <span>+</span>
           {/each}
         </div>
         {#if mode === "connections"}
-          <ControlledGraph
-            onLineChangeRequest={(request) => (lines = applyLineChange(lines, request))}
-          >
-          <Node className="doc-node card shallow" x={55} y={80}>
+
+{#each lines as line (line.id)}<Line {...line} />{/each}
+
+          <Node id="snaplinedemo-0" initialGeometry={{ x: 55, y: 80 }} className="doc-node card shallow"  >
             <strong>Source</strong>
             <span>Drag the port</span>
             <div class="port right"><Connector id="source:value" name="value" rules={{ maxIncoming: 0 }} /></div>
           </Node>
-          <Node className="doc-node card shallow" x={310} y={155}>
+          <Node id="snaplinedemo-1" initialGeometry={{ x: 310, y: 155 }} className="doc-node card shallow"  >
             <strong>Result</strong>
             <span>Drop it here</span>
             <div class="port left">
               <Connector id="result:value" name="value" rules={{ maxOutgoing: 0, maxIncoming: 1, onFull: "replace-oldest" }} />
             </div>
           </Node>
-          </ControlledGraph>
+
         {:else if mode === "selection"}
           <!-- minWidth/minHeight must match .doc-node.compact's CSS floor: the
                engine clamps against these, and a smaller clamp would let it
                author sizes the stylesheet refuses to render, drifting the
                anchored edge on a north or west resize. -->
           <Select className="doc-selection" />
-          <Node className="doc-node compact card shallow" x={65} y={70} minWidth={108} minHeight={54}><strong>One</strong>{@render resizeRegions()}</Node>
-          <Node className="doc-node compact card shallow" x={245} y={105} minWidth={108} minHeight={54}><strong>Two</strong>{@render resizeRegions()}</Node>
-          <Node className="doc-node compact card shallow" x={155} y={210} minWidth={108} minHeight={54}><strong>Three</strong>{@render resizeRegions()}</Node>
+          <Node id="snaplinedemo-2" initialGeometry={{ x: 65, y: 70 }} className="doc-node compact card shallow"   minWidth={108} minHeight={54}><strong>One</strong>{@render resizeRegions()}</Node>
+          <Node id="snaplinedemo-3" initialGeometry={{ x: 245, y: 105 }} className="doc-node compact card shallow"   minWidth={108} minHeight={54}><strong>Two</strong>{@render resizeRegions()}</Node>
+          <Node id="snaplinedemo-4" initialGeometry={{ x: 155, y: 210 }} className="doc-node compact card shallow"   minWidth={108} minHeight={54}><strong>Three</strong>{@render resizeRegions()}</Node>
         {:else if mode === "groups"}
-          <Group className="doc-group outer" x={28} y={35} width={430} height={245} title="Outer group" />
-          <Group className="doc-group inner" x={90} y={95} width={235} height={130} title="Nested group" />
-          <Node className="doc-node compact card shallow" x={130} y={145}><strong>Nested</strong></Node>
-          <Node className="doc-node compact card shallow" x={350} y={150}><strong>Direct</strong></Node>
+          <Group id="snaplinedemo-5" initialGeometry={{ x: 28, y: 35, width: 430, height: 245 }} className="doc-group outer"     title="Outer group" />
+          <Group id="snaplinedemo-6" initialGeometry={{ x: 90, y: 95, width: 235, height: 130 }} className="doc-group inner"     title="Nested group" />
+          <Node id="snaplinedemo-7" initialGeometry={{ x: 130, y: 145 }} className="doc-node compact card shallow"  ><strong>Nested</strong></Node>
+          <Node id="snaplinedemo-8" initialGeometry={{ x: 350, y: 150 }} className="doc-node compact card shallow"  ><strong>Direct</strong></Node>
         {:else if mode === "placement"}
-          {#if placement}
-            <Placement controller={placement} cancelOnOutside={false}>
+            <Placement config={placementConfig} cancelOnOutside={false}>
               {#snippet preview(snapshot)}
                 <div class="placement-preview card shallow">Node</div>
               {/snippet}
             </Placement>
-          {/if}
           {#each placedNodes as placed (placed.id)}
-            <Node className="doc-node compact card shallow" x={placed.x} y={placed.y}>
+            <Node id="snaplinedemo-9" initialGeometry={{ x: placed.x, y: placed.y }} className="doc-node compact card shallow"  >
               <strong>Node {placed.id}</strong>
             </Node>
           {/each}
         {/if}
-      </Engine>
+      </NodeGraph>
+</Engine>
       <p class="hint">
         {mode === "connections"
           ? "Drag the source port to the input port."
@@ -289,7 +295,9 @@
     width: 18px;
     height: 18px;
     border: 3px solid var(--color-background);
+    border-radius: 999px;
     background: var(--color-primary);
+    cursor: crosshair;
     box-shadow:
       2px 2px 3px -1px rgb(31 30 41 / 28%),
       1px 1px 1px rgb(255 255 255 / 38%) inset;
@@ -301,9 +309,16 @@
   }
 
   .snapline-demo :global([data-snapline-type="connector-line"] path) {
+    fill: none;
     stroke: var(--color-primary);
     stroke-width: 3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
     filter: drop-shadow(1px 2px 1.5px rgb(31 30 41 / 18%));
+  }
+
+  .snapline-demo :global([data-snapline-type="connector-line"]) {
+    z-index: 1000;
   }
 
   .snapline-demo :global([data-snapline-type="connector-line"] marker polygon) {
@@ -323,6 +338,7 @@
   }
 
   :global(.doc-group [data-snapline-part="group-header"]) {
+    cursor: grab;
     display: flex;
     width: 100%;
     min-height: 30px;

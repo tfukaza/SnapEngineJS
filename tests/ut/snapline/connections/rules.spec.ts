@@ -2,18 +2,18 @@ import { useEngineEnvironment } from "../../_support/engine";
 import { expect, test } from "bun:test";
 import { CircleCollider, CollisionEngine } from "@snap-engine/core/collision";
 import {
-  ConnectorMirror,
-  getGraphRegistry,
-  LineMirror,
-  NodeMirror,
+  ConnectorState,
+  LineState,
+  NodeState,
   PlacementController,
   type ConnectorSurfaceStrategy,
 } from "@snap-engine/snapline";
 
 import {
+  graphFor,
   armGesture,
-  createControlledHarness,
-  createEngineHarness,
+  findConnectedLine,
+  createGraphHarness,
   installObserverStubs,
   startGestureDrag,
 } from "../_support/graph";
@@ -21,16 +21,22 @@ import {
 useEngineEnvironment();
 
 test("line geometry writers are imperative, replaceable, and separate from state", () => {
-  const { engine } = createEngineHarness();
-  const sourceNode = new NodeMirror(engine, null);
+  const { engine } = createGraphHarness();
+  const sourceNode = new NodeState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: `node-${engine.createId()}`,
+  });
   sourceNode.hydrate();
-  const source = new ConnectorMirror(engine, sourceNode, {
+  const source = new ConnectorState(engine, sourceNode, {
+    id: `port-${engine.createId()}`,
     name: "source",
     rules: { maxIncoming: 0 },
   });
   source.hydrate();
   sourceNode.addConnectorObject(source);
-  const line = new LineMirror(engine, source);
+  const line = new LineState(engine, source, {
+    id: `line-${engine.createId()}`,
+  });
   line.hydrate();
   const firstWrites: number[] = [];
   const secondWrites: number[] = [];
@@ -42,7 +48,7 @@ test("line geometry writers are imperative, replaceable, and separate from state
   const unbindSecond = line.bindGeometryWriter((geometry) => {
     secondWrites.push(geometry.delta.x);
   });
-  const unsubscribeState = line.onStateChange((state) => {
+  const unsubscribeState = line.subscribeSnapshot((state) => {
     states.push(state.phase);
   });
 
@@ -70,7 +76,8 @@ test("line geometry writers are imperative, replaceable, and separate from state
 });
 
 test("placement geometry writes do not require framework state updates", () => {
-  const controller = new PlacementController<{ id: string }>({
+  const { engine } = createGraphHarness();
+  const controller = new PlacementController<{ id: string }>(graphFor(engine), {
     screenToWorld: ({ x, y }) => ({ x: x + 10, y: y + 20 }),
   });
   const firstWrites: Array<{ visible: boolean; x: number | null }> = [];
@@ -89,7 +96,7 @@ test("placement geometry writes do not require framework state updates", () => {
       x: geometry.position?.x ?? null,
     });
   });
-  const unsubscribeState = controller.onStateChange((snapshot) => {
+  const unsubscribeState = controller.subscribeSnapshot((snapshot) => {
     states.push(snapshot.active);
   });
 
@@ -111,8 +118,11 @@ test("placement geometry writes do not require framework state updates", () => {
 
 test("framework cleanup detaches elements without removing owned DOM", () => {
   const restoreObservers = installObserverStubs();
-  const { engine } = createEngineHarness();
-  const node = new NodeMirror(engine, null);
+  const { engine } = createGraphHarness();
+  const node = new NodeState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: `node-${engine.createId()}`,
+  });
   node.hydrate();
   let firstRemovals = 0;
   let secondRemovals = 0;
@@ -146,12 +156,21 @@ test("framework cleanup detaches elements without removing owned DOM", () => {
 });
 
 test("destroying an older same-name connector preserves its replacement", () => {
-  const { engine } = createEngineHarness();
-  const node = new NodeMirror(engine, null);
+  const { engine } = createGraphHarness();
+  const node = new NodeState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: `node-${engine.createId()}`,
+  });
   node.hydrate();
-  const first = new ConnectorMirror(engine, node, { name: "shared" });
+  const first = new ConnectorState(engine, node, {
+    id: `port-${engine.createId()}`,
+    name: "shared",
+  });
   first.hydrate();
-  const replacement = new ConnectorMirror(engine, node, { name: "shared" });
+  const replacement = new ConnectorState(engine, node, {
+    id: `port-${engine.createId()}`,
+    name: "shared",
+  });
   replacement.hydrate();
 
   node.addConnectorObject(first);
@@ -168,18 +187,24 @@ test("destroying an older same-name connector preserves its replacement", () => 
 });
 
 test("connector config updates stay live without replacing topology", () => {
-  const { engine, handle } = createControlledHarness();
-  const sourceNode = new NodeMirror(engine, null);
+  const { engine, graph, declare } = createGraphHarness();
+  const sourceNode = new NodeState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: `node-${engine.createId()}`,
+  });
   sourceNode.hydrate();
-  const targetNode = new NodeMirror(engine, null);
+  const targetNode = new NodeState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: `node-${engine.createId()}`,
+  });
   targetNode.hydrate();
-  const source = new ConnectorMirror(engine, sourceNode, {
+  const source = new ConnectorState(engine, sourceNode, {
     id: "cfg-out",
     name: "source",
     rules: { maxIncoming: 0 },
   });
   source.hydrate();
-  const target = new ConnectorMirror(engine, targetNode, {
+  const target = new ConnectorState(engine, targetNode, {
     id: "cfg-in",
     name: "target",
     rules: { maxOutgoing: 0, maxIncoming: "unlimited" },
@@ -188,13 +213,16 @@ test("connector config updates stay live without replacing topology", () => {
   sourceNode.addConnectorObject(source);
   targetNode.addConnectorObject(target);
 
-  handle.setCanonicalGraph({
-    lines: [
-      { id: "cfg-line", fromConnectorId: "cfg-out", toConnectorId: "cfg-in" },
-    ],
+  graph.commit(() => {
+    for (const record of {
+      lines: [
+        { id: "cfg-line", fromConnectorId: "cfg-out", toConnectorId: "cfg-in" },
+      ],
+    }.lines)
+      declare(record);
   });
-  handle.flush();
-  const existingLine = getGraphRegistry(engine).line("cfg-line")!;
+
+  const existingLine = findConnectedLine(engine, "cfg-line")!;
   expect(source.outgoingLines).toEqual([existingLine]);
 
   const strategy: ConnectorSurfaceStrategy = {
@@ -275,18 +303,24 @@ test("connector config updates stay live without replacing topology", () => {
 
 test("visible port binding can toggle while preserving connector lines", () => {
   const restoreObservers = installObserverStubs();
-  const { engine, handle } = createControlledHarness();
-  const sourceNode = new NodeMirror(engine, null);
+  const { engine, graph, declare } = createGraphHarness();
+  const sourceNode = new NodeState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: `node-${engine.createId()}`,
+  });
   sourceNode.hydrate();
-  const targetNode = new NodeMirror(engine, null);
+  const targetNode = new NodeState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: `node-${engine.createId()}`,
+  });
   targetNode.hydrate();
-  const source = new ConnectorMirror(engine, sourceNode, {
+  const source = new ConnectorState(engine, sourceNode, {
     id: "bind-out",
     name: "source",
     rules: { maxIncoming: 0 },
   });
   source.hydrate();
-  const target = new ConnectorMirror(engine, targetNode, {
+  const target = new ConnectorState(engine, targetNode, {
     id: "bind-in",
     name: "target",
     rules: { maxOutgoing: 0 },
@@ -294,16 +328,19 @@ test("visible port binding can toggle while preserving connector lines", () => {
   target.hydrate();
   sourceNode.addConnectorObject(source);
   targetNode.addConnectorObject(target);
-  handle.setCanonicalGraph({
-    lines: [
-      {
-        id: "bind-line",
-        fromConnectorId: "bind-out",
-        toConnectorId: "bind-in",
-      },
-    ],
+  graph.commit(() => {
+    for (const record of {
+      lines: [
+        {
+          id: "bind-line",
+          fromConnectorId: "bind-out",
+          toConnectorId: "bind-in",
+        },
+      ],
+    }.lines)
+      declare(record);
   });
-  handle.flush();
+
   const line = source.outgoingLines[0];
   expect(line.target).toBe(target);
   const firstElement = document.createElement("div");
@@ -337,18 +374,26 @@ test("visible port binding can toggle while preserving connector lines", () => {
 });
 
 test("target discovery is narrowed by the collision point query", () => {
-  const { engine } = createEngineHarness();
+  const { engine } = createGraphHarness();
   engine.collisionEngine = new CollisionEngine();
-  const sourceNode = new NodeMirror(engine, null);
+  const sourceNode = new NodeState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: `node-${engine.createId()}`,
+  });
   sourceNode.hydrate();
-  const targetNode = new NodeMirror(engine, null);
+  const targetNode = new NodeState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: `node-${engine.createId()}`,
+  });
   targetNode.hydrate();
-  const source = new ConnectorMirror(engine, sourceNode, {
+  const source = new ConnectorState(engine, sourceNode, {
+    id: `port-${engine.createId()}`,
     name: "source",
     rules: { maxIncoming: 0 },
   });
   source.hydrate();
-  const target = new ConnectorMirror(engine, targetNode, {
+  const target = new ConnectorState(engine, targetNode, {
+    id: `port-${engine.createId()}`,
     name: "target",
     rules: { maxOutgoing: 0 },
     surfaceStrategies: [
@@ -375,17 +420,25 @@ test("target discovery is narrowed by the collision point query", () => {
 
 test("targetHitTest replaces the ordinary center fallback", () => {
   const restoreObservers = installObserverStubs();
-  const { engine } = createEngineHarness();
-  const sourceNode = new NodeMirror(engine, null);
+  const { engine } = createGraphHarness();
+  const sourceNode = new NodeState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: `node-${engine.createId()}`,
+  });
   sourceNode.hydrate();
-  const targetNode = new NodeMirror(engine, null);
+  const targetNode = new NodeState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: `node-${engine.createId()}`,
+  });
   targetNode.hydrate();
-  const source = new ConnectorMirror(engine, sourceNode, {
+  const source = new ConnectorState(engine, sourceNode, {
+    id: `port-${engine.createId()}`,
     name: "source",
     rules: { maxIncoming: 0 },
   });
   source.hydrate();
-  const target = new ConnectorMirror(engine, targetNode, {
+  const target = new ConnectorState(engine, targetNode, {
+    id: `port-${engine.createId()}`,
     name: "target",
     rules: { maxOutgoing: 0 },
     surfaceStrategies: [{ targetHitTest: () => null }],
@@ -408,18 +461,24 @@ test("targetHitTest replaces the ordinary center fallback", () => {
 });
 
 test("a pre-threshold reconnect release disarms the delegated source", () => {
-  const { engine, handle } = createControlledHarness();
-  const sourceNode = new NodeMirror(engine, null);
+  const { engine, graph, declare } = createGraphHarness();
+  const sourceNode = new NodeState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: `node-${engine.createId()}`,
+  });
   sourceNode.hydrate();
-  const targetNode = new NodeMirror(engine, null);
+  const targetNode = new NodeState(engine, graphFor(engine), {
+    initialGeometry: { x: 0, y: 0 },
+    id: `node-${engine.createId()}`,
+  });
   targetNode.hydrate();
-  const source = new ConnectorMirror(engine, sourceNode, {
+  const source = new ConnectorState(engine, sourceNode, {
     id: "reconnect-source",
     name: "source",
     rules: { maxIncoming: 0 },
   });
   source.hydrate();
-  const target = new ConnectorMirror(engine, targetNode, {
+  const target = new ConnectorState(engine, targetNode, {
     id: "reconnect-target",
     name: "target",
     rules: { maxOutgoing: 0 },
@@ -427,16 +486,18 @@ test("a pre-threshold reconnect release disarms the delegated source", () => {
   target.hydrate();
   sourceNode.addConnectorObject(source);
   targetNode.addConnectorObject(target);
-  handle.setCanonicalGraph({
-    lines: [
-      {
-        id: "existing",
-        fromConnectorId: source.connectorId,
-        toConnectorId: target.connectorId,
-      },
-    ],
+  graph.commit(() => {
+    for (const record of {
+      lines: [
+        {
+          id: "existing",
+          fromConnectorId: source.connectorId,
+          toConnectorId: target.connectorId,
+        },
+      ],
+    }.lines)
+      declare(record);
   });
-  handle.flush();
 
   const clickEvent = { button: 0, buttons: 0, pointerId: 4 } as PointerEvent;
   target.armSurfaceGesture(

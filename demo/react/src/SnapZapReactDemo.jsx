@@ -1,10 +1,12 @@
 import { StrictMode, useEffect, useRef, useState } from "react";
 import { Engine, useSnapEngine } from "@snap-engine/core/react";
-import { Background, Camera, useCameraControl } from "@snap-engine/snapzap/react";
+import { Background, Camera } from "@snap-engine/snapzap/react";
+import { CameraControl, Background as BackgroundObject } from "@snap-engine/snapzap";
 
 function ContextStatus() {
   const engine = useSnapEngine();
-  const cameraControl = useCameraControl();
+  const [cameraControl, setCameraControl] = useState(null);
+  useEffect(() => engine.query.subscribe(CameraControl, () => setCameraControl(engine.query.get(CameraControl))), [engine]);
 
   return (
     <output
@@ -17,7 +19,7 @@ function ContextStatus() {
   );
 }
 
-function MountedScene({ debug, onBackground, onCamera, onEngine }) {
+function MountedScene({ debug, onEngine }) {
   const tiles = Array.from({ length: 36 }, (_, index) => {
     const column = index % 6;
     const row = Math.floor(index / 6);
@@ -37,8 +39,8 @@ function MountedScene({ debug, onBackground, onCamera, onEngine }) {
       data-testid="camera-engine"
       style={{ width: "100%" }}
     >
-      <Camera ref={onCamera} className="snapzap-react-camera">
-        <Background ref={onBackground} />
+      <Camera className="snapzap-react-camera">
+        <Background />
         <ContextStatus />
         <div className="snapzap-react-world">
           {tiles.map((tile) => (
@@ -63,6 +65,13 @@ export default function SnapZapReactDemo() {
   const [debug, setDebug] = useState(false);
   const [engine, setEngine] = useState(null);
   const [mounted, setMounted] = useState(true);
+
+  useEffect(() => {
+    if (!engine) { setCameraControl(null); setBackground(null); return; }
+    const stopCamera = engine.query.subscribe(CameraControl, () => setCameraControl(engine.query.get(CameraControl)));
+    const stopBackground = engine.query.subscribe(BackgroundObject, () => setBackground(engine.query.get(BackgroundObject)));
+    return () => { stopCamera(); stopBackground(); };
+  }, [engine]);
 
   useEffect(() => {
     if (!cameraControl || initializedCameras.current.has(cameraControl)) {
@@ -91,20 +100,18 @@ export default function SnapZapReactDemo() {
           Debug
         </button>
         <output
-          data-testid="snapzap-ref-status"
-          data-background-ref={String(Boolean(background))}
-          data-camera-ref={String(Boolean(cameraControl))}
-          data-engine-ref={String(Boolean(engine))}
+          data-testid="snapzap-query-status"
+          data-background-ready={String(Boolean(background))}
+          data-camera-ready={String(Boolean(cameraControl))}
+          data-engine-ready={String(Boolean(engine))}
         >
-          refs
+          query
         </output>
       </div>
       {mounted ? (
         <StrictMode>
           <MountedScene
             debug={debug}
-            onBackground={setBackground}
-            onCamera={setCameraControl}
             onEngine={setEngine}
           />
         </StrictMode>

@@ -1,86 +1,66 @@
 import { expect, test } from "bun:test";
 import { CollisionEngine } from "@snap-engine/core/collision";
-import {
-  NodeMirror,
-  ConnectorMirror,
-  LineMirror,
-  query,
-  attachControlledGraph,
-} from "@snap-engine/snapline";
-import { createEngineEnvironment } from "../../_support/engine";
+import { LineState, NodeState } from "@snap-engine/snapline";
+import { createGraphHarness, mountConnectedPair } from "../_support/graph";
+import { useEngineEnvironment } from "../../_support/engine";
 
-test("connected lines retain identity and settled query membership across rehydration", () => {
-  const environment = createEngineEnvironment();
-  const engine = environment.createEngine();
-  const first = new NodeMirror(engine, null, { id: "first" });
-  const second = new NodeMirror(engine, null, { id: "second" });
-  first.hydrate();
-  second.hydrate();
-  const source = new ConnectorMirror(engine, first, { id: "out", name: "out" });
-  const target = new ConnectorMirror(engine, second, { id: "in", name: "in" });
-  source.hydrate();
-  target.hydrate();
-  const graph = attachControlledGraph(engine, {
-    onLineChangeRequest: () => [],
+useEngineEnvironment();
+
+test("declared connections retain identity across line and same-commit endpoint reactivation", () => {
+  const harness = createGraphHarness();
+  const { source, target } = mountConnectedPair(harness.engine);
+  const binding = harness.declare({
+    id: "saved",
+    fromConnectorId: "out-1",
+    toConnectorId: "in-1",
   });
-  try {
-    graph.setCanonicalGraph({
-      lines: [{ id: "saved", fromConnectorId: "out", toConnectorId: "in" }],
-    });
-    graph.flush();
-    const line = query(engine).line("saved")!;
-    expect(line).not.toBeNull();
-    line.dehydrate();
-    expect(query(engine).line("saved")).toBeNull();
-    line.hydrate();
-    expect(query(engine).line("saved")).toBe(line);
+  const line = binding.state!;
+  line.dehydrate();
+  expect(
+    harness.engine.query.get(line.constructor as typeof LineState, line.id),
+  ).toBeNull();
+  line.hydrate();
+  expect(binding.state).toBe(line);
+  harness.graph.commit(() => {
     source.dehydrate();
     source.hydrate();
-    expect(query(engine).line("saved")).toBe(line);
-    expect(line.target).toBe(target);
-    const staged = new LineMirror(engine, source, { id: "pending" });
-    staged.hydrate();
-    staged.stageTarget(target, null, null);
-    staged.dehydrate();
-    staged.hydrate();
-    expect(query(engine).line("pending")).toBeNull();
-    expect(staged.phase).toBe("staged");
-    staged.destroy(false);
-  } finally {
-    graph.dispose();
-    environment.cleanup();
-  }
+  });
+  expect(binding.state).toBe(line);
+  expect(line.target).toBe(target);
+  expect(harness.graph.connectedLines).toEqual([line]);
+  expect(harness.removals).toEqual([]);
 });
 
-test("failed asset activation rolls back acquired resources before a replacement uses its domain ID", () => {
-  const environment = createEngineEnvironment();
-  const engine = environment.createEngine();
+test("failed node activation rolls back resources before a replacement uses its domain ID", () => {
+  const { engine, graph } = createGraphHarness();
   engine.setCollisionEngine(new CollisionEngine());
-  class FailingNode extends NodeMirror {
-    /** Fails after the real node has acquired its collider, gestures, and registry entry. */
+  class FailingNode extends NodeState {
+    /** Exercises rollback after the real implementation acquired its resources. */
     protected override hydrateResources(): void {
       super.hydrateResources();
       throw new Error("activation failed");
     }
   }
-  const failed = new FailingNode(engine, null, { id: "same" });
+  const failed = new FailingNode(engine, graph, {
+    initialGeometry: { x: 0, y: 0 },
+    id: "same",
+  });
   failed.setSizeState(100, 80);
-  try {
-    expect(() => failed.hydrate()).toThrow("activation failed");
-    expect(failed.hydrated).toBe(false);
-    expect(query(engine).node("same")).toBeNull();
-    expect(engine.query.get(NodeMirror, failed.id)).toBeNull();
-    expect(engine.collisionEngine!.queryPoint({ x: 20, y: 20 })).toEqual([]);
-    const replacement = new NodeMirror(engine, null, { id: "same" });
-    replacement.setSizeState(100, 80);
-    replacement.hydrate();
-    expect(engine.collisionEngine!.queryPoint({ x: 20, y: 20 })).toEqual([
-      replacement.hitBox,
-    ]);
-    expect(query(engine).node("same")).toBe(replacement);
-    expect(query(engine).diagnostics()).toEqual([]);
-  } finally {
-    failed.destroy(false);
-    environment.cleanup();
-  }
+  expect(() => failed.hydrate()).toThrow("activation failed");
+  expect(failed.hydrated).toBe(false);
+  expect(graph.query.all(NodeState)).toEqual([]);
+  expect(engine.query.get(NodeState, failed.id)).toBeNull();
+  expect(engine.collisionEngine!.queryPoint({ x: 20, y: 20 })).toEqual([]);
+  const replacement = new NodeState(engine, graph, {
+    initialGeometry: { x: 0, y: 0 },
+    id: "same",
+  });
+  replacement.setSizeState(100, 80);
+  replacement.hydrate();
+  expect(engine.collisionEngine!.queryPoint({ x: 20, y: 20 })).toEqual([
+    replacement.hitBox,
+  ]);
+  expect(graph.query.get(NodeState)).toBe(replacement);
+  expect(graph.diagnostics).toEqual([]);
+  failed.destroy(false);
 });

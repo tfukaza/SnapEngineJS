@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { useNodeGraph } from "./graph-context";
+  const graph = useNodeGraph();
   import { untrack } from "svelte";
 
   import { mountObject } from "@snap-engine/core/internal";
@@ -22,7 +24,7 @@
   let unbindGeometry: (() => void) | null = null;
 
   const select = untrack(
-    () => new RectSelectController(engine, null, { callbacks }),
+    () => new RectSelectController(engine, graph, { callbacks }),
   );
   const runtimeParent = getRuntimeParent();
   let releaseBinding: (() => void) | undefined;
@@ -58,10 +60,6 @@
     return () => releaseBinding?.();
   });
 
-  /** Returns the selection controller owned by this binding. */
-  export function getSelectObject() {
-    return select;
-  }
 </script>
 
 <div
@@ -84,6 +82,5 @@
     height: 0;
     transform-origin: top left;
     pointer-events: none;
-    background-color: rgba(0, 0, 0, 0.103);
   }
 </style>

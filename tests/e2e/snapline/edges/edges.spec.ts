@@ -1,5 +1,12 @@
+import { verifyHistoryRestoration, verifyIncompleteHistory } from "./history";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { waitForAnimations } from "../../shared/frames";
+import {
+  verifyKeyedGraphIdentity,
+  verifyLinePresentation,
+  verifyLinePreview,
+  verifyReconnectedLineMovement,
+} from "./line-rendering";
 
 const LINE = "[data-snapline-type='connector-line']";
 
@@ -43,6 +50,24 @@ async function counts(page: Page) {
 test.beforeEach(async ({ page }) => {
   await page.goto("/snapline-edges");
   await expect(connectorOf(page, "Node A", "output")).toBeVisible();
+});
+
+test("application line component switches presentation and retains geometry", async ({
+  page,
+}) => {
+  await verifyLinePresentation(page);
+});
+
+test("reconnected input stays attached when either node moves", async ({
+  page,
+}) => {
+  await verifyReconnectedLineMovement(page);
+});
+
+test("application line component renders previews through acceptance", async ({
+  page,
+}) => {
+  await verifyLinePreview(page);
 });
 
 test("gesture connect emits one intent and the accepted line survives sync", async ({
@@ -116,7 +141,7 @@ test("full input replaces via ONE atomic request the document applies", async ({
   expect(log).toBe("connect:a->b|replace:-a->b+c->b");
 });
 
-test("rejected gesture connect leaves no line after re-sync and no paint flicker on accept", async ({
+test("connection policy refusal removes the incomplete line and accepted connections never flicker", async ({
   page,
 }) => {
   // Arm a per-frame observer that records the line count on every rAF.
@@ -153,32 +178,34 @@ test("rejected gesture connect leaves no line after re-sync and no paint flicker
   expect(firstConnected).toBeGreaterThanOrEqual(0);
   expect(accepted.slice(firstConnected)).not.toContain(0);
 
-  // Rejected connect: consumer ignores the intent; the line must reconcile away.
+  // The policy rejects before the connection handler runs; remove the incomplete declaration.
   await page.getByTestId("reject-connects").click();
   await dragFromTo(
     page,
     await centerOf(connectorOf(page, "Node A", "output")),
     await centerOf(connectorOf(page, "Node C", "input")),
   );
-  await expect(page.getByTestId("connect-intents")).toHaveText("2");
+  await expect(page.getByTestId("connect-intents")).toHaveText("1");
   await expect(page.getByTestId("edge-count")).toHaveText("1");
   await expect(page.locator(LINE)).toHaveCount(1);
 });
 
-test("node unmount emits zero intents and clears its lines", async ({
+test("node unmount requests incident line removal without resurrecting records on remount", async ({
   page,
 }) => {
-  await page.getByTestId("add-edge").click(); // programmatic A->C
+  await page.getByTestId("add-edge").click();
   await expect(page.locator(LINE)).toHaveCount(1);
   await page.getByTestId("show-node-c").click();
   await expect(page.locator(LINE)).toHaveCount(0);
-  const result = await counts(page);
-  expect(result.connect).toBe(0);
-  expect(result.disconnect).toBe(0);
-  // The doc still holds the edge; remounting the node re-hydrates its line.
-  await expect(page.getByTestId("edge-count")).toHaveText("1");
+  await expect(page.getByTestId("edge-count")).toHaveText("0");
+  await expect(page.getByTestId("disconnect-intents")).toHaveText("1");
+  await expect(page.getByTestId("connect-intents")).toHaveText("0");
   await page.getByTestId("show-node-c").click();
-  await expect(page.locator(LINE)).toHaveCount(1);
+  await expect(
+    page.getByRole("heading", { name: "Node C", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator(LINE)).toHaveCount(0);
+  await expect(page.getByTestId("edge-count")).toHaveText("0");
 });
 
 test("doc changes mid-drag do not destroy the in-flight drag line", async ({
@@ -200,4 +227,22 @@ test("doc changes mid-drag do not destroy the in-flight drag line", async ({
   // Dropped on empty canvas: preview discarded, doc line remains.
   await expect(page.locator(LINE)).toHaveCount(1);
   await expect(page.getByTestId("edge-count")).toHaveText("1");
+});
+
+test("keyed graph updates retain unaffected DOM and runtime objects", async ({
+  page,
+}) => {
+  await verifyKeyedGraphIdentity(page);
+});
+
+test("application history restores geometry and deletion cascades in place", async ({
+  page,
+}) => {
+  await verifyHistoryRestoration(page);
+});
+
+test("canceling an incomplete line leaves application history unchanged", async ({
+  page,
+}) => {
+  await verifyIncompleteHistory(page);
 });

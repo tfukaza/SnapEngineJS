@@ -1,33 +1,50 @@
 "use client";
-import { useClientLayoutEffect } from "@snap-engine/core/internal/react";
+import { useNodeGraph } from "./NodeGraph";
+import { mountObject } from "@snap-engine/core/internal";
+import {
+  useClientLayoutEffect,
+  useObject,
+  useRuntimeParent,
+} from "@snap-engine/core/internal/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type {
+import {
   PlacementController,
-  PlacementSnapshot,
+  type PlacementConfig,
+  type PlacementSnapshot,
 } from "@snap-engine/snapline";
 
 export interface PlacementProps<T> {
-  controller: PlacementController<T>;
+  config: PlacementConfig<T>;
   cancelOnOutside?: boolean;
   cancelOnSecondaryButton?: boolean;
   cancelOnEscape?: boolean;
   children?: (snapshot: PlacementSnapshot<T>) => ReactNode;
 }
 
-/** Binds native input and a retained preview element to an application-owned placement controller. */
+/** Binds native input and a retained preview element to an component-owned placement controller. */
 export function Placement<T>({
-  controller,
+  config,
   cancelOnOutside = true,
   cancelOnSecondaryButton = true,
   cancelOnEscape = true,
   children,
 }: PlacementProps<T>) {
+  const graph = useNodeGraph();
+  const parent = useRuntimeParent();
+  const controller = useObject(() => new PlacementController<T>(graph, config));
+  useClientLayoutEffect(() => {
+    controller.config = config;
+  }, [controller, config]);
+  useClientLayoutEffect(
+    () => mountObject(controller, parent, () => controller.hydrate(), true),
+    [controller, parent],
+  );
   const [snapshot, setSnapshot] = useState(controller.snapshot);
   const latestSnapshotRef = useRef(controller.snapshot);
   const previewRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    return controller.onStateChange((next) => {
+    return controller.subscribeSnapshot((next) => {
       const previous = latestSnapshotRef.current;
       latestSnapshotRef.current = next;
       const positionAvailabilityChanged =
@@ -35,7 +52,8 @@ export function Placement<T>({
       if (
         previous.active !== next.active ||
         previous.payload !== next.payload ||
-        previous.size !== next.size ||
+        previous.size?.width !== next.size?.width ||
+        previous.size?.height !== next.size?.height ||
         positionAvailabilityChanged
       ) {
         setSnapshot(next);

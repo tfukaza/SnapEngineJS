@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import type { Engine as CoreEngine } from "@snap-engine/core";
 import { Engine, useSnapEngine } from "@snap-engine/core/react";
 import { Camera, Background } from "@snap-engine/snapzap/react";
-import { ControlledGraph, Node, Connector } from "@snap-engine/snapline/react";
+import { NodeGraph, Node, Connector } from "@snap-engine/snapline/react";
 import { Container, Item } from "@snap-engine/snapsort/react";
 import {
   armFailure,
@@ -53,17 +53,17 @@ function Scene() {
     <Camera>
       <Background />
 
-        <Probe />
+      <Probe />
 
-      <ControlledGraph
-        initialGraph={{ lines: [] }}
-        onLineChangeRequest={() => []}
-      >
-        <Node id="saved-node" x={170} y={90} width={100} height={60}>
+      <NodeGraph>
+        <Node
+          initialGeometry={{ x: 170, y: 90, width: 100, height: 60 }}
+          id="saved-node"
+        >
           Node
           <Connector id="saved-connector" name="out" />
         </Node>
-      </ControlledGraph>
+      </NodeGraph>
       <Container itemId="list" style={{ position: "absolute", top: 170 }}>
         <Item itemId="first">Sortable content</Item>
       </Container>
@@ -146,11 +146,9 @@ function FailureFixture() {
             }}
           >
             {intrinsic ? (
-
-                <div data-testid="intrinsic-content" style={{ height: 100 }}>
-                  <Probe />
-                </div>
-
+              <div data-testid="intrinsic-content" style={{ height: 100 }}>
+                <Probe />
+              </div>
             ) : (
               <Scene />
             )}

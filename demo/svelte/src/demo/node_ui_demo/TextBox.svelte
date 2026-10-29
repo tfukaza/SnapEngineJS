@@ -1,27 +1,25 @@
 <script lang="ts">
+  const domainId = $props.id();
   import { Connector, Node } from "@snap-engine/snapline/svelte";
 
-  import { NodeMirror } from "@snap-engine/snapline";
   import { onMount } from "svelte";
 
-  let node: any = $state(null);
-  let { nodeObject, text }: { nodeObject?: NodeMirror | null, text?: string | null } = $props();
+  let { text }: { text?: string | null } = $props();
   let input: HTMLInputElement | null = null;
 
   // Dataflow is application-owned now: SnapLine no longer propagates values
   // through connectors; the input edits local state only.
   onMount(() => {
-    nodeObject = (node as any).getNodeObject();
     if (text) {
       input!.value = text;
     }
   });
 </script>
 
-<Node bind:this={node} className="node card" nodeObject={nodeObject}>
+<Node id={domainId} initialGeometry={{ x: 0, y: 0 }} className="node card">
   <div class="row-container">
     <input type="text" bind:this={input} />
-    <Connector name="text" rules={{ maxIncoming: 0 }} />
+    <Connector id={`${domainId}:text`} name="text" rules={{ maxIncoming: 0 }} />
   </div>
 </Node>
 
@@ -34,6 +32,4 @@
     height: var(--size-24);
  }
 
-
- 
 </style>

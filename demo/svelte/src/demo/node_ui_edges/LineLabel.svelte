@@ -1,17 +1,17 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import type { LineMirror } from "@snap-engine/snapline";
+  import type { LineState } from "@snap-engine/snapline";
 
   // Stands in for an external overlay library: it did not create the line and
-  // does not paint it. It only watches, which is what onGeometryInvalidated is
+  // does not paint it. It only watches, which is what subscribeGeometryUpdateRequests is
   // for — bindGeometryWriter is already owned by the line's renderer.
-  let { line }: { line: LineMirror } = $props();
+  let { line }: { line: LineState } = $props();
 
   let el: HTMLDivElement;
 
   function place() {
     if (!el) return;
-    const geometry = line.geometrySnapshot();
+    const geometry = line.geometrySnapshot;
     el.style.transform = `translate(${geometry.start.x + geometry.delta.x / 2}px, ${
       geometry.start.y + geometry.delta.y / 2
     }px)`;
@@ -22,7 +22,7 @@
     place();
     // WRITE_3, because the line paints (and resolves its anchors) at WRITE_2 —
     // scheduling earlier would read last frame's geometry.
-    return line.onGeometryInvalidated(() =>
+    return line.subscribeGeometryUpdateRequests(() =>
       line.schedule(place, { stage: "WRITE_3", taskId: `${line.id}-label` }),
     );
   });

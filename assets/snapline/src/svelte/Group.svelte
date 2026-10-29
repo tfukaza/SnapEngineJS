@@ -1,21 +1,18 @@
 <script lang="ts">
+  import { useNodeGraph } from "./graph-context";
   import { mountObject } from "@snap-engine/core/internal";
   import {
     getRuntimeParent,
     provideRuntimeParent,
   } from "@snap-engine/core/internal/svelte";
 
+  import { replaceCallbacks } from "../internal/binding-callbacks";
   import {
-    distinctHandlersAllow,
-    notifyDistinctHandlers,
-  } from "../internal/binding-callbacks";
-  import {
-    GroupNodeMirror,
+    GroupState,
     type GroupCallbacks,
     type GroupContainEvent,
-    type GroupMembershipEvent,
-    type GeometryChangeEvent,
     type SnapLineMetadata,
+    type InitialNodeGeometry,
   } from "@snap-engine/snapline";
   import type { Engine } from "@snap-engine/core";
   import {
@@ -29,13 +26,9 @@
   import { resizeRegionOwnerContext } from "./resize-region-context";
 
   let {
-    id = undefined,
+    id,
     className = "",
-    groupObject = null,
-    x = 0,
-    y = 0,
-    width = 400,
-    height = 300,
+    initialGeometry: seed,
     title = "Group",
     headerContent = undefined,
     // Min sizes default in core (DEFAULT_GROUP_CONFIG); undefined passes through.
@@ -46,18 +39,12 @@
     groupCallbacks = {},
     canContain = undefined,
     edgePan = true,
-    onMembershipChange = undefined,
-    onGeometryCommit = undefined,
     children = undefined,
   }: {
-    /** Stable domain identity; minted when omitted (supply for persistence). */
-    id?: string;
+    /** Stable, application-supplied domain identity within this graph. */
+    id: string;
     className?: string;
-    groupObject?: GroupNodeMirror | null;
-    x?: number;
-    y?: number;
-    width?: number;
-    height?: number;
+    initialGeometry: InitialNodeGeometry;
     title?: string;
     /** Consumer-rendered header contents. `title` remains the fallback. */
     headerContent?: Snippet;
@@ -68,41 +55,36 @@
     groupCallbacks?: GroupCallbacks;
     canContain?: (event: GroupContainEvent) => boolean;
     edgePan?: boolean;
-    onMembershipChange?: (event: GroupMembershipEvent) => void;
-    onGeometryCommit?: (event: GeometryChangeEvent) => void;
     children?: any;
   } = $props();
 
   let boxDOM: HTMLDivElement | null = null;
   let headerEl: HTMLElement | null = null;
   let engine: Engine = getContext("engine");
-  const ownsGroup = untrack(() => groupObject == null);
-  const suppliedObject = untrack(() => groupObject);
-  let initialGeometry = $state(untrack(() => ({ x, y, width, height })));
+  const identity = untrack(() => id);
+  $effect(() => { if (id !== identity) throw new Error("SnapLine identity cannot change after mount; remount with a new key."); });
+  let initialGeometry = $state.raw(untrack(() => ({ ...seed })));
+  let activated = false;
+  $effect(() => { if (!activated) initialGeometry = { ...seed }; });
   let mounted = $state(false);
-  $effect(() => {
-    if (!mounted) initialGeometry = { x, y, width, height };
-  });
   let unregisterHeader: (() => void) | null = null;
-  let originalCallbacks: import("@snap-engine/snapline").NodeCallbacks = {};
-  let originalGroupCallbacks: GroupCallbacks = {};
 
   const runtimeGroup = untrack(
     () =>
-      suppliedObject ??
-      new GroupNodeMirror(engine, null, {
+      new GroupState(engine, useNodeGraph(), {
         id,
-        width,
-        height,
+        initialGeometry,
         minWidth,
         minHeight,
         metadata,
-        callbacks: {},
-        groupCallbacks: {},
+        callbacks: { ...callbacks },
+        groupCallbacks: { ...groupCallbacks },
         canContain,
         edgePan,
       }),
   );
+  $effect(() => replaceCallbacks(runtimeGroup.callbacks, callbacks));
+  $effect(() => replaceCallbacks(runtimeGroup.groupCallbacks, groupCallbacks));
   const runtimeParent = getRuntimeParent();
   let releaseBinding: (() => void) | undefined;
 
@@ -112,73 +94,13 @@
       runtimeGroup,
       runtimeParent,
       () => {
-        if (runtimeGroup.engine !== engine)
-          throw new Error("The supplied Group belongs to another Engine.");
         mounted = true;
-        runtimeGroup.worldTransform = { x, y };
+        if (!activated) {
+          runtimeGroup.applyInitialGeometry(initialGeometry);
+          activated = true;
+        }
         runtimeGroup.element = boxDOM as HTMLElement;
         runtimeGroup.hydrate();
-        runtimeGroup.writeTransform();
-        originalCallbacks = { ...runtimeGroup.callbacks };
-        originalGroupCallbacks = { ...runtimeGroup.groupCallbacks };
-        runtimeGroup.callbacks.canStartDrag = (event) =>
-          distinctHandlersAllow(
-            event,
-            originalCallbacks.canStartDrag,
-            callbacks.canStartDrag,
-          );
-        runtimeGroup.callbacks.resolveSelectionMode = (event) =>
-          callbacks.resolveSelectionMode?.(event) ??
-          originalCallbacks.resolveSelectionMode?.(event) ??
-          "replace";
-        runtimeGroup.callbacks.resolveNewLine = (event) => {
-          const resolver =
-            callbacks.resolveNewLine ?? originalCallbacks.resolveNewLine;
-          return resolver?.(event);
-        };
-        runtimeGroup.callbacks.onDragStart = (event) =>
-          notifyDistinctHandlers(
-            event,
-            originalCallbacks.onDragStart,
-            callbacks.onDragStart,
-          );
-        runtimeGroup.callbacks.onDrag = (event) =>
-          notifyDistinctHandlers(
-            event,
-            originalCallbacks.onDrag,
-            callbacks.onDrag,
-          );
-        runtimeGroup.callbacks.onSelectionChange = (event) =>
-          notifyDistinctHandlers(
-            event,
-            originalCallbacks.onSelectionChange,
-            callbacks.onSelectionChange,
-          );
-        runtimeGroup.groupCallbacks.onMembershipChange = (event) =>
-          notifyDistinctHandlers(
-            event,
-            originalGroupCallbacks.onMembershipChange,
-            groupCallbacks.onMembershipChange,
-            onMembershipChange,
-          );
-        // Resize is handled by the core edge/corner hitboxes and writes live size
-        // directly; the consumer persists the committed size.
-        runtimeGroup.callbacks.onSizeChange = (event) => {
-          notifyDistinctHandlers(
-            event,
-            originalCallbacks.onSizeChange,
-            callbacks.onSizeChange,
-          );
-        };
-        runtimeGroup.callbacks.onGeometryCommit = (event) =>
-          notifyDistinctHandlers(
-            event,
-            originalCallbacks.onGeometryCommit,
-            callbacks.onGeometryCommit,
-            onGeometryCommit,
-          );
-        // Register the header after element ownership so its move alias wins.
-        // The mounted geometry effect seeds collision dimensions and the first paint.
         void tick().then(() => {
           if (!mounted || !runtimeGroup.element) return;
           if (headerEl)
@@ -195,31 +117,17 @@
           mounted = false;
           unregisterHeader?.();
           unregisterHeader = null;
-          runtimeGroup.callbacks.canStartDrag = originalCallbacks.canStartDrag;
-          runtimeGroup.callbacks.resolveSelectionMode =
-            originalCallbacks.resolveSelectionMode;
-          runtimeGroup.callbacks.resolveNewLine =
-            originalCallbacks.resolveNewLine;
-          runtimeGroup.callbacks.onDragStart = originalCallbacks.onDragStart;
-          runtimeGroup.callbacks.onDrag = originalCallbacks.onDrag;
-          runtimeGroup.callbacks.onGeometryCommit =
-            originalCallbacks.onGeometryCommit;
-          runtimeGroup.callbacks.onSelectionChange =
-            originalCallbacks.onSelectionChange;
-          runtimeGroup.callbacks.onSizeChange = originalCallbacks.onSizeChange;
-          runtimeGroup.groupCallbacks.onMembershipChange =
-            originalGroupCallbacks.onMembershipChange;
           if (boxDOM) runtimeGroup.detachElement(boxDOM);
         };
       },
-      ownsGroup,
+      true,
       boxDOM,
     );
     return () => {
       releaseBinding?.();
     };
   }
-  setContext("nodeObject", runtimeGroup);
+  setContext("nodeState", runtimeGroup);
   setContext(resizeRegionOwnerContext, runtimeGroup);
   provideRuntimeParent(runtimeGroup);
   onMount(() => {
@@ -227,30 +135,13 @@
     return () => releaseBinding?.();
   });
 
-  // One engine commit keeps position and size in the same painted frame.
-  $effect(() => {
-    const nextX = x;
-    const nextY = y;
-    const nextWidth = width;
-    const nextHeight = height;
-    if (!mounted) return;
-    const object = untrack(() => runtimeGroup);
-    object.worldTransform = { x: nextX, y: nextY };
-    object.setSizeState(nextWidth, nextHeight);
-    object.scheduleGeometryWrite();
-  });
-
-  /** Returns the mirror owned or adopted by this mounted group binding. */
-  export function getNodeObject() {
-    return runtimeGroup;
-  }
 </script>
 
 <div
   bind:this={boxDOM}
   data-snapline-type="group"
   class={`snapline-group ${className}`}
-  style={`transform:translate(${initialGeometry.x}px, ${initialGeometry.y}px);position: absolute; transform-origin: top left; will-change: transform; width: ${initialGeometry.width}px; height: ${initialGeometry.height}px;`}
+  style={`transform:translate(${initialGeometry.x}px, ${initialGeometry.y}px);position: absolute; left:0; top:0; transform-origin: top left; will-change: transform; width: ${initialGeometry.width}px; height: ${initialGeometry.height}px;`}
 >
   <header
     bind:this={headerEl}
@@ -276,7 +167,6 @@
   }
   .snapline-group-header {
     pointer-events: auto;
-    cursor: grab;
   }
   .snapline-group-body {
     pointer-events: none;

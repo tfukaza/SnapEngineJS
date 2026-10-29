@@ -106,8 +106,9 @@
     "check:website": "bun run --cwd website --bun check",
     "check:adapters": "svelte-check --tsconfig tsconfig.adapters.json && svelte-check --tsconfig assets/snapzap/tsconfig.json && svelte-check --tsconfig assets/snapsort/tsconfig.json && svelte-check --tsconfig assets/snapline/tsconfig.json",
     "typecheck": "tsc --noEmit",
-    "ci": "bun run validate:packages && bun run check:snapsort-api && bun test && bun run typecheck && bun run lint && bun run check:adapters && bun run check:website && bun run build && bun run build:website",
-    "prepublishOnly": "bun run lint"
+    "ci": "bun run validate:packages && bun run check:snapsort-api && bun run check:runtime-api && bun test && bun run typecheck && bun run lint && bun run check:adapters && bun run check:website && bun run build && bun run build:website",
+    "prepublishOnly": "bun run lint",
+    "check:runtime-api": "tsc -p tests/types/tsconfig.runtime-query.json"
   },
   "keywords": [
     "ui",

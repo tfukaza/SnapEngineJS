@@ -1,4 +1,5 @@
-import { NodeMirror, query } from "@snap-engine/snapline";
+import { useNodeGraph } from "@snap-engine/snapline/react";
+import { NodeState } from "@snap-engine/snapline";
 import { Suspense, useContext, useRef, useState } from "react";
 import { useSnapEngine } from "@snap-engine/core/react";
 import { Item as ItemObject } from "@snap-engine/snapsort";
@@ -34,8 +35,8 @@ export function AdoptedItems() {
           setAbandonedReport(
             JSON.stringify({
               attempted: attempted.current,
-              nodes: query(engine)
-                .nodes()
+              nodes: engine.query
+                .all(NodeState)
                 .filter((node) => node.nodeId === "abandoned").length,
               items: container.itemOrderedList.filter(
                 (item) => item.itemId === "abandoned",
@@ -97,7 +98,10 @@ const neverReady = new Promise<void>(() => {});
 function AbandonedAssets({ onAttempt }: { onAttempt(): void }): never {
   const engine = useSnapEngine();
   const container = useContext(ContainerObjectContext)!;
-  new NodeMirror(engine, null, { id: "abandoned" });
+  new NodeState(engine, useNodeGraph(), {
+    id: "abandoned",
+    initialGeometry: { x: 0, y: 0 },
+  });
   new ItemObject(engine, container, { itemId: "abandoned" });
   onAttempt();
   throw neverReady;

@@ -3,11 +3,12 @@ import { BaseObject } from "@snap-engine/core";
 import { CameraControl } from "@snap-engine/snapzap";
 import { Container, Item } from "@snap-engine/snapsort";
 import {
-  NodeMirror,
-  GroupNodeMirror,
-  ConnectorMirror,
-  LineMirror,
-  ResizeRegionMirror,
+  GraphController,
+  NodeState,
+  GroupState,
+  ConnectorState,
+  LineState,
+  ResizeRegionState,
 } from "@snap-engine/snapline";
 import { createEngineEnvironment } from "../../_support/engine";
 
@@ -31,17 +32,31 @@ test("retained asset references can be disposed again after their Engine has bee
     list.hydrate();
     const item = new Item(engine, list, { itemId: "first" });
     item.hydrate();
-    const node = new NodeMirror(engine, null);
+    const graph = new GraphController(engine, null, {
+      adapter: { commit: (change) => change() },
+    });
+    graph.hydrate();
+    const node = new NodeState(engine, graph, {
+      id: "node",
+      initialGeometry: { x: 0, y: 0 },
+    });
     node.hydrate();
-    const group = new GroupNodeMirror(engine, null);
+    const group = new GroupState(engine, graph, {
+      id: "group",
+      initialGeometry: { x: 0, y: 0 },
+    });
     group.hydrate();
-    const connector = new ConnectorMirror(engine, node, { name: "out" });
+    const connector = new ConnectorState(engine, node, {
+      id: "out",
+      name: "out",
+    });
     connector.hydrate();
-    const line = new LineMirror(engine, connector);
+    const line = new LineState(engine, connector, { id: "retained-line" });
     line.hydrate();
-    const region = new ResizeRegionMirror(engine, node, "se");
+    const region = new ResizeRegionState(engine, node, "se");
     region.hydrate();
     const resources = [
+      graph,
       camera,
       list,
       item,

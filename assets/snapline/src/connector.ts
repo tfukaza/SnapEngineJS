@@ -1,4 +1,5 @@
 import { drag } from "@snap-engine/core/gestures";
+import { parseTransformString } from "@snap-engine/core/internal";
 import {
   ElementObject,
   BaseObject,
@@ -22,11 +23,13 @@ import {
   type Bounds,
   type Point,
 } from "@snap-engine/core/geometry";
-import type { NodeMirror } from "./node";
-import { LineMirror, cloneAnchor, type LineMirrorPhase } from "./line";
-import { getGraphRegistry } from "./internal/shared-data";
-import { mintDomainId } from "./internal/graph-registry";
-import type { LineChangeRequest } from "./types";
+import type { NodeState } from "./node";
+import { LineState, cloneAnchor, type LinePhase } from "./line";
+import {
+  getGraphOwner,
+  getGraphRegistry,
+  requireDomainId,
+} from "./internal/shared-data";
 
 export type SnapLineMetadata = Record<string, unknown>;
 export type ConnectionOrigin = "gesture" | "hydration";
@@ -52,9 +55,9 @@ export interface ConnectorAnchor extends Point {
 
 /** Cached world-space bounds derived from the parent node's collision box. */
 export interface ConnectorGeometrySnapshot extends Bounds {
-  connector: ConnectorMirror;
-  node: NodeMirror;
-  center: ConnectorAnchor;
+  readonly connector: ConnectorState;
+  readonly node: NodeState;
+  readonly center: Readonly<ConnectorAnchor>;
 }
 
 export interface ConnectorHit {
@@ -65,23 +68,23 @@ export interface ConnectorHit {
 }
 
 export interface ConnectorCandidate {
-  connector: ConnectorMirror;
+  connector: ConnectorState;
   hit: ConnectorHit;
 }
 
 export interface ConnectorSurfaceHitTestEvent {
-  connector: ConnectorMirror;
+  connector: ConnectorState;
   position: PointerPosition;
   geometry: ConnectorGeometrySnapshot;
-  phase: LineMirrorPhase;
+  phase: LinePhase;
 }
 
 export interface ConnectorAnchorEvent {
-  connector: ConnectorMirror;
-  peer: ConnectorMirror | null;
-  line: LineMirror;
+  connector: ConnectorState;
+  peer: ConnectorState | null;
+  line: LineState;
   role: ConnectorRole;
-  phase: LineMirrorPhase;
+  phase: LinePhase;
   position: Point;
   geometry: ConnectorGeometrySnapshot;
   peerGeometry: ConnectorGeometrySnapshot | null;
@@ -131,28 +134,28 @@ export interface ResolvedConnectorRules {
 }
 
 export interface ConnectionProposal {
-  line: LineMirror;
-  source: ConnectorMirror;
-  target: ConnectorMirror;
+  line: LineState;
+  source: ConnectorState;
+  target: ConnectorState;
   phase: "candidate" | "drop";
 }
 
 export interface ConnectorPairEvent {
-  source: ConnectorMirror;
-  target: ConnectorMirror;
+  source: ConnectorState;
+  target: ConnectorState;
 }
 
 export interface ConnectorCandidateEvent {
-  source: ConnectorMirror;
+  source: ConnectorState;
   /** The resolved connector and its surface hit, or null when no target is eligible. */
   resolvedCandidate: ConnectorCandidate | null;
-  line: LineMirror | null;
+  line: LineState | null;
 }
 
 export interface ConnectorConnectionEvent extends ConnectorPairEvent {
-  connector: ConnectorMirror;
-  peer: ConnectorMirror;
-  line: LineMirror;
+  connector: ConnectorState;
+  peer: ConnectorState;
+  line: LineState;
   role: ConnectorRole;
   origin: ConnectionOrigin;
 }
@@ -165,7 +168,7 @@ export interface ConnectorDisconnectionEvent extends Omit<
 }
 
 export interface ConnectorDragEvent {
-  connector: ConnectorMirror;
+  connector: ConnectorState;
   position: PointerPosition;
   pointerId: number;
 }
@@ -175,8 +178,6 @@ export interface ConnectorPointerEvent extends ConnectorDragEvent {
 }
 
 export interface ConnectorCallbacks {
-  /** Overrides the parent node's `resolveNewLine` for this connector only. */
-  resolveNewLine?: NewLineResolver;
   /** Fires when this connector claims a primary pointer, before drag threshold. */
   onPointerDown?: (event: ConnectorPointerEvent) => void;
   onDragStart?: (event: ConnectorDragEvent) => void;
@@ -193,7 +194,7 @@ export interface ConnectorCallbacks {
   ) => void;
 }
 
-enum ConnectorState {
+enum ConnectorInteractionPhase {
   IDLE,
   ARMED,
   DRAGGING,
@@ -201,11 +202,10 @@ enum ConnectorState {
 
 export interface ConnectorConfig {
   /**
-   * Stable application-facing identity (graph-global, one namespace across
-   * the whole graph). Minted by SnapLine when omitted; supply one for any
-   * graph that outlives this mirror (persistence, remounts, reloads).
+   * Required stable application identity, unique across this graph's connectors.
+   * This construction-only ID is separate from the generated runtime ID.
    */
-  id?: string;
+  id: string;
   name?: string;
   rules?: Partial<ConnectorRules>;
   surfaceStrategies?: readonly ConnectorSurfaceStrategy[];
@@ -218,24 +218,9 @@ export interface ConnectorConfig {
 
 /** Context for seeding a brand-new line at drag start. */
 export interface NewLineEvent {
-  connector: ConnectorMirror;
-  node: NodeMirror;
+  connector: ConnectorState;
+  node: NodeState;
 }
-
-/**
- * Seeds application data onto a line the moment a drag creates it.
- *
- * Runs **once per gesture, only for genuinely new lines** — never for a
- * reconnect, whose payload the application already owns. Must be synchronous.
- * Whatever it returns becomes `LineMirror.payload`, so a renderer can style
- * the preview, and it rides into `request.add` at drop, so the settled record
- * carries the same data without the reducer deriving it again.
- *
- * Keep the value **serializable**: it round-trips through your document.
- * Store a discriminator like `{ kind: "data" }` and map that to a component
- * in `resolveLineComponent`, never a component reference itself.
- */
-export type NewLineResolver = (event: NewLineEvent) => unknown;
 
 export type ConnectorConfigUpdate = Partial<Omit<ConnectorConfig, "name">>;
 
@@ -249,45 +234,45 @@ interface ArmedConnection {
   pointerId: number;
   sourceHit: ConnectorHit | null;
   sourceStrategy: ConnectorSurfaceStrategy | null;
-  reconnectLine: LineMirror | null;
+  reconnectLine: LineState | null;
 }
 
-class ConnectorMirror extends ElementObject<DomElement> {
-  /** Stable domain identity — supplied via `ConnectorConfig.id` or minted.
-   * Never the engine-internal `BaseObject.id`. */
+class ConnectorState extends ElementObject<DomElement> {
+  /** Required domain identity from ConnectorConfig.id, distinct from BaseObject.id. */
   readonly connectorId: string;
   #config: ConnectorConfig;
   #rules: Readonly<ResolvedConnectorRules>;
   #name: string;
-  #outgoingLines: LineMirror[];
-  #incomingLines: LineMirror[];
-  #state: ConnectorState = ConnectorState.IDLE;
+  #outgoingLines: LineState[];
+  #incomingLines: LineState[];
+  #state: ConnectorInteractionPhase = ConnectorInteractionPhase.IDLE;
 
   #hitCircle: CircleCollider;
   #candidate: ConnectorResolvedHit | null = null;
-  #dragLine: LineMirror | null = null;
+  #dragLine: LineState | null = null;
   #edgePanPointerId: number | null = null;
   #localCenter: Point;
   /** Whether endpoint anchors can be resolved without unmeasured DOM coordinates. */
   get geometryReady(): boolean {
     return (
-      this.#hasMeasuredCenter ||
-      (this.surfaceStrategies.some(
-        (strategy) => strategy.resolveAnchor != null,
-      ) &&
-        this.parent?.element != null)
+      !this.#measurementPending &&
+      (this.#hasMeasuredCenter ||
+        (this.surfaceStrategies.some(
+          (strategy) => strategy.resolveAnchor != null,
+        ) &&
+          this.parent?.element != null))
     );
   }
 
   #hasMeasuredCenter = false;
+  #measurementPending = false;
   #armed: ArmedConnection | null = null;
-  #gestureOrigin: "new" | "reconnect" | null = null;
   #cancelledPointers = new Set<number>();
-  #dragDelegate: ConnectorMirror | null = null;
+  #dragDelegate: ConnectorState | null = null;
   #callbacks: ConnectorCallbacks;
 
-  get parent(): NodeMirror {
-    return super.parent as NodeMirror;
+  get parent(): NodeState {
+    return super.parent as NodeState;
   }
 
   set parent(parent: BaseObject | null) {
@@ -295,11 +280,7 @@ class ConnectorMirror extends ElementObject<DomElement> {
   }
 
   /** Registers a connector with its node, input owner, and engine collision broad phase. */
-  constructor(
-    engine: Engine,
-    parent: NodeMirror,
-    config: ConnectorConfig = {},
-  ) {
+  constructor(engine: Engine, parent: NodeState, config: ConnectorConfig) {
     super(engine, parent as unknown as BaseObject);
 
     this.#outgoingLines = [];
@@ -307,11 +288,12 @@ class ConnectorMirror extends ElementObject<DomElement> {
     this.#config = { ...config };
     this.#rules = Object.freeze(resolveRules(this.#config));
     this.#name = config.name || this.id || "";
-    this.connectorId = config.id ?? mintDomainId("connector", this.engine);
+    this.connectorId = requireDomainId(config.id, "Connector");
+    getGraphOwner(this);
     this.#callbacks = config.callbacks ?? {};
     this.#localCenter = { x: 0, y: 0 };
     this.transformMode = "none";
-    this.event.input.pointerDown = this.onCursorDown;
+    this.event.input.pointerDown = this.handlePointerDown;
     this.event.input.pointerUp = this.#onPointerUp;
     this.event.input.dragStart = this.#onDragStart;
     this.event.input.drag = this.runDragOutLine;
@@ -345,14 +327,15 @@ class ConnectorMirror extends ElementObject<DomElement> {
     this.ownHydrationCleanup(() => {
       this.#resetGesture();
       for (const line of [...this.#outgoingLines, ...this.#incomingLines])
-        line.dehydrate();
+        line.start.detachGraphLine(line);
       this.parent.detachConnector(this);
       if (this.#edgePanPointerId != null)
         this.engine.edgePanController?.stopEdgePan(this.#edgePanPointerId);
       this.#edgePanPointerId = null;
     });
-    const registry = getGraphRegistry(this.engine);
+    const registry = getGraphRegistry(this);
     registry.registerConnector(this);
+    getGraphOwner(this).reattachConnector(this);
     this.ownHydrationCleanup(() => registry.unregisterConnector(this));
     this.ownHydrationCleanup(this.engine.input.acquire(drag()));
     for (const line of [...this.#outgoingLines, ...this.#incomingLines]) {
@@ -396,11 +379,11 @@ class ConnectorMirror extends ElementObject<DomElement> {
 
   // Snapshots, never the internal arrays — topology mutation goes through
   // the reconciler-only lifecycle operations, never these accessors.
-  get outgoingLines(): readonly LineMirror[] {
+  get outgoingLines(): readonly LineState[] {
     return [...this.#outgoingLines];
   }
 
-  get incomingLines(): readonly LineMirror[] {
+  get incomingLines(): readonly LineState[] {
     return [...this.#incomingLines];
   }
 
@@ -435,9 +418,9 @@ class ConnectorMirror extends ElementObject<DomElement> {
     }
   }
 
-  get geometry(): ConnectorGeometrySnapshot {
+  get geometrySnapshot(): ConnectorGeometrySnapshot {
     const bounds = this.parent.hitBox.worldBoundsSnapshot;
-    return {
+    return Object.freeze({
       connector: this,
       node: this.parent,
       x: bounds.x,
@@ -448,8 +431,8 @@ class ConnectorMirror extends ElementObject<DomElement> {
       right: bounds.right,
       top: bounds.top,
       bottom: bounds.bottom,
-      center: { x: bounds.center.x, y: bounds.center.y },
-    };
+      center: Object.freeze({ x: bounds.center.x, y: bounds.center.y }),
+    });
   }
 
   get center(): ConnectorAnchor {
@@ -461,12 +444,12 @@ class ConnectorMirror extends ElementObject<DomElement> {
       };
     }
     if (this.element) return this.measureDomCenter();
-    return this.geometry.center;
+    return this.geometrySnapshot.center;
   }
 
   /** Measures the mounted connector center in world coordinates, falling back to node geometry. */
   measureDomCenter(): ConnectorAnchor {
-    if (!this.element) return this.geometry.center;
+    if (!this.element) return this.geometrySnapshot.center;
 
     const rect = this.element.getBoundingClientRect();
     return rectCenter(
@@ -474,14 +457,23 @@ class ConnectorMirror extends ElementObject<DomElement> {
     );
   }
 
-  /** Caches DOM geometry relative to the node transform so movement can update anchors without new reads. */
+  /** @internal Marks cached port offsets stale until their queued DOM measurement completes. */
+  invalidateGeometryMeasurement(): void {
+    this.#measurementPending = true;
+  }
+
+  /** Caches port geometry against the painted node transform so pending movement cannot corrupt local offsets. */
   measureLocalCenter(
     stage: "READ_1" | "READ_2" | "READ_3" | null = null,
   ): void {
     if (!this.element || !this.parent) return;
 
     const prop = this.readDom({ unapplyTransform: false }, stage);
-    const parentTransform = this.parent.worldTransform;
+    // Node's direct transform in the DOM can lag behind pending gesture state.
+    // Port offsets must use the same painted frame as the measured port.
+    const parentTransform = this.parent.element
+      ? parseTransformString(this.parent.element.style.transform)
+      : this.parent.worldTransform;
     const scaleX = parentTransform.scaleX === 0 ? 1 : parentTransform.scaleX;
     const scaleY = parentTransform.scaleY === 0 ? 1 : parentTransform.scaleY;
     const localLeft = (prop.x - parentTransform.x) / scaleX;
@@ -493,6 +485,8 @@ class ConnectorMirror extends ElementObject<DomElement> {
     this.localTransform = { x: localLeft, y: localTop };
     this.#localCenter = { x: localCenterX, y: localCenterY };
     this.#hasMeasuredCenter = true;
+    this.#measurementPending = false;
+    this.scheduleAllLineWrites();
     this.#hitCircle.localTransform = {
       x: localCenterX - localLeft,
       y: localCenterY - localTop,
@@ -500,7 +494,7 @@ class ConnectorMirror extends ElementObject<DomElement> {
   }
 
   /** Arms a primary-button gesture owned by this connector. */
-  onCursorDown(prop: PointerDownEventPayload): void {
+  handlePointerDown(prop: PointerDownEventPayload): void {
     if (prop.event.button !== 0) return;
     this.armSurfaceGesture(prop, null);
   }
@@ -539,8 +533,8 @@ class ConnectorMirror extends ElementObject<DomElement> {
     prop: PointerDownEventPayload,
     options: Omit<ArmedConnection, "pointerId">,
   ): void {
-    if (this.#state !== ConnectorState.IDLE) return;
-    this.#state = ConnectorState.ARMED;
+    if (this.#state !== ConnectorInteractionPhase.IDLE) return;
+    this.#state = ConnectorInteractionPhase.ARMED;
     this.#armed = {
       pointerId: prop.event.pointerId,
       ...options,
@@ -563,7 +557,7 @@ class ConnectorMirror extends ElementObject<DomElement> {
     if (
       delegate &&
       delegate.#armed?.pointerId === pointerId &&
-      delegate.#state === ConnectorState.ARMED
+      delegate.#state === ConnectorInteractionPhase.ARMED
     ) {
       delegate.#resetGesture();
     }
@@ -571,7 +565,7 @@ class ConnectorMirror extends ElementObject<DomElement> {
     if (prop.canceled) {
       this.#cancelledPointers.add(pointerId);
     }
-    if (this.#state === ConnectorState.ARMED) {
+    if (this.#state === ConnectorInteractionPhase.ARMED) {
       this.#resetGesture();
     }
   }
@@ -586,7 +580,7 @@ class ConnectorMirror extends ElementObject<DomElement> {
       return;
     }
     if (
-      this.#state !== ConnectorState.ARMED ||
+      this.#state !== ConnectorInteractionPhase.ARMED ||
       this.#armed?.pointerId !== prop.pointerId
     ) {
       return;
@@ -594,21 +588,17 @@ class ConnectorMirror extends ElementObject<DomElement> {
 
     const armed = this.#armed;
     let line = armed.reconnectLine;
-    this.#gestureOrigin = line ? "reconnect" : "new";
     if (line) {
+      getGraphOwner(this).beginReconnect(line);
       this.#detachLineForReconnect(line);
       line.clearTarget();
     } else {
-      line = this.#createLine();
+      line = getGraphOwner(this).createGestureLine(this);
       line.setSourceSurfaceContext(armed.sourceStrategy, armed.sourceHit);
-      // Reconnects retain their application-owned payload; only new lines are seeded.
-      const seed = this.#resolveNewLine();
-      if (seed) line.setPayload(seed({ connector: this, node: this.parent }));
-      this.#outgoingLines.unshift(line);
     }
 
     this.#dragLine = line;
-    this.#state = ConnectorState.DRAGGING;
+    this.#state = ConnectorInteractionPhase.DRAGGING;
     this.#setCandidate(null);
     line.setPhase("source-start");
     line.setPreviewPosition(prop.start);
@@ -622,59 +612,17 @@ class ConnectorMirror extends ElementObject<DomElement> {
     line.setPhase("preview-free");
   }
 
-  /** @internal Reconciler/teardown-only: topology is always controlled —
-   * applications remove lines by removing their canonical records. */
-  deleteLine(
-    line: LineMirror,
-    reason: DisconnectReason = "programmatic",
-  ): LineMirror | null {
-    const index = this.#outgoingLines.indexOf(line);
-    if (index === -1) return null;
-
-    const target = line.target;
-    if (target) {
-      target.#incomingLines = target.#incomingLines.filter(
-        (incomingLine) => incomingLine !== line,
-      );
-      this.#emitDisconnect(target, line, reason);
-    }
-    line.destroy(false);
-    this.#outgoingLines.splice(index, 1);
-    this.parent?.updateNodeLineList();
-    return line;
-  }
-
-  /** @internal Teardown-only. */
-  deleteAllLines(reason: DisconnectReason = "programmatic"): void {
-    for (const line of [...this.#outgoingLines]) {
-      this.deleteLine(line, reason);
-    }
-    for (const line of [...this.#incomingLines]) {
-      line.start.deleteLine(line, reason);
-    }
-    this.#incomingLines = [];
-  }
-
   /** Invalidates every incoming and outgoing line for the next geometry write. */
   scheduleAllLineWrites(): void {
     for (const line of [...this.#outgoingLines, ...this.#incomingLines]) {
-      line.invalidateGeometry();
+      line.scheduleGeometryUpdate();
     }
   }
 
   /** Attaches this connector to its node and initializes its local line ownership lists. */
-  assignToNode(parent: NodeMirror): void {
+  assignToNode(parent: NodeState): void {
     this.parent = parent;
     if (this.hydrated) parent.attachConnector(this);
-  }
-
-  /** Gesture/reconciler-only: lines exist because canonical
-   * records (or in-flight gestures) say so. */
-  #createLine(config: { id?: string } = {}): LineMirror {
-    const line = new LineMirror(this.engine, this, config);
-    line.hydrate();
-    line.setSourceSurfaceContext(this.#defaultAnchorStrategy(), null);
-    return line;
   }
 
   /** Returns the highest-ranked eligible target hit for a world-space pointer position. */
@@ -694,14 +642,14 @@ class ConnectorMirror extends ElementObject<DomElement> {
    * Imperative admission query. Structural rules always apply; the
    * line-aware isValidConnection predicates run only when a line is given.
    */
-  canConnect(target: ConnectorMirror, line: LineMirror | null = null): boolean {
+  canConnect(target: ConnectorState, line: LineState | null = null): boolean {
     return this.#admitsConnection(target, line, "drop");
   }
 
   /** Applies gesture admission rules, including replacement policy and optional line-aware predicates. */
   #admitsConnection(
-    target: ConnectorMirror,
-    line: LineMirror | null,
+    target: ConnectorState,
+    line: LineState | null,
     phase: "candidate" | "drop",
   ): boolean {
     // Gestures admit an over-capacity target when its policy replaces
@@ -715,11 +663,16 @@ class ConnectorMirror extends ElementObject<DomElement> {
    * line never counts against itself), and the parallel rule.
    */
   #admitsEndpoints(
-    target: ConnectorMirror,
-    line: LineMirror | null,
+    target: ConnectorState,
+    line: LineState | null,
     allowReplacement: boolean,
   ): true | "capacity-exceeded" | "connection-rejected" {
-    if (target.id === this.id || !this.isSource || !target.isTarget) {
+    if (
+      getGraphOwner(target) !== getGraphOwner(this) ||
+      target.id === this.id ||
+      !this.isSource ||
+      !target.isTarget
+    ) {
       return "connection-rejected";
     }
     const incoming = target
@@ -749,21 +702,24 @@ class ConnectorMirror extends ElementObject<DomElement> {
 
   /** Both endpoints' line-aware predicates may veto. */
   #predicatesAdmit(
-    target: ConnectorMirror,
-    line: LineMirror,
+    target: ConnectorState,
+    line: LineState,
     phase: "candidate" | "drop",
   ): boolean {
     const proposal: ConnectionProposal = { line, source: this, target, phase };
     return (
       this.#rules.isValidConnection?.(proposal) !== false &&
-      target.#rules.isValidConnection?.(proposal) !== false
+      target.#rules.isValidConnection?.(proposal) !== false &&
+      getGraphOwner(this).canConnect(
+        getGraphOwner(this).connectionProposal(line, target, phase),
+      )
     );
   }
 
   /** Moves the active pointer-owned preview and coordinates optional camera edge panning. */
   runDragOutLine(prop: DragEventPayload): void {
     if (
-      this.#state !== ConnectorState.DRAGGING ||
+      this.#state !== ConnectorInteractionPhase.DRAGGING ||
       this.#armed?.pointerId !== prop.pointerId
     ) {
       return;
@@ -786,22 +742,20 @@ class ConnectorMirror extends ElementObject<DomElement> {
 
   /** Updates the candidate and world-space preview, then coalesces its geometry paint. */
   #moveDraggedLine(position: PointerPosition): void {
-    if (this.#state !== ConnectorState.DRAGGING || !this.#dragLine) return;
+    if (this.#state !== ConnectorInteractionPhase.DRAGGING || !this.#dragLine)
+      return;
 
     const candidate = this.#resolveTargetAtPoint(position, "preview-target");
     this.#setCandidate(candidate);
     this.#dragLine.setPhase(candidate ? "preview-target" : "preview-free");
     this.#dragLine.setPreviewPosition(position);
-    this.#dragLine.schedule(() => this.#dragLine?.writeTransform(), {
-      stage: "WRITE_2",
-      taskId: `${this.#dragLine.id}-transform`,
-    });
+    this.#dragLine.scheduleGeometryUpdate();
   }
 
-  /** Resolves a terminal pointer event into cancellation or one controlled-graph proposal. */
+  /** Resolves a terminal pointer event into cancellation or one graph connection proposal. */
   endDragOutLine(prop: DragEndEventPayload): void {
     if (
-      this.#state !== ConnectorState.DRAGGING ||
+      this.#state !== ConnectorInteractionPhase.DRAGGING ||
       this.#armed?.pointerId !== prop.pointerId
     ) {
       return;
@@ -822,147 +776,84 @@ class ConnectorMirror extends ElementObject<DomElement> {
     line.setPhase("drop");
     line.setPreviewPosition(prop.end);
 
-    const mirror = getGraphRegistry(this.engine);
-    if (typeof mirror.reconciler?.dispatchLineChangeRequest === "function") {
-      this.#endControlledDrop(line, candidate, prop);
-      return;
-    }
-    // Topology is always controlled: without a graph owner attached there
-    // is no document to propose to, so the gesture cannot produce a line.
-    console.warn(
-      "SnapLine: gesture on an engine with no ControlledGraph attached — mount <ControlledGraph> (or call attachControlledGraph) so gestures have a document to propose to.",
-    );
-    this.#discardDraggedLine(line, prop, "cancelled");
-  }
-
-  /**
-   * Controlled-mode drop: nothing mutates settled topology locally. The
-   * gesture stages its outcome on the line mirror and proposes one atomic
-   * LineChangeRequest; the post-request reconciliation pass settles or
-   * discards the staged state against the canonical decision.
-   */
-  #endControlledDrop(
-    line: LineMirror,
-    candidate: ConnectorResolvedHit | null,
-    prop: DragEndEventPayload,
-  ): void {
     const target = candidate?.candidate.connector ?? null;
-    let outcome: DragEndOutcome = "empty-space";
-    if (target) {
-      outcome = this.#admitsConnection(target, line, "drop")
-        ? "connected"
-        : "refused";
-    }
-
-    if (outcome !== "connected" || !candidate || !target) {
-      if (this.#gestureOrigin === "reconnect") {
-        // Rejection restores the detached line from the unchanged canonical record.
-        line.stageForRemoval();
-        this.parent.updateNodeLineList();
-        this.#dispatchRequest({
-          intent: "disconnect",
-          add: [],
-          remove: [line.lineId],
-          update: [],
-        });
-        this.parent.scheduleLineWrites();
-        this.#finishGesture(prop, outcome);
-        return;
-      }
-      this.#discardDraggedLine(line, prop, outcome);
+    const accepted =
+      target !== null && this.#admitsConnection(target, line, "drop");
+    const graph = getGraphOwner(this);
+    if (accepted && target && graph.connectLine(line, target, candidate)) {
+      this.parent.scheduleLineWrites();
+      this.#finishGesture(prop, "connected");
       return;
     }
-
-    // Evictions ride the atomic proposal ("replace") — never local deletes.
-    const evictions: string[] = [];
-    const incoming = target
-      .#liveIncomingLines()
-      .filter((incomingLine) => incomingLine !== line);
-    const overflow = incoming.length - target.#rules.maxIncoming + 1;
-    if (overflow > 0) {
-      for (const evicted of incoming.slice(0, overflow)) {
-        evictions.push(evicted.lineId);
-      }
-    }
-
-    line.stageTarget(target, candidate.candidate, candidate.strategy);
-    this.parent.updateNodeLineList();
-
-    const request = this.#connectionRequest(line, target, evictions);
-    this.#dispatchRequest(request);
-    this.parent.scheduleLineWrites();
-    this.#finishGesture(prop, "connected");
+    graph.removeGestureLine(line, "failed-drop");
+    this.#finishGesture(prop, target ? "refused" : "empty-space");
   }
 
-  /** Builds one atomic proposal, preserving the line ID and application payload. */
-  #connectionRequest(
-    line: LineMirror,
-    target: ConnectorMirror,
-    evictions: string[],
-  ): LineChangeRequest {
-    if (this.#gestureOrigin === "reconnect") {
-      return {
-        intent: evictions.length > 0 ? "replace" : "reconnect",
-        add: [],
-        remove: evictions,
-        update: [{ id: line.lineId, toConnectorId: target.connectorId }],
-      };
-    }
-    return {
-      intent: evictions.length > 0 ? "replace" : "connect",
-      add: [
-        {
-          id: line.lineId,
-          fromConnectorId: this.connectorId,
-          toConnectorId: target.connectorId,
-          ...(line.payload !== undefined ? { payload: line.payload } : {}),
-        },
-      ],
-      remove: evictions,
-      update: [],
-    };
+  /** @internal Detaches endpoint membership while retaining the graph-owned line identity. */
+  detachGraphLine(line: LineState): void {
+    this.#outgoingLines = this.#outgoingLines.filter((entry) => entry !== line);
+    const target = line.target;
+    if (target)
+      target.#incomingLines = target.#incomingLines.filter(
+        (entry) => entry !== line,
+      );
+    if (this.#dragLine === line) this.#resetGesture();
+    if (!line.destroyed) line.clearTarget();
+    this.parent?.updateNodeLineList();
   }
 
-  /** Connector-level override, else the parent node's resolver. */
-  #resolveNewLine(): NewLineResolver | null {
-    return (
-      this.#callbacks.resolveNewLine ??
-      this.parent?.callbacks.resolveNewLine ??
-      null
-    );
-  }
-
-  /** Adopts the application decision and schedules convergence against that canonical state. */
-  #dispatchRequest(request: LineChangeRequest): void {
-    // Adoption is synchronous, so the scheduled pass also sees rejected proposals.
-    const registry = getGraphRegistry(this.engine);
-    registry.reconciler?.dispatchLineChangeRequest?.(request);
-    registry.scheduleReconciliation();
-  }
-
-  /** @internal Reconciler-only: settle a staged gesture line onto its
-   * accepted target. Capacity and both predicates recheck strictly. */
-  settleStagedLineFromRecord(
-    line: LineMirror,
-    target: ConnectorMirror,
+  /** @internal Adopts a mounted declaration without emitting an application render callback. */
+  attachDeclaredLine(
+    line: LineState,
+    target: ConnectorState | null,
+    payload: unknown,
   ): true | "capacity-exceeded" | "connection-rejected" {
-    const structural = this.#admitsEndpoints(target, line, false);
-    if (structural !== true) return structural;
-    if (!this.#predicatesAdmit(target, line, "drop")) {
-      return "connection-rejected";
+    if (line.start !== this) {
+      line.start.detachGraphLine(line);
+      line.setSource(this);
     }
-    this.#settlePreviewLine(line, target, null, "gesture", null);
+    if (!this.#outgoingLines.includes(line)) this.#outgoingLines.push(line);
+    line.setPayload(payload);
+    if (!target) {
+      if (line.target) {
+        const previous = line.target;
+        previous.#incomingLines = previous.#incomingLines.filter(
+          (entry) => entry !== line,
+        );
+        line.clearTarget();
+      }
+      return true;
+    }
+    if (line.target === target && line.phase === "connected") return true;
+    const admission = this.#admitsEndpoints(target, line, false);
+    if (admission !== true) return admission;
+    if (!this.#predicatesAdmit(target, line, "drop"))
+      return "connection-rejected";
+    this.#settlePreviewLine(line, target, null, "hydration", {
+      value: payload,
+    });
     return true;
   }
 
-  /** @internal Reconciler-only: drop a staged line the canonical owner
-   * declined. No disconnect observation — no connect was ever observed. */
-  discardStagedLine(line: LineMirror): void {
-    const index = this.#outgoingLines.indexOf(line);
-    if (index === -1) return;
-    this.#outgoingLines.splice(index, 1);
-    line.destroy(false);
-    this.parent?.updateNodeLineList();
+  /** @internal Settles a drop whose complete operation was validated before mutation. */
+  settleGraphLine(
+    line: LineState,
+    target: ConnectorState,
+    candidate: ConnectorResolvedHit | null,
+  ): void {
+    this.#settlePreviewLine(line, target, candidate, "gesture", null);
+  }
+
+  /** Cancels the active line gesture while retaining any committed connection. */
+  cancelGraphGesture(): void {
+    const line = this.#dragLine;
+    if (line) getGraphOwner(this).cancelGestureLine(line);
+    this.#resetGesture();
+  }
+
+  /** Invalidates this connector's measured geometry through its node scheduler. */
+  scheduleGeometryUpdate(): void {
+    this.parent.scheduleGeometryUpdate();
   }
 
   /**
@@ -971,8 +862,8 @@ class ConnectorMirror extends ElementObject<DomElement> {
    * target, glue anchors, and emit. Validation happened before this point.
    */
   #settlePreviewLine(
-    line: LineMirror,
-    target: ConnectorMirror,
+    line: LineState,
+    target: ConnectorState,
     candidate: ConnectorResolvedHit | null,
     origin: ConnectionOrigin,
     payload: { value: unknown } | null,
@@ -997,7 +888,7 @@ class ConnectorMirror extends ElementObject<DomElement> {
     if (!target.#incomingLines.includes(line)) {
       target.#incomingLines.push(line);
     }
-    line.writeTransform();
+    line.scheduleGeometryUpdate();
 
     this.parent.updateNodeLineList();
     this.#emitConnect(target, line, origin);
@@ -1013,10 +904,10 @@ class ConnectorMirror extends ElementObject<DomElement> {
     hit,
     strategy,
   }: {
-    line: LineMirror;
+    line: LineState;
     role: ConnectorRole;
-    phase: LineMirrorPhase;
-    peer: ConnectorMirror | null;
+    phase: LinePhase;
+    peer: ConnectorState | null;
     position: Point;
     hit: ConnectorHit | null;
     strategy: ConnectorSurfaceStrategy | null;
@@ -1032,8 +923,8 @@ class ConnectorMirror extends ElementObject<DomElement> {
       role,
       phase,
       position,
-      geometry: this.geometry,
-      peerGeometry: peer?.geometry ?? null,
+      geometry: this.geometrySnapshot,
+      peerGeometry: peer?.geometrySnapshot ?? null,
       hit,
     });
     if (resolved && isFinitePoint(resolved)) return cloneAnchor(resolved);
@@ -1054,7 +945,8 @@ class ConnectorMirror extends ElementObject<DomElement> {
       this.#edgePanPointerId = null;
     }
     this.#resetGesture();
-    this.deleteAllLines("teardown");
+    for (const line of [...this.#outgoingLines, ...this.#incomingLines])
+      line.start.detachGraphLine(line);
     this.parent?.detachConnector(this);
     this.event.global.pointerUp = null;
     super.destroyResources(removeElement);
@@ -1070,7 +962,7 @@ class ConnectorMirror extends ElementObject<DomElement> {
       []) {
       const connector = collider.parent;
       if (
-        !(connector instanceof ConnectorMirror) ||
+        !(connector instanceof ConnectorState) ||
         collider !== connector.#hitCircle ||
         connector.engine !== this.engine ||
         connector.destroyed ||
@@ -1087,7 +979,7 @@ class ConnectorMirror extends ElementObject<DomElement> {
           strategy.targetHitTest?.({
             connector,
             position,
-            geometry: connector.geometry,
+            geometry: connector.geometrySnapshot,
             phase,
           }),
         );
@@ -1150,8 +1042,8 @@ class ConnectorMirror extends ElementObject<DomElement> {
     });
   }
 
-  /** Detaches a settled target while preserving the source mirror and application payload. */
-  #detachLineForReconnect(line: LineMirror): void {
+  /** Detaches a settled target while preserving the source registry and application payload. */
+  #detachLineForReconnect(line: LineState): void {
     const target = line.target;
     if (!target) return;
     target.#incomingLines = target.#incomingLines.filter(
@@ -1163,11 +1055,13 @@ class ConnectorMirror extends ElementObject<DomElement> {
 
   /** Removes an unaccepted preview and reports its terminal gesture outcome. */
   #discardDraggedLine(
-    line: LineMirror,
+    line: LineState,
     prop: DragEndEventPayload,
     outcome: DragEndOutcome,
   ): void {
-    if (this.#outgoingLines.includes(line)) this.deleteLine(line, "gesture");
+    const graph = getGraphOwner(this);
+    if (outcome === "cancelled") graph.cancelGestureLine(line);
+    else graph.removeGestureLine(line, "failed-drop");
     this.#finishGesture(prop, outcome);
   }
 
@@ -1192,10 +1086,9 @@ class ConnectorMirror extends ElementObject<DomElement> {
     if (this.#armed) {
       this.#cancelledPointers.delete(this.#armed.pointerId);
     }
-    this.#state = ConnectorState.IDLE;
+    this.#state = ConnectorInteractionPhase.IDLE;
     this.#armed = null;
     this.#dragLine = null;
-    this.#gestureOrigin = null;
     this.#setCandidate(null);
   }
 
@@ -1213,61 +1106,20 @@ class ConnectorMirror extends ElementObject<DomElement> {
     return this.element != null || this.#hasMeasuredCenter;
   }
 
-  /**
-   * @internal Reconciler-only: create a settled mirror for a canonical line
-   * record. No gesture policy — capacity is strict (never evicts, regardless
-   * of onFull) and refusal reports a diagnostic code instead of throwing.
-   */
-  createSettledLineFromRecord(
-    target: ConnectorMirror,
-    record: { id: string; payload?: unknown },
-  ): LineMirror | "capacity-exceeded" | "connection-rejected" {
-    const structural = this.#admitsEndpoints(target, null, false);
-    if (structural !== true) return structural;
-
-    const line = this.#createLine({ id: record.id });
-    if (!this.#predicatesAdmit(target, line, "drop")) {
-      line.destroy(false);
-      return "connection-rejected";
-    }
-    this.#outgoingLines.unshift(line);
-    this.#settlePreviewLine(line, target, null, "hydration", {
-      value: record.payload,
-    });
-    return line;
-  }
-
-  /**
-   * @internal Reconciler-only: move an existing settled line to a new
-   * canonical target, preserving the mirror. Strict capacity; never evicts.
-   */
-  retargetSettledLineFromRecord(
-    line: LineMirror,
-    target: ConnectorMirror,
-  ): true | "capacity-exceeded" | "connection-rejected" {
-    const structural = this.#admitsEndpoints(target, line, false);
-    if (structural !== true) return structural;
-    if (!this.#predicatesAdmit(target, line, "drop")) {
-      return "connection-rejected";
-    }
-    this.#settlePreviewLine(line, target, null, "hydration", null);
-    return true;
-  }
-
   /** Returns incoming lines that have not requested teardown. */
-  #liveIncomingLines(): LineMirror[] {
+  #liveIncomingLines(): LineState[] {
     return this.#incomingLines.filter((line) => !line.destroyed);
   }
 
   /** Returns outgoing lines that have not requested teardown. */
-  #liveOutgoingLines(): LineMirror[] {
+  #liveOutgoingLines(): LineState[] {
     return this.#outgoingLines.filter((line) => !line.destroyed);
   }
 
   /** Notifies the source before the target that a represented connection settled. */
   #emitConnect(
-    target: ConnectorMirror,
-    line: LineMirror,
+    target: ConnectorState,
+    line: LineState,
     origin: ConnectionOrigin,
   ): void {
     this.#callbacks.onConnect?.({
@@ -1292,8 +1144,8 @@ class ConnectorMirror extends ElementObject<DomElement> {
 
   /** Notifies both endpoints in source-first order that a represented connection detached. */
   #emitDisconnect(
-    target: ConnectorMirror,
-    line: LineMirror,
+    target: ConnectorState,
+    line: LineState,
     reason: DisconnectReason,
   ): void {
     this.#callbacks.onDisconnect?.({
@@ -1393,4 +1245,4 @@ function pickResolvedHit(
   return hits[0] ?? null;
 }
 
-export { ConnectorMirror };
+export { ConnectorState };

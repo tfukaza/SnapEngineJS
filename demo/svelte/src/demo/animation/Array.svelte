@@ -84,8 +84,8 @@
 
   onDestroy(() => {
     for (const obj of objects) {
-      if (obj.object.animation) {
-        obj.object.animation.cancel();
+      if (obj.object.latestAnimation) {
+        obj.object.latestAnimation.cancel();
       }
       obj.object.destroy(false);
     }

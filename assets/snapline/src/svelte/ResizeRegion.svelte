@@ -3,7 +3,7 @@
 
   import { mountObject } from "@snap-engine/core/internal";
 
-  import { ResizeRegionMirror, type ResizeHandle } from "@snap-engine/snapline";
+  import { ResizeRegionState, type ResizeHandle } from "@snap-engine/snapline";
   import { getContext, onMount, type Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
   import {
@@ -30,7 +30,7 @@
 
   const owner = node;
   const region = untrack(
-    () => new ResizeRegionMirror(owner.engine, owner, handle),
+    () => new ResizeRegionState(owner.engine, owner, handle),
   );
   const runtimeParent = node;
   let releaseBinding: (() => void) | undefined;
@@ -60,10 +60,6 @@
     return () => releaseBinding?.();
   });
 
-  /** Returns this mounted resize surface's mirror. */
-  export function getResizeRegionObject() {
-    return region;
-  }
 </script>
 
 <div

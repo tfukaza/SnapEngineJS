@@ -7,9 +7,9 @@
 
 <Engine id="node-ui-demo-canvas">
   <div id="node-ui-demo">
-    <div id="sl-background"></div>
-    <Select />
     <DemoGraph>
+      <div id="sl-background"></div>
+<Select />
     <SimpleNode title="Node A" x={120} y={120} />
     <SimpleNode title="Node B" x={440} y={170} />
     <SimpleNode title="Node C" x={280} y={360} maxIncoming={2} />
@@ -26,7 +26,7 @@
         height: 100%;
         pointer-events: none;
     }
-    
+
     :global(.node) {
         pointer-events: auto;
     }

@@ -1,3 +1,4 @@
+import type { GraphController } from "./controlled-graph";
 import {
   mergeDefined,
   type BaseObject,
@@ -9,30 +10,28 @@ import {
   rectArea,
   rectContainsRect,
 } from "@snap-engine/core/geometry";
-import { NodeMirror, type NodeConfig } from "./node";
+import { NodeState, type NodeConfig } from "./node";
 import { getGraphRegistry } from "./internal/shared-data";
 
 export interface GroupConfig extends NodeConfig {
-  width?: number;
-  height?: number;
   /** Additional eligibility filter applied after geometric containment. */
   canContain?: (event: GroupContainEvent) => boolean;
   groupCallbacks?: GroupCallbacks;
 }
 
 export interface GroupContainEvent {
-  group: GroupNodeMirror;
-  node: NodeMirror;
+  group: GroupState;
+  node: NodeState;
   centerContained: boolean;
   boundsContained: boolean;
 }
 
 export interface GroupMembershipEvent {
-  group: GroupNodeMirror;
-  added: readonly NodeMirror[];
-  removed: readonly NodeMirror[];
+  group: GroupState;
+  added: readonly NodeState[];
+  removed: readonly NodeState[];
   /** Direct members only. Use `group.descendants` for the complete subtree. */
-  members: readonly NodeMirror[];
+  members: readonly NodeState[];
 }
 
 export interface GroupCallbacks {
@@ -40,28 +39,23 @@ export interface GroupCallbacks {
 }
 
 export interface GroupMembershipResolutionEvent {
-  node: NodeMirror;
+  node: NodeState;
   /** Safe eligible candidates, ordered from innermost to outermost. */
-  candidates: readonly GroupNodeMirror[];
-  defaultParent: GroupNodeMirror | null;
+  candidates: readonly GroupState[];
+  defaultParent: GroupState | null;
 }
 
 export type GroupMembershipResolver = (
   event: GroupMembershipResolutionEvent,
-) => GroupNodeMirror | null;
+) => GroupState | null;
 
 const DEFAULT_GROUP_CONFIG = {
-  width: 400,
-  height: 300,
   minWidth: 160,
   minHeight: 120,
-} satisfies GroupConfig;
+} satisfies Partial<GroupConfig>;
 
 /** Orders eligible parents from smallest world-space area to largest, then by stable engine identity. */
-function stableGroupOrder(
-  left: GroupNodeMirror,
-  right: GroupNodeMirror,
-): number {
+function stableGroupOrder(left: GroupState, right: GroupState): number {
   const areaDelta =
     rectArea(left.hitBox.worldBoundsSnapshot) -
     rectArea(right.hitBox.worldBoundsSnapshot);
@@ -70,10 +64,10 @@ function stableGroupOrder(
 
 /** Applies the membership resolver to ordered eligible groups, rejecting an out-of-set result. */
 function resolveParent(
-  node: NodeMirror,
-  candidates: GroupNodeMirror[],
+  node: NodeState,
+  candidates: GroupState[],
   resolver: GroupMembershipResolver | null,
-): GroupNodeMirror | null {
+): GroupState | null {
   candidates.sort(stableGroupOrder);
   const defaultParent = candidates[0] ?? null;
   if (!resolver) return defaultParent;
@@ -90,12 +84,12 @@ function resolveParent(
 
 /** Checks whether a proposed group parent would close a cycle in the partial membership forest. */
 function wouldCreateGroupCycle(
-  node: GroupNodeMirror,
-  parent: GroupNodeMirror,
-  nextParents: Map<NodeMirror, GroupNodeMirror>,
+  node: GroupState,
+  parent: GroupState,
+  nextParents: Map<NodeState, GroupState>,
 ): boolean {
-  let ancestor: GroupNodeMirror | undefined = parent;
-  const visited = new Set<GroupNodeMirror>();
+  let ancestor: GroupState | undefined = parent;
+  const visited = new Set<GroupState>();
   while (ancestor && !visited.has(ancestor)) {
     if (ancestor === node) return true;
     visited.add(ancestor);
@@ -105,63 +99,60 @@ function wouldCreateGroupCycle(
 }
 
 /** Return the node's settled, exclusive direct parent group. */
-export function getParentGroup(node: NodeMirror): GroupNodeMirror | null {
-  return getGraphRegistry(node.engine).parentGroups.get(node) ?? null;
+export function getParentGroup(node: NodeState): GroupState | null {
+  return getGraphRegistry(node).parentGroups.get(node) ?? null;
 }
 
 /**
- * Override automatic innermost-group selection for one engine.
+ * Override automatic innermost-group selection within one explicit graph.
  * The resolver may return one of `event.candidates` or `null`.
  */
 export function setGroupMembershipResolver(
-  engine: Engine,
+  graph: GraphController,
   resolver: GroupMembershipResolver,
 ): () => void {
-  const mirror = getGraphRegistry(engine);
-  mirror.membershipResolver = resolver;
+  const registry = getGraphRegistry(graph);
+  registry.membershipResolver = resolver;
   const refresh = () => {
-    // Any live group re-derives the whole engine's membership forest.
-    mirror.groups[0]?.refreshMembership(true);
+    // Any live group re-derives this graph's membership forest.
+    registry.groups[0]?.refreshMembership(true);
   };
   refresh();
 
   return () => {
-    if (mirror.membershipResolver !== resolver) return;
-    mirror.membershipResolver = null;
+    if (registry.membershipResolver !== resolver) return;
+    registry.membershipResolver = null;
     refresh();
   };
 }
 
 // A box with settled geometric membership. Membership is exclusive: each node
 // has one direct parent, while nested groups form a recursive tree.
-class GroupNodeMirror extends NodeMirror {
-  #members: Set<NodeMirror> = new Set();
-  #carry: NodeMirror[] = [];
-  #carryOrigins = new Map<NodeMirror, { x: number; y: number }>();
+class GroupState extends NodeState {
+  #members: Set<NodeState> = new Set();
+  #carry: NodeState[] = [];
+  #carryOrigins = new Map<NodeState, { x: number; y: number }>();
   #carryGroupOrigin = { x: 0, y: 0 };
   #groupCallbacks: GroupCallbacks;
   #groupConfig: GroupConfig;
 
   /** Rebuilds exclusive group membership and publishes deltas only after every parent relation is installed. */
-  static #reconcileMembership(
-    source: GroupNodeMirror,
-    fireDelta: boolean,
-  ): void {
-    const mirror = getGraphRegistry(source.engine);
-    if (mirror.reconcilingMembership) return;
-    mirror.reconcilingMembership = true;
+  static #reconcileMembership(source: GroupState, fireDelta: boolean): void {
+    const registry = getGraphRegistry(source);
+    if (registry.reconcilingMembership) return;
+    registry.reconcilingMembership = true;
 
     try {
-      const groups = [...mirror.groups];
-      const nextMembers = new Map<GroupNodeMirror, Set<NodeMirror>>(
+      const groups = [...registry.groups];
+      const nextMembers = new Map<GroupState, Set<NodeState>>(
         groups.map((group) => [group, new Set()]),
       );
-      const nextParents = new Map<NodeMirror, GroupNodeMirror>();
+      const nextParents = new Map<NodeState, GroupState>();
 
-      const nodes = mirror.nodes;
+      const nodes = registry.nodes;
       const groupNodes = [...groups].sort(stableGroupOrder);
       const ordinaryNodes = nodes.filter(
-        (node) => !(node instanceof GroupNodeMirror),
+        (node) => !(node instanceof GroupState),
       );
 
       // Resolve groups first so the partial parent map can reject cycle-closing edges.
@@ -175,7 +166,7 @@ class GroupNodeMirror extends NodeMirror {
         const parent = resolveParent(
           node,
           candidates,
-          mirror.membershipResolver,
+          registry.membershipResolver,
         );
         if (!parent) continue;
         nextMembers.get(parent)?.add(node);
@@ -191,7 +182,7 @@ class GroupNodeMirror extends NodeMirror {
         const parent = resolveParent(
           node,
           candidates,
-          mirror.membershipResolver,
+          registry.membershipResolver,
         );
         if (!parent) continue;
         nextMembers.get(parent)?.add(node);
@@ -200,7 +191,7 @@ class GroupNodeMirror extends NodeMirror {
 
       const deltas = groups.map((group) => {
         const previous = group.#members;
-        const next = nextMembers.get(group) ?? new Set<NodeMirror>();
+        const next = nextMembers.get(group) ?? new Set<NodeState>();
         return {
           group,
           next,
@@ -211,8 +202,8 @@ class GroupNodeMirror extends NodeMirror {
 
       for (const node of nodes) {
         const parent = nextParents.get(node);
-        if (parent) mirror.parentGroups.set(node, parent);
-        else mirror.parentGroups.delete(node);
+        if (parent) registry.parentGroups.set(node, parent);
+        else registry.parentGroups.delete(node);
       }
       for (const { group, next } of deltas) group.#members = next;
 
@@ -228,18 +219,18 @@ class GroupNodeMirror extends NodeMirror {
         }
       }
     } finally {
-      mirror.reconcilingMembership = false;
+      registry.reconcilingMembership = false;
     }
   }
 
   /** Registers a group with resolved geometry limits and its own membership callbacks. */
-  constructor(
-    engine: Engine,
-    parent: BaseObject | null,
-    config: GroupConfig = {},
-  ) {
+  constructor(engine: Engine, parent: BaseObject | null, config: GroupConfig) {
     const merged = mergeDefined<GroupConfig>(
-      { ...DEFAULT_GROUP_CONFIG },
+      {
+        ...DEFAULT_GROUP_CONFIG,
+        id: config.id,
+        initialGeometry: config.initialGeometry,
+      },
       config,
     );
     super(engine, parent, merged);
@@ -250,7 +241,7 @@ class GroupNodeMirror extends NodeMirror {
   /** Registers group membership only while the group is active. */
   protected override hydrateResources(): void {
     super.hydrateResources();
-    const registry = getGraphRegistry(this.engine);
+    const registry = getGraphRegistry(this);
     registry.groups.push(this);
     this.ownHydrationCleanup(() => {
       const index = registry.groups.indexOf(this);
@@ -263,30 +254,30 @@ class GroupNodeMirror extends NodeMirror {
   }
 
   /** Direct settled members. */
-  get members(): ReadonlySet<NodeMirror> {
+  get members(): ReadonlySet<NodeState> {
     return this.#members;
   }
 
   /** Every settled member below this group, recursively and without duplicates. */
-  get descendants(): ReadonlySet<NodeMirror> {
-    const result = new Set<NodeMirror>();
-    const visit = (group: GroupNodeMirror): void => {
+  get descendants(): ReadonlySet<NodeState> {
+    const result = new Set<NodeState>();
+    const visit = (group: GroupState): void => {
       for (const member of group.#members) {
         if (result.has(member)) continue;
         result.add(member);
-        if (member instanceof GroupNodeMirror) visit(member);
+        if (member instanceof GroupState) visit(member);
       }
     };
     visit(this);
     return result;
   }
 
-  get parentGroup(): GroupNodeMirror | null {
+  get parentGroup(): GroupState | null {
     return getParentGroup(this);
   }
 
   /** Applies center containment for nodes, full containment for groups, then application policy. */
-  allowsMembership(node: NodeMirror): boolean {
+  allowsMembership(node: NodeState): boolean {
     const box = this.hitBox.worldBoundsSnapshot;
     const nodeBounds = node.hitBox.worldBoundsSnapshot;
     const centerContained = pointIntersectsRect(nodeBounds.center, box);
@@ -294,7 +285,7 @@ class GroupNodeMirror extends NodeMirror {
 
     // Ordinary nodes use center containment. A nested group must fit completely
     // so partially overlapping peers cannot become a parent/child pair.
-    if (node instanceof GroupNodeMirror ? !boundsContained : !centerContained) {
+    if (node instanceof GroupState ? !boundsContained : !centerContained) {
       return false;
     }
 
@@ -308,9 +299,9 @@ class GroupNodeMirror extends NodeMirror {
     );
   }
 
-  /** Reconciles the whole engine’s group forest and optionally reports membership deltas. */
+  /** Reconciles this graph's group forest and optionally reports membership deltas. */
   refreshMembership(fireDelta: boolean): void {
-    GroupNodeMirror.#reconcileMembership(this, fireDelta);
+    GroupState.#reconcileMembership(this, fireDelta);
   }
 
   /** Updates group dimensions and immediately re-evaluates geometric membership. */
@@ -338,12 +329,12 @@ class GroupNodeMirror extends NodeMirror {
   }
 
   /** Reports whether another selected node is already carried by this group. */
-  protected override containsSelectionDragNode(node: NodeMirror): boolean {
+  protected override containsSelectionDragNode(node: NodeState): boolean {
     return this.descendants.has(node);
   }
 
   /** Returns the group and every carried participant once for a geometry commit. */
-  protected override selectionDragNodes(): NodeMirror[] {
+  protected override selectionDragNodes(): NodeState[] {
     return [...new Set([this, ...this.#carry])];
   }
 
@@ -374,17 +365,17 @@ class GroupNodeMirror extends NodeMirror {
 
   /** Releases carried transforms and group membership before ordinary node teardown. */
   protected override destroyResources(removeElement: boolean): void {
-    const mirror = getGraphRegistry(this.engine);
-    const index = mirror.groups.indexOf(this);
-    if (index >= 0) mirror.groups.splice(index, 1);
+    const registry = getGraphRegistry(this);
+    const index = registry.groups.indexOf(this);
+    if (index >= 0) registry.groups.splice(index, 1);
     for (const member of this.#carry) member.detachTransformFromGroup();
     this.#carry = [];
     this.#carryOrigins.clear();
-    mirror.parentGroups.delete(this);
+    registry.parentGroups.delete(this);
 
-    mirror.groups[0]?.refreshMembership(true);
+    registry.groups[0]?.refreshMembership(true);
     super.destroyResources(removeElement);
   }
 }
 
-export { GroupNodeMirror };
+export { GroupState };
